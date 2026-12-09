@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.2.0 — options panel. Compact is the default size.
+-- ForeverRaidFrames 0.3.2 — options panel. Compact is the default size.
 -- Size and Order (Raid order / By class) are saved per character.
 
 local F = _G.ForeverRaidFrames or {}
@@ -7,7 +7,7 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 local win, titleBar, titleText, closeBtn
-local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn
+local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn
 local built = false
 
 local function SetTextIfChanged(fs, text)
@@ -86,6 +86,13 @@ local function Refresh()
             SetTextIfChanged(spellBtn.check, "")
         end
     end
+    if cleanseBtn and cleanseBtn.check then
+        if F.db.cleanseOnly ~= false then
+            SetTextIfChanged(cleanseBtn.check, "X")
+        else
+            SetTextIfChanged(cleanseBtn.check, "")
+        end
+    end
     if onlyBtn and onlyBtn.check then
         if F.db.onlyDispellable then
             SetTextIfChanged(onlyBtn.check, "X")
@@ -147,7 +154,16 @@ local function Build()
     titleText = titleBar:CreateFontString(nil, "OVERLAY")
     titleText:SetFontObject(GameFontNormal)
     titleText:SetPoint("LEFT", titleBar, "LEFT", 16, 0)
-    SetTextIfChanged(titleText, "Raid frames")
+    SetTextIfChanged(titleText, "ForeverRaidFrames " .. tostring(F.VERSION or ""))
+
+    -- The slash command that opens this window, always visible.
+    local slashHint = titleBar:CreateFontString(nil, "OVERLAY")
+    slashHint:SetFontObject(GameFontDisableSmall)
+    slashHint:SetJustifyH("RIGHT")
+    slashHint:SetWordWrap(false)
+    slashHint:SetPoint("TOPLEFT", win, "TOPLEFT", r.slash.x, -r.slash.y)
+    slashHint:SetSize(r.slash.w, r.slash.h)
+    SetTextIfChanged(slashHint, r.slash.label)
 
     -- Parent the close button to the title bar and raise its frame level.
     -- The title bar is a full-width mouse-enabled drag frame; as a sibling at
@@ -327,12 +343,62 @@ local function Build()
     end)
     Place(flashBtn, r.flash)
 
+    local pickerBtn = MakeChip(win, "ForeverRaidFramesPickerOpen", "Per-player buttons...", function()
+        if F.OpenMemberPicker then
+            F.OpenMemberPicker()
+        end
+    end)
+    Place(pickerBtn, r.picker)
+
+    cleanseBtn = CreateFrame("Button", "ForeverRaidFramesCleanseOnly", win)
+    cleanseBtn:EnableMouse(true)
+    Place(cleanseBtn, r.cleanseOnly)
+    local cbox = cleanseBtn:CreateTexture(nil, "ARTWORK")
+    cbox:SetSize(16, 16)
+    cbox:SetPoint("LEFT", cleanseBtn, "LEFT", 0, 0)
+    cbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local ccheck = cleanseBtn:CreateFontString(nil, "OVERLAY")
+    ccheck:SetFontObject(GameFontHighlight)
+    ccheck:SetPoint("CENTER", cbox, "CENTER", 0, 0)
+    cleanseBtn.check = ccheck
+    local cleanseLabel = cleanseBtn:CreateFontString(nil, "OVERLAY")
+    cleanseLabel:SetFontObject(GameFontNormal)
+    cleanseLabel:SetPoint("LEFT", cbox, "RIGHT", 8, 0)
+    cleanseLabel:SetWidth(r.cleanseOnly.w - 28)
+    cleanseLabel:SetJustifyH("LEFT")
+    cleanseLabel:SetWordWrap(false)
+    SetTextIfChanged(cleanseLabel, r.cleanseOnly.label)
+    cleanseBtn:SetScript("OnClick", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: in combat the other buttons only dim; they hide when combat ends.")
+        end
+        if F.SetCleanseOnly then
+            F.SetCleanseOnly(F.db.cleanseOnly == false)
+        end
+        Refresh()
+    end)
+
     local clickHelp = win:CreateFontString(nil, "OVERLAY")
     clickHelp:SetFontObject(GameFontDisableSmall)
     clickHelp:SetJustifyH("LEFT")
     clickHelp:SetWordWrap(true)
-    SetTextIfChanged(clickHelp, "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: click for that player, Shift + click for the Greater Blessing. With Split groups on, drag a group by its name bar; places are saved on this character. A colored outline means that player has a debuff you can remove.")
+    SetTextIfChanged(clickHelp, r.clickHelp.label)
     Place(clickHelp, r.clickHelp)
+
+    -- Every /frf command, so Tim can see them if he forgets.
+    local cmdHeader = MakeLabel(win, r.cmdHeader.label)
+    Place(cmdHeader, r.cmdHeader)
+    local lines = {}
+    for i = 1, #L.COMMANDS do
+        lines[#lines + 1] = "|cffe8c768" .. L.COMMANDS[i][1] .. "|r\n" .. L.COMMANDS[i][2]
+    end
+    local cmdList = win:CreateFontString(nil, "OVERLAY")
+    cmdList:SetFontObject(GameFontHighlightSmall)
+    cmdList:SetJustifyH("LEFT")
+    cmdList:SetJustifyV("TOP")
+    cmdList:SetWordWrap(true)
+    SetTextIfChanged(cmdList, table.concat(lines, "\n\n"))
+    Place(cmdList, r.cmdList)
 
     F.settings = win
     built = true

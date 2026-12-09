@@ -1,9 +1,9 @@
--- ForeverRaidFrames 0.2.0 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.3.2 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
 local ADDON_NAME = "ForeverRaidFrames"
-local DB_VERSION = 3
+local DB_VERSION = 4
 local LOG_CAP = 80
 
 local issecretvalue = _G.issecretvalue
@@ -11,6 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
+F.VERSION = "0.3.2"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -89,6 +90,8 @@ local function DefaultDB()
         spellBar = true,
         split = false,
         groupPos = {},
+        memberHide = {},
+        cleanseOnly = true,
         shown = true,
         logOn = true,
         point = "TOPLEFT",
@@ -133,6 +136,28 @@ local function ApplyDefaults(db)
         if type(k) ~= "string" or type(v) ~= "table" or type(v.point) ~= "string" or type(v.relPoint) ~= "string"
             or type(v.x) ~= "number" or type(v.y) ~= "number" then
             db.groupPos[k] = nil
+        end
+    end
+    -- 0.3.0: per-player hidden spell buttons { [name] = { [slotKey] = true } }
+    -- and the Cleanse-only rule (default on). Bad entries are dropped.
+    if db.cleanseOnly ~= false then
+        db.cleanseOnly = true
+    end
+    if type(db.memberHide) ~= "table" then
+        db.memberHide = {}
+    end
+    for k, v in pairs(db.memberHide) do
+        if type(k) ~= "string" or type(v) ~= "table" then
+            db.memberHide[k] = nil
+        else
+            for key, flag in pairs(v) do
+                if type(key) ~= "string" or flag ~= true then
+                    v[key] = nil
+                end
+            end
+            if next(v) == nil then
+                db.memberHide[k] = nil
+            end
         end
     end
     if db.shown ~= false then
@@ -224,6 +249,20 @@ function F.SetSpellBar(on)
     F.Log("spells", nextOn and "on" or "off")
     if F.ApplySecure then
         F.ApplySecure()
+    end
+end
+
+-- 0.3.0: Cleanse-only rule. In combat the other buttons only dim (SpellBar.lua).
+function F.SetCleanseOnly(on)
+    local nextOn = on and true or false
+    if (F.db.cleanseOnly ~= false) == nextOn then
+        return
+    end
+    F.db.cleanseOnly = nextOn
+    F.Save()
+    F.Log("cleanse", nextOn and "on" or "off")
+    if F.ApplyAllBars then
+        F.ApplyAllBars()
     end
 end
 
@@ -351,7 +390,38 @@ end
 local function HandleSlash(msg)
     local cmd = string.lower(string.trim and string.trim(msg) or (msg and msg:match("^%s*(.-)%s*$") or ""))
     if cmd == "" or cmd == "help" then
-        print("Forever Raid Frames: /frf options  |  /frf on  |  /frf off  |  /frf toggle  |  /frf compact  |  /frf normal  |  /frf order  |  /frf spells on|off  |  /frf split on|off|reset  |  /frf flash  |  /frf log")
+        print("Forever Raid Frames " .. F.VERSION .. " commands:")
+        local L = _G.ForeverRaidFrames_Layout
+        for i = 1, #((L and L.COMMANDS) or {}) do
+            print("  " .. L.COMMANDS[i][1] .. "  -  " .. L.COMMANDS[i][2])
+        end
+        return
+    end
+    if cmd == "buttons" or string.sub(cmd, 1, 8) == "buttons " then
+        -- Player names keep their capitals: take the name from the raw text.
+        local raw = string.trim and string.trim(msg) or (msg or ""):match("^%s*(.-)%s*$")
+        local who = raw:match("^%S+%s+(.+)$")
+        if F.OpenMemberPicker then
+            F.OpenMemberPicker(who)
+        end
+        return
+    end
+    if cmd == "cleanse" or cmd == "cleanse on" or cmd == "cleanse off" then
+        local on = cmd ~= "cleanse off"
+        if cmd == "cleanse" then
+            on = not (F.db and F.db.cleanseOnly ~= false)
+        end
+        F.SetCleanseOnly(on)
+        if F.InLockdown() then
+            print("Forever Raid Frames: in combat the other buttons only dim; they hide when combat ends.")
+        end
+        print("Forever Raid Frames: Cleanse only " .. (on and "on." or "off."))
+        return
+    end
+    if cmd == "alerts move" or cmd == "alerts reset" or cmd == "alerts test" then
+        if F.AlertsCommand then
+            F.AlertsCommand((string.gsub(cmd, "^alerts ", "")))
+        end
         return
     end
     if cmd == "options" or cmd == "settings" or cmd == "config" then
@@ -400,9 +470,9 @@ local function HandleSlash(msg)
         F.SetOrder("class")
         return
     end
-    if cmd == "spells" or cmd == "spells on" or cmd == "spells off" then
+    if cmd == "spells" or cmd == "spells on" or cmd == "spells off" or cmd == "spells toggle" then
         local on = cmd ~= "spells off"
-        if cmd == "spells" then
+        if cmd == "spells" or cmd == "spells toggle" then
             on = not (F.db and F.db.spellBar ~= false)
         end
         if F.InLockdown() then
@@ -523,7 +593,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         local loaded, tag = Plain(arg1)
         if tag == "ok" and loaded == ADDON_NAME then
             F.InitDB()
-            F.Log("load", "0.2.0")
+            F.Log("load", F.VERSION)
             ev:UnregisterEvent("ADDON_LOADED")
         end
         return

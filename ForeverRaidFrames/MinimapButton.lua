@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.1.3 — standalone minimap-ring button. No LibDBIcon.
+-- ForeverRaidFrames 0.3.2 — standalone minimap-ring button (right-click: menu). No LibDBIcon.
 -- Placement matches LibDBIcon / lesson 30: Minimap:GetWidth()/2 + 5
 -- (and GetHeight()/2 + 5). Decorative backdrop / atlas sizes are ignored.
 -- Circle-mask only the gold disc and inner disc. The bundled raid-group
@@ -144,9 +144,9 @@ end
 
 local function TooltipLines()
     return {
-        "Forever Raid Frames",
+        "ForeverRaidFrames " .. tostring(F.VERSION or ""),
         "Left-click: show or hide the frames",
-        "Right-click: options",
+        "Right-click: options menu (spell buttons, alerts)",
         "Drag: move around the minimap",
     }
 end
@@ -401,7 +401,9 @@ local function BuildButton()
         button = Plain(button)
         if button == "RightButton" then
             HideTip()
-            if F.ToggleSettings then
+            if F.ToggleIconMenu then
+                F.ToggleIconMenu()
+            elseif F.ToggleSettings then
                 F.ToggleSettings()
             end
             return

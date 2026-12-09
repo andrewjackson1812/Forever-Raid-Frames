@@ -1,5 +1,7 @@
--- ForeverRaidFrames 0.2.0 — layout numbers. Pure Lua, no WoW APIs.
+-- ForeverRaidFrames 0.3.2 — layout numbers. Pure Lua, no WoW APIs.
 -- 0.2.0: optional spell-button strip under each square (strip = true).
+-- 0.3.0: squares about 20% bigger; spell buttons resize to how many are showing
+--        (L.StripLayout); per-player picker, icon menu and settings rects.
 -- Shared by Frames.lua, Settings.lua, and the layout_qc / render checks.
 
 _G.ForeverRaidFrames_Layout = _G.ForeverRaidFrames_Layout or {}
@@ -99,15 +101,15 @@ L.CLASS_COLORS = {
 -- Compact is the default: short name, thin bar, small icons, tight gap.
 local SIZES = {
     compact = {
-        cellW = 100,
-        cellH = 32,
+        cellW = 120,
+        cellH = 38,
         gap = 2,
         pad = 8,
         titleH = 22,
         nameSize = 11,
         pctSize = 10,
         barH = 4,
-        iconS = 9,
+        iconS = 11,
         iconMax = 3,
         innerPad = 4,
         nameY = 2,
@@ -117,21 +119,23 @@ local SIZES = {
         titleBtnH = 16,
         classHeaderH = 12,
         classBarW = 2,
-        stripH = 15,
+        stripH = 18,
         stripBtn = 13,
         stripGap = 1,
         stripPad = 2,
+        stripVPad = 1,
+        stripMin = 14,
     },
     normal = {
-        cellW = 140,
-        cellH = 52,
+        cellW = 164,
+        cellH = 61,
         gap = 4,
         pad = 10,
         titleH = 26,
         nameSize = 14,
         pctSize = 13,
         barH = 7,
-        iconS = 14,
+        iconS = 16,
         iconMax = 4,
         innerPad = 6,
         nameY = 4,
@@ -141,10 +145,12 @@ local SIZES = {
         titleBtnH = 18,
         classHeaderH = 16,
         classBarW = 3,
-        stripH = 20,
+        stripH = 24,
         stripBtn = 17,
         stripGap = 2,
         stripPad = 3,
+        stripVPad = 1,
+        stripMin = 18,
     },
 }
 
@@ -292,17 +298,138 @@ function L.StripRect(frameSize, col, row, order)
     return { name = "strip-" .. col .. "-" .. row, x = cell.x, y = cell.y + m.cellH, w = m.cellW, h = L.StripHeight(frameSize, true) }
 end
 
--- Button k (1-based) inside a strip, relative to the strip's top-left.
-function L.StripButtonRect(frameSize, k)
+-- 0.3.1: the spell buttons fill the strip under a square and resize to how many
+-- are showing. The strip area is fixed (cellW wide, two lines high). Buttons are
+-- squares inside that area, never below m.stripMin (14 px compact, 18 px normal).
+-- The two lines of 0.2.0 stay apart: line 1 = spells (slots 1..STRIP_LINES[1]),
+-- line 2 = blessings (the rest). After per-player hiding, the buttons are sized by
+-- the longer line: a full compact spell line of 7 gets 15 px (7*15 + 6 = 111 of 116),
+-- a full normal line 20 px. When one group is empty (all blessings hidden, or all
+-- spells hidden) the other group is laid out alone and may use both rows or one
+-- bigger row, whichever gives the bigger button; Cleanse-only (one button) is one
+-- big button. Rows are centered. Relative to the strip's top-left.
+function L.StripArea(frameSize)
     local m = L.Metrics(frameSize)
-    local line, col = 1, k
-    while L.STRIP_LINES[line] and col > L.STRIP_LINES[line] do
-        col = col - L.STRIP_LINES[line]
-        line = line + 1
+    local vpad = m.stripVPad or 1
+    return {
+        x = m.stripPad,
+        y = vpad,
+        w = m.cellW - m.stripPad * 2,
+        h = L.StripHeight(frameSize, true) - vpad * 2,
+    }
+end
+
+-- Which of the two lines slot k (1-based, full set) belongs to.
+function L.SlotLine(k)
+    if k <= (L.STRIP_LINES[1] or 7) then
+        return 1
     end
-    local x = m.stripPad + (col - 1) * (m.stripBtn + m.stripGap)
-    local y = (line - 1) * m.stripH + math.floor((m.stripH - m.stripBtn) / 2)
-    return { name = "spell-" .. k, x = x, y = y, w = m.stripBtn, h = m.stripBtn, line = line }
+    return 2
+end
+
+local function CenteredRow(rects, k, count, size, gap, a, y, line)
+    local rowW = count * size + (count - 1) * gap
+    local x0 = a.x + math.floor((a.w - rowW) / 2)
+    for c = 1, count do
+        k = k + 1
+        rects[k] = { name = "spell-" .. k, x = x0 + (c - 1) * (size + gap), y = y, w = size, h = size, line = line }
+    end
+    return k
+end
+
+-- One group alone: one row, or two rows when that gives the bigger button.
+local function SingleGroup(m, a, n)
+    local gap = m.stripGap
+    local best
+    for rows = 1, 2 do
+        if rows <= n then
+            local per = math.ceil(n / rows)
+            local sw = math.floor((a.w - (per - 1) * gap) / per)
+            local sh = math.floor((a.h - (rows - 1) * gap) / rows)
+            local s = math.min(sw, sh)
+            if not best or s > best.size then
+                best = { rows = rows, perRow = per, size = s }
+            end
+        end
+    end
+    local shown = n
+    if best.size < m.stripMin then
+        -- More buttons than fit at the minimum size (not reachable with 10 slots).
+        local rows = (2 * m.stripMin + gap <= a.h) and 2 or 1
+        local per = math.floor((a.w + gap) / (m.stripMin + gap))
+        best = { rows = rows, perRow = per, size = m.stripMin }
+        shown = math.min(n, per * rows)
+    end
+    local s, rows = best.size, best.rows
+    local rects = {}
+    local blockH = rows * s + (rows - 1) * gap
+    local y0 = a.y + math.floor((a.h - blockH) / 2)
+    local k = 0
+    for r = 1, rows do
+        local count = math.min(best.perRow, shown - k)
+        if count < 1 then break end
+        k = CenteredRow(rects, k, count, s, gap, a, y0 + (r - 1) * (s + gap), r)
+    end
+    return rects, { rows = rows, perRow = best.perRow, size = s, shown = shown, overflow = n - shown }
+end
+
+-- nSpells = buttons on line 1, nBless = buttons on line 2 (default 0). Returns
+-- rects (spells first, then blessings, each in slot order) and info
+-- { rows, perRow, size, shown, overflow, lines }.
+function L.StripLayout(frameSize, nSpells, nBless)
+    local m = L.Metrics(frameSize)
+    local a = L.StripArea(frameSize)
+    local gap = m.stripGap
+    local n1 = math.max(0, math.floor(tonumber(nSpells) or 0))
+    local n2 = math.max(0, math.floor(tonumber(nBless) or 0))
+    if n1 + n2 < 1 then
+        return {}, { rows = 0, perRow = 0, size = 0, shown = 0, overflow = 0, lines = 0 }
+    end
+    if n1 < 1 or n2 < 1 then
+        local rects, info = SingleGroup(m, a, n1 + n2)
+        info.lines = info.rows
+        return rects, info
+    end
+    -- Both lines: size by the longer line, never taller than half the area.
+    local longer = math.max(n1, n2)
+    local sw = math.floor((a.w - (longer - 1) * gap) / longer)
+    local sh = math.floor((a.h - gap) / 2)
+    local s = math.max(math.min(sw, sh), m.stripMin)
+    local blockH = 2 * s + gap
+    local y0 = a.y + math.floor((a.h - blockH) / 2)
+    local rects = {}
+    local k = CenteredRow(rects, 0, n1, s, gap, a, y0, 1)
+    CenteredRow(rects, k, n2, s, gap, a, y0 + s + gap, 2)
+    return rects, { rows = 2, perRow = longer, size = s, shown = n1 + n2, overflow = 0, lines = 2 }
+end
+
+-- Button k (1-based) of the full set (all STRIP_SLOTS showing).
+function L.StripButtonRect(frameSize, k)
+    local rects = L.StripLayout(frameSize, L.STRIP_LINES[1], L.STRIP_SLOTS - L.STRIP_LINES[1])
+    return rects[k]
+end
+
+-- 0.3.0: which slots a player's frame shows. keys = slot keys in order; hidden =
+-- set of keys Tim turned off for this player (nil = default, all). When the
+-- player has a debuff Cleanse can remove (cureActive), only the Cleanse slot,
+-- even if it was turned off for that player.
+function L.VisibleSlots(keys, hidden, cureActive, cleanseKey)
+    cleanseKey = cleanseKey or "cleanse"
+    local out = {}
+    if cureActive then
+        for i = 1, #keys do
+            if keys[i] == cleanseKey then
+                out[1] = i
+            end
+        end
+        return out
+    end
+    for i = 1, #keys do
+        if not (hidden and hidden[keys[i]]) then
+            out[#out + 1] = i
+        end
+    end
+    return out
 end
 
 -- 0.2.0 split groups: each column (a raid group, or a class block in By class)
@@ -398,7 +525,8 @@ function L.FlashPanelRects(count, procCount)
     y = y + 24 + 12
     local test = { name = "test", x = 16, y = y, w = 100, h = 24 }
     local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 36 }
-    local h = y + 32 + 36 + 12
+    local slash = { name = "slash", x = 16, y = y + 32 + 36 + 2, w = w - 32, h = 16 }
+    local h = y + 32 + 36 + 2 + 16 + 12
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
@@ -416,6 +544,7 @@ function L.FlashPanelRects(count, procCount)
         resetLook = resetLook,
         test = test,
         help = help,
+        slash = slash,
     }
 end
 
@@ -462,9 +591,10 @@ function L.TitleBar(frameSize, windowW)
     }
 end
 
--- Settings panel packing (fixed window).
-L.SETTINGS_W = 420
-L.SETTINGS_H = 596
+-- Settings panel packing (fixed window). 0.3.0: a right-hand column lists every
+-- /frf command; the left column keeps the 0.2.0 rows plus two new ones.
+L.SETTINGS_W = 700
+L.SETTINGS_H = 640
 
 function L.SettingsRects()
     local w, h = L.SETTINGS_W, L.SETTINGS_H
@@ -472,6 +602,7 @@ function L.SettingsRects()
         window = { name = "settings", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "settingsTitleBar", x = 0, y = 0, w = w, h = 28 },
         title = { name = "settingsTitle", x = 16, y = 4, w = 260, h = 20 },
+        slash = { name = "settingsSlash", x = 300, y = 6, w = w - 300 - 48, h = 16, label = "Opens with: /frf options" },
         close = { name = "settingsClose", x = w - 36, y = 6, w = 22, h = 18 },
         sizeLabel = { name = "sizeLabel", x = 20, y = 48, w = 200, h = 20, label = "Frame size" },
         compact = { name = "sizeCompact", x = 20, y = 74, w = 88, h = 26, label = "Compact" },
@@ -489,8 +620,93 @@ function L.SettingsRects()
         split = { name = "split", x = 20, y = 388, w = 270, h = 36, label = "Split groups (drag each group anywhere)" },
         splitReset = { name = "splitReset", x = 296, y = 393, w = 104, h = 26, label = "Reset places" },
         flash = { name = "flash", x = 20, y = 432, w = 160, h = 26, label = "Cooldown flash..." },
-        clickHelp = { name = "clickHelp", x = 20, y = 468, w = 380, h = 108, label = "Left-click a square to target that player. Click a spell button to cast it on that player. Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing." },
+        picker = { name = "picker", x = 188, y = 432, w = 212, h = 26, label = "Per-player buttons..." },
+        cleanseOnly = { name = "cleanseOnly", x = 20, y = 466, w = 380, h = 36, label = "Only Cleanse when a debuff it removes is on a player" },
+        clickHelp = { name = "clickHelp", x = 20, y = 508, w = 380, h = 120, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar." },
+        cmdHeader = { name = "cmdHeader", x = 428, y = 48, w = 252, h = 20, label = "Slash commands" },
+        cmdList = { name = "cmdList", x = 428, y = 72, w = 252, h = 540, label = "commands" },
     }
+end
+
+-- Every /frf command, shown in the options window (and checked against the
+-- slash handler by the sim). { command, what it does }.
+L.COMMANDS = {
+    { "/frf options", "this window" },
+    { "/frf on, off, toggle", "show or hide the frames" },
+    { "/frf compact, normal", "square size" },
+    { "/frf order, class", "raid order or by class" },
+    { "/frf spells on, off, toggle", "spell buttons under the squares: on or off (saved)" },
+    { "/frf buttons [name]", "choose spell buttons per player" },
+    { "/frf cleanse on, off", "only Cleanse when it can remove a debuff" },
+    { "/frf split on, off, reset", "split groups" },
+    { "/frf flash", "cooldown flash and procs window" },
+    { "/frf flash on, off", "all flashes on or off" },
+    { "/frf alerts move, reset, test", "alert places, look, preview" },
+    { "/frf log, log on, log off", "event log" },
+    { "/frf help", "list the commands in chat" },
+}
+
+-- Per-player spell button picker: player stepper, one check row per spell slot,
+-- three buttons, help, status and the slash command line.
+function L.PickerRects(n)
+    n = n or L.STRIP_SLOTS
+    local w = 300
+    local rowH = 24
+    local y = 40
+    local prev = { name = "prev", x = 16, y = y, w = 28, h = 24 }
+    local nameBox = { name = "player", x = 50, y = y, w = w - 100, h = 24 }
+    local nextBtn = { name = "next", x = w - 44, y = y, w = 28, h = 24 }
+    y = y + 24 + 8
+    local rows = {}
+    for i = 1, n do
+        rows[i] = { name = "row-" .. i, x = 24, y = y + (i - 1) * rowH, w = w - 48, h = rowH }
+    end
+    y = y + n * rowH + 8
+    local hideAll = { name = "hideAll", x = 16, y = y, w = 82, h = 24 }
+    local reset = { name = "reset", x = 104, y = y, w = 90, h = 24 }
+    local resetAll = { name = "resetAll", x = 200, y = y, w = 84, h = 24 }
+    y = y + 24 + 8
+    local help = { name = "help", x = 16, y = y, w = w - 32, h = 48 }
+    y = y + 48 + 2
+    local status = { name = "status", x = 16, y = y, w = w - 32, h = 30 }
+    y = y + 30 + 2
+    local slash = { name = "slash", x = 16, y = y, w = w - 32, h = 16 }
+    local h = y + 16 + 12
+    return {
+        window = { name = "window", x = 0, y = 0, w = w, h = h },
+        titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
+        close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
+        prev = prev, player = nameBox, next = nextBtn, rows = rows,
+        hideAll = hideAll, reset = reset, resetAll = resetAll,
+        help = help, status = status, slash = slash,
+    }
+end
+
+-- Icon menu (right-click on the minimap icon): rows of label + slash text.
+L.MENU_ENTRIES = {
+    { key = "toggle", label = "Show or hide frames", slash = "/frf toggle" },
+    { key = "options", label = "Options...", slash = "/frf options" },
+    { key = "picker", label = "Per-player spell buttons...", slash = "/frf buttons" },
+    -- 0.3.2: whole spell button strip on/off (Holy vs Ret/Prot). Label shows the state.
+    { key = "spells", label = "Spell buttons: on", slash = "/frf spells on, off, toggle" },
+    { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
+    { key = "move", label = "Move alerts", slash = "/frf alerts move" },
+    { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
+    { key = "test", label = "Test alerts", slash = "/frf alerts test" },
+}
+
+function L.MenuRects(n)
+    n = n or #L.MENU_ENTRIES
+    local w, rowH, pad = 330, 22, 6
+    local rows = {}
+    for i = 1, n do
+        rows[i] = {
+            name = "menuRow-" .. i, x = pad, y = pad + (i - 1) * rowH, w = w - pad * 2, h = rowH,
+            label = { name = "menuLabel-" .. i, x = pad + 6, y = pad + (i - 1) * rowH + 3, w = 186, h = 16 },
+            slash = { name = "menuSlash-" .. i, x = pad + 196, y = pad + (i - 1) * rowH + 3, w = w - pad * 2 - 196 - 4, h = 16 },
+        }
+    end
+    return { window = { name = "menu", x = 0, y = 0, w = w, h = pad * 2 + n * rowH }, rows = rows }
 end
 
 -- Place units in raid/group order, or in class blocks when order is "class".

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.2.0 — spell and blessing buttons under each square (paladin).
+-- ForeverRaidFrames 0.3.2 — spell and blessing buttons under each square (paladin).
 -- Each button is a SecureActionButtonTemplate that casts one spell on that
 -- square's player. The click comes from you, so it is allowed; the addon never
 -- casts on its own and never presses keys. Buttons are created, re-pointed,
@@ -8,6 +8,22 @@
 -- which casts the highest rank you know. Divine Intervention needs Shift + click.
 -- Blessings (second line): click = Blessing of X on that player,
 -- Shift + click = Greater Blessing of X (that player's whole class).
+--
+-- 0.3.0: which buttons a player's frame shows, and how big they are.
+--  * Per-player choice (db.memberHide[name][key] = true hides that button).
+--    Default for anyone not customized: every button.
+--  * Cleanse only: while a player has a debuff your Cleanse can remove, that
+--    frame shows only the Cleanse button (db.cleanseOnly, default on).
+--  * Buttons resize to how many show (LayoutPlan StripLayout). Line 1 holds the
+--    spells, line 2 the blessings (as in 0.2.0); sized by the longer line.
+-- Forever's secure environment has no aura access and state drivers only read
+-- macro conditionals, so debuff-driven show/hide cannot run in combat. Rule:
+--   out of combat: buttons are really shown, hidden, moved and resized;
+--   in combat: nothing secure is touched. The buttons already on screen stay
+--   where they are; the Cleanse button gets a gold border and the others dim
+--   (SetAlpha and our own textures only). Anything that would need a show,
+--   hide, move or resize is queued (F.pendingSecure) and applied when combat
+--   ends (PLAYER_REGEN_ENABLED).
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -156,6 +172,7 @@ function F.RefreshSpells()
         local def = defs[k]
         local r = ResolveDef(def)
         r.def = def
+        r.key = def.key
         r.label = def.label
         r.shiftOnly = def.shiftOnly == true
         if def.greater then
@@ -239,6 +256,12 @@ local function PaintButton(btn, slot)
     end
 end
 
+-- 0.3.2: the Cleanse glow is cyan (0.30, 0.90, 1.00), not gold: Divine Intervention's
+-- Shift-only edge is gold (0.90, 0.75, 0.20) and is always on, so a gold glow did
+-- not stand out. It is 3 px instead of 2. DI's edge is unchanged.
+F.CLEANSE_GLOW_COLOR = { 0.30, 0.90, 1.00 }
+F.CLEANSE_GLOW_PX = 3
+
 local function MakeSpellButton(i, k)
     local btn = CreateFrame("Button", "ForeverRaidFramesSpell" .. i .. "_" .. k, F.container, "SecureActionButtonTemplate")
     btn:RegisterForClicks("AnyUp")
@@ -255,6 +278,30 @@ local function MakeSpellButton(i, k)
     text:SetPoint("CENTER")
     text:SetWordWrap(false)
     btn.text = text
+    -- 0.3.0: border drawn inside the button (our own textures, so it can
+    -- be shown or hidden in combat). Cyan since 0.3.2 (see below). Cleanse glows while a debuff it removes
+    -- is on that player.
+    btn.glow = {}
+    for e = 1, 4 do
+        local t = btn:CreateTexture(nil, "OVERLAY")
+        t:SetDrawLayer("OVERLAY", 3)
+        t:SetColorTexture(F.CLEANSE_GLOW_COLOR[1], F.CLEANSE_GLOW_COLOR[2], F.CLEANSE_GLOW_COLOR[3], 1)
+        t:Hide()
+        btn.glow[e] = t
+    end
+    local g = btn.glow
+    g[1]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    g[1]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    g[1]:SetHeight(F.CLEANSE_GLOW_PX)
+    g[2]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    g[2]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    g[2]:SetHeight(F.CLEANSE_GLOW_PX)
+    g[3]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    g[3]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    g[3]:SetWidth(F.CLEANSE_GLOW_PX)
+    g[4]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    g[4]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    g[4]:SetWidth(F.CLEANSE_GLOW_PX)
     btn._slotIndex = k
     btn:SetScript("OnEnter", function(self)
         local slot = F.resolvedSlots and F.resolvedSlots[self._slotIndex]
@@ -320,6 +367,143 @@ function F.HideSpellBar(i)
         b:Hide()
     end
     bar.holder:Hide()
+    bar.root = nil
+    bar.applied = nil
+    bar.cure = nil
+end
+
+local function CleanseOnlyOn()
+    return not (F.db and F.db.cleanseOnly == false)
+end
+
+local function SameList(a, b)
+    if a == b then
+        return true
+    end
+    if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then
+        return false
+    end
+    for i = 1, #a do
+        if a[i] ~= b[i] then
+            return false
+        end
+    end
+    return true
+end
+
+-- Slot indices this player's frame should show right now, and whether the
+-- Cleanse-only rule is active for them.
+local function Desired(bar)
+    local slots = F.resolvedSlots or {}
+    local keys = {}
+    for k = 1, #slots do
+        keys[k] = slots[k].key
+    end
+    local cureOn = bar.cure ~= nil and CleanseOnlyOn()
+    return L.VisibleSlots(keys, F.MemberHidden and F.MemberHidden(bar.name) or nil, cureOn, "cleanse"), cureOn
+end
+
+-- Looks only: alpha, desaturation and our own border textures. Allowed in combat.
+-- 0.3.1: the Cleanse look (glow on Cleanse, dim the rest) is only painted when the
+-- Cleanse button is really on this frame. If Cleanse is hidden for this player and
+-- a removable debuff appears in combat there is no Cleanse button to point at, so
+-- the buttons keep their normal look (no dim) until combat ends and the frame
+-- switches to Cleanse only (ApplyBar queues that).
+local function PaintLook(bar, cureOn)
+    local slots = F.resolvedSlots
+    local set = {}
+    for _, k in ipairs(bar.applied or {}) do
+        set[k] = true
+    end
+    if cureOn then
+        local onFrame = false
+        for k = 1, #bar.buttons do
+            if set[k] and slots and slots[k] and slots[k].key == "cleanse" then
+                onFrame = true
+            end
+        end
+        cureOn = onFrame
+    end
+    for k = 1, #bar.buttons do
+        local b = bar.buttons[k]
+        local slot = slots and slots[k]
+        local glow = false
+        if set[k] and slot then
+            local known = slot.known
+            if cureOn then
+                if slot.key == "cleanse" then
+                    glow = true
+                    b:SetAlpha(1)
+                    if b.icon.SetDesaturated then
+                        b.icon:SetDesaturated(not known)
+                    end
+                else
+                    b:SetAlpha(known and 0.22 or 0.12)
+                    if b.icon.SetDesaturated then
+                        b.icon:SetDesaturated(true)
+                    end
+                end
+            else
+                b:SetAlpha(known and 1 or 0.3)
+                if b.icon.SetDesaturated then
+                    b.icon:SetDesaturated(not known)
+                end
+            end
+        end
+        for e = 1, 4 do
+            if glow then
+                b.glow[e]:Show()
+            else
+                b.glow[e]:Hide()
+            end
+        end
+    end
+end
+
+-- Move, size, show and hide the buttons of bar i for what it should show now.
+-- In combat only the looks change; the rest is queued for PLAYER_REGEN_ENABLED.
+local function ApplyBar(i)
+    local bar = bars[i]
+    if not bar or not bar.root or not F.resolvedSlots then
+        return
+    end
+    local desired, cureOn = Desired(bar)
+    if F.InLockdown() then
+        PaintLook(bar, cureOn)
+        if not SameList(desired, bar.applied) then
+            F.pendingSecure = true
+        end
+        return
+    end
+    local slots = F.resolvedSlots
+    -- Line 1 = spells, line 2 = blessings, after per-player hiding (0.3.1).
+    local nSpells, nBless = 0, 0
+    for p = 1, #desired do
+        if L.SlotLine(desired[p]) == 1 then
+            nSpells = nSpells + 1
+        else
+            nBless = nBless + 1
+        end
+    end
+    local rects = L.StripLayout(bar.size, nSpells, nBless)
+    local pos = {}
+    for p = 1, #desired do
+        pos[desired[p]] = rects[p]
+    end
+    for k = 1, #bar.buttons do
+        local b = bar.buttons[k]
+        local r = pos[k]
+        if r and slots[k] then
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", bar.root, "TOPLEFT", bar.rect.x + r.x, -(bar.rect.y + r.y))
+            b:SetSize(r.w, r.h)
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    bar.applied = desired
+    PaintLook(bar, cureOn)
 end
 
 -- Out of combat only. root: the window; rect: this square's strip rect.
@@ -334,6 +518,12 @@ function F.LayoutSpellBar(i, root, size, rect, unit)
         return
     end
     local bar = EnsureBar(i)
+    local sq = F.buttons and F.buttons[i]
+    local name = sq and sq._name or nil
+    if bar.unit ~= unit or bar.name ~= name then
+        bar.cure = nil
+    end
+    bar.root, bar.size, bar.rect, bar.unit, bar.name = root, size, rect, unit, name
     bar.holder:ClearAllPoints()
     bar.holder:SetPoint("TOPLEFT", root, "TOPLEFT", rect.x, -rect.y)
     bar.holder:SetSize(rect.w, rect.h)
@@ -341,19 +531,66 @@ function F.LayoutSpellBar(i, root, size, rect, unit)
     for k = 1, #bar.buttons do
         local b = bar.buttons[k]
         local slot = slots[k]
-        local br = L.StripButtonRect(size, k)
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", root, "TOPLEFT", rect.x + br.x, -(rect.y + br.y))
-        b:SetSize(br.w, br.h)
         b:SetAttribute("unit", unit)
         ApplyAttributes(b, slot)
         PaintButton(b, slot)
-        if slot then
-            b:Show()
-        else
-            b:Hide()
+    end
+    bar.applied = nil
+    ApplyBar(i)
+end
+
+-- Called by Frames.lua for every aura read: the removable debuff type on this
+-- player's square (nil = none, or auras not readable).
+function F.SetMemberCure(i, cure)
+    local bar = bars[i]
+    if not bar or not bar.root then
+        return
+    end
+    if cure ~= nil and not F.CanCure(cure) then
+        cure = nil
+    end
+    if bar.cure == cure then
+        return
+    end
+    bar.cure = cure
+    ApplyBar(i)
+end
+
+-- A square's name arrived or changed.
+function F.SetMemberName(i, name)
+    local bar = bars[i]
+    if not bar or not bar.root or bar.name == name then
+        return
+    end
+    bar.name = name
+    ApplyBar(i)
+end
+
+-- A player's choice changed (picker, reset): redo every frame with that name.
+function F.ApplyMember(name)
+    for i, bar in pairs(bars) do
+        if bar.root and bar.name == name then
+            ApplyBar(i)
         end
     end
+end
+
+-- Cleanse-only setting changed, or everything reset.
+function F.ApplyAllBars()
+    for i, bar in pairs(bars) do
+        if bar.root then
+            ApplyBar(i)
+        end
+    end
+end
+
+-- What a player's frame is showing and why (for /frf log and the sim).
+function F.BarState(i)
+    local bar = bars[i]
+    if not bar then
+        return nil
+    end
+    return { applied = bar.applied, cure = bar.cure, name = bar.name, size = bar.size }
 end
 
 -- Dispel highlight: true when this debuff type is one you can remove.

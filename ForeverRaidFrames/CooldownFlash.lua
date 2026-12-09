@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.2.0 — cooldown-ready flash (paladin).
+-- ForeverRaidFrames 0.3.2 — cooldown-ready flash (paladin).
 -- When a cooldown you picked becomes ready, the spell's icon and name flash in
 -- the middle of the screen. Each spell has its own on/off toggle
 -- (/frf flash opens the list). Works in combat (lesson 33): startTime and
@@ -719,6 +719,15 @@ local function BuildPanel()
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
     help:SetText("Only in combat, in a party or raid. Gray spells are not known on this character. Saved per character.")
+
+    -- The slash commands that open this window and drive its buttons, always visible.
+    local slash = panel:CreateFontString(nil, "OVERLAY")
+    slash:SetFontObject(GameFontDisableSmall)
+    slash:SetJustifyH("LEFT")
+    slash:SetWordWrap(false)
+    slash:SetPoint("TOPLEFT", panel, "TOPLEFT", r.slash.x, -r.slash.y)
+    slash:SetSize(r.slash.w, r.slash.h)
+    slash:SetText("Opens with: /frf flash   |   /frf alerts move, reset, test")
 end
 
 function F.ToggleFlashPanel()
@@ -733,5 +742,48 @@ function F.ToggleFlashPanel()
     else
         RefreshPanel()
         panel:Show()
+    end
+end
+
+-- 0.3.0: opened from the minimap icon menu and /frf alerts. Not a toggle.
+function F.OpenFlashPanel(action)
+    if not F.FlashList() then
+        print("Forever Raid Frames: cooldown flash has spells for paladins only.")
+        return false
+    end
+    F.RefreshFlashSpells()
+    BuildPanel()
+    RefreshPanel()
+    panel:Show()
+    if action == "move" then
+        F.SetAlertsUnlocked(true)
+        RefreshPanel()
+    end
+    return true
+end
+
+-- /frf alerts move | reset | test (and the matching icon menu rows).
+function F.AlertsCommand(sub)
+    if sub == "move" then
+        F.OpenFlashPanel("move")
+        print("Forever Raid Frames: drag the two alert previews, then click Lock alerts (or close the window).")
+        return
+    end
+    if not F.FlashList() then
+        print("Forever Raid Frames: alerts are for paladins only.")
+        return
+    end
+    if sub == "reset" then
+        F.ResetAlertLook()
+        RefreshPanel()
+        print("Forever Raid Frames: alert look reset.")
+    elseif sub == "test" then
+        F.RefreshFlashSpells()
+        local list = F.FlashList()
+        local first = list[1] and F.flashResolved[list[1].key]
+        F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
+        if F.TestProcPopup then
+            F.TestProcPopup()
+        end
     end
 end

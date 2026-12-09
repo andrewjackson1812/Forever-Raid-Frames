@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.2.0 — secure unit buttons, health, debuff icons, and the
+-- ForeverRaidFrames 0.3.2 — secure unit buttons, health, debuff icons, and the
 -- "you can remove this" outline (0.2.0).
 -- Buttons are SecureUnitButtonTemplate, created and re-pointed only out of combat.
 -- Child textures and font strings are parented to our own buttons, never to
@@ -124,12 +124,21 @@ end
 local function MakeButton(i)
     local btn = CreateFrame("Button", "ForeverRaidFramesUnit" .. i, container, "SecureUnitButtonTemplate")
     btn:RegisterForClicks("AnyUp")
+    btn._index = i
     if not F.InLockdown() then
         btn:SetAttribute("*type1", "target")
         btn:SetAttribute("unit", nil)
     end
     -- Do not set OnClick; the secure template handles targeting.
     -- Do not call TargetUnit from addon code.
+    -- 0.3.0: Shift + right-click opens the per-player spell button picker.
+    -- A post-hook (HookScript) only: the secure click is untouched, right-click
+    -- has no action on a square, and the picker opens a frame later (MemberPick.lua).
+    btn:HookScript("OnClick", function(self, mouseButton)
+        if F.OnSquareClick then
+            F.OnSquareClick(self, mouseButton)
+        end
+    end)
 
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -205,6 +214,9 @@ local function MakeButton(i)
         local name, nTag = Plain(UnitName(unit))
         if nTag == "ok" and type(name) == "string" then
             GameTooltip:AddLine(name)
+            if F.stripShown then
+                GameTooltip:AddLine("Shift + right-click: choose spell buttons", 0.6, 0.75, 1)
+            end
             GameTooltip:Show()
         end
     end)
@@ -444,16 +456,16 @@ local function ReadDebuff(unit, index)
     return "ok", aura
 end
 
-local function UpdateDebuffs(btn, unit)
+local function ScanDebuffs(btn, unit)
     HideDebuffs(btn)
     if F.IsOn and not F.IsOn() then
-        return
+        return nil
     end
     if F.auraBlocked then
-        return
+        return nil
     end
     if not unit or not C_UnitAuras or not C_UnitAuras.GetDebuffDataByIndex then
-        return
+        return nil
     end
     local only = F.db and F.db.onlyDispellable
     local m = L.Metrics(F.db and F.db.frameSize)
@@ -496,6 +508,16 @@ local function UpdateDebuffs(btn, unit)
         -- state == "secret": skip this index, keep reading the plain ones.
     end
     SetCureOutline(btn, cure)
+    return cure
+end
+
+-- 0.3.0: the removable debuff type (nil = none) also drives which spell
+-- buttons show on this player's frame (SpellBar.lua).
+local function UpdateDebuffs(btn, unit)
+    local cure = ScanDebuffs(btn, unit)
+    if F.SetMemberCure and btn._index then
+        F.SetMemberCure(btn._index, cure)
+    end
 end
 
 local function UpdateOne(btn)
@@ -505,6 +527,9 @@ local function UpdateOne(btn)
         SetTextIfChanged(btn.pctText, "")
         SetBarValue(btn.healthBar, 0, 1)
         HideDebuffs(btn)
+        if F.SetMemberCure and btn._index then
+            F.SetMemberCure(btn._index, nil)
+        end
         return
     end
     local name, nTag = Plain(UnitName(unit))
@@ -515,6 +540,16 @@ local function UpdateOne(btn)
         SetTextIfChanged(btn.nameText, name)
     else
         SetTextIfChanged(btn.nameText, "")
+    end
+    -- 0.3.0: the player's saved button choice follows the name.
+    do
+        local known = (nTag == "ok" and type(name) == "string" and name ~= "") and name or nil
+        if btn._name ~= known then
+            btn._name = known
+            if F.SetMemberName and btn._index then
+                F.SetMemberName(btn._index, known)
+            end
+        end
     end
 
     local connected = true
@@ -909,6 +944,7 @@ function F.LayoutFrames()
             btn:SetAttribute("unit", p.unit)
             btn._unit = p.unit
             btn._classFile = p.classFile
+            btn._name = F.MemberName and F.MemberName(p.unit) or nil
             LayoutButtonChildren(btn, size, order, p.classFile)
             btn:Show()
             if strip and F.LayoutSpellBar then
@@ -924,6 +960,7 @@ function F.LayoutFrames()
             buttons[i]:SetAttribute("unit", nil)
             buttons[i]._unit = nil
             buttons[i]._classFile = nil
+            buttons[i]._name = nil
             if buttons[i].classBar then
                 buttons[i].classBar:Hide()
             end

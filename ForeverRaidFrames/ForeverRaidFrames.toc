@@ -1,16 +1,18 @@
 ## Interface: 16001
 ## Title: Forever Raid Frames
-## Notes: Compact click-to-target raid and party frames with click-to-cast spell buttons. Sits beside the default frames. The addon does not press keys.
+## Notes: Compact click-to-target raid and party frames with click-to-cast spell buttons that resize to fit, a per-player button choice, and Cleanse-only. Sits beside the default frames. The addon does not press keys.
 ## Author: Tim
-## Version: 0.2.0
+## Version: 0.3.2
 ## SavedVariablesPerCharacter: ForeverRaidFramesDB
 
 LayoutPlan.lua
 Core.lua
 Frames.lua
 SpellBar.lua
+MemberPick.lua
 CooldownFlash.lua
 ProcAlert.lua
 AlertLook.lua
 Settings.lua
 MinimapButton.lua
+IconMenu.lua

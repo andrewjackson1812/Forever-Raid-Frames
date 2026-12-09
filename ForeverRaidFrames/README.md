@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.2.0
+# Forever Raid Frames 0.3.2
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -6,13 +6,13 @@ Compact size is the default. Compact or Normal is saved on this character. The g
 
 Slash commands: `/frf`, `/raidframes`. Open options with `/frf options`. Turn the frames on with `/frf on` (or `/frf show`) and off with `/frf off` (or `/frf hide`); `/frf toggle` switches. Switch size with `/frf compact` or `/frf normal`. Switch order with `/frf order` (raid order) or `/frf class`. A short diagnostic log is on until the frames are proven in game (`/frf log`).
 
-A click on the X in the options window closes it; the title bar can still be dragged. A minimap button (0.1.3) opens or hides the frames on left-click and opens options on right-click. Drag it around the ring; the place is saved. The button uses a bundled gold 2x2 raid-frame icon; if that texture fails to load, a drawn 2x2 grid is used instead.
+A click on the X in the options window closes it; the title bar can still be dragged. A minimap button (0.1.3) opens or hides the frames on left-click and opens a menu on right-click (see 0.3.0 below). Drag it around the ring; the place is saved. The button uses a bundled gold 2x2 raid-frame icon; if that texture fails to load, a drawn 2x2 grid is used instead.
 
 On and off (0.1.6): the Hide button, a minimap left-click, and `/frf off` turn the addon off. Off means it does nothing: no game events are registered, nothing updates the squares, no health or aura data is read, and the Minimap hook does nothing. The minimap button stays so you can turn it back on. If you turn it off during combat, the window hides when combat ends (the only event kept until then).
 
 Debuffs (0.1.6): auras the game marks secret (in combat, and some spells always) are skipped, never read. Plain debuffs still show. If the game still refuses an aura read, debuff reads stop until combat ends or the next loading screen.
 
-Spell buttons (0.2.0, paladin): two short rows of small buttons sit under each square. Left to right: Cleanse, Blessing of Protection, Holy Light, Flash of Light, Holy Shock, Lay on Hands, Divine Intervention. Click a button to cast that spell on that square's player. Heals cast the highest rank you know. Divine Intervention has a gold edge and needs Shift + click; a plain click on it does nothing. A spell you do not know is grayed out and does nothing. The buttons are standard Blizzard click-to-cast buttons: the cast happens only because you clicked, and the addon never presses keys. A second line holds Blessing of Might, Blessing of Kings and Blessing of Wisdom (blue edge): a click blesses that player; Shift + click casts the Greater Blessing on that player's whole class (until you know the Greater one, Shift + click casts the regular blessing). Turn the rows off or on in options or with `/frf spells off` and `/frf spells on`. Like the rest of the layout, the row is built and moved only out of combat.
+Spell buttons (0.2.0, paladin): a strip of small buttons sits under each square (0.3.0: the size follows how many show). Left to right: Cleanse, Blessing of Protection, Holy Light, Flash of Light, Holy Shock, Lay on Hands, Divine Intervention. Click a button to cast that spell on that square's player. Heals cast the highest rank you know. Divine Intervention has a gold edge and needs Shift + click; a plain click on it does nothing. A spell you do not know is grayed out and does nothing. The buttons are standard Blizzard click-to-cast buttons: the cast happens only because you clicked, and the addon never presses keys. A second line holds Blessing of Might, Blessing of Kings and Blessing of Wisdom (blue edge): a click blesses that player; Shift + click casts the Greater Blessing on that player's whole class (until you know the Greater one, Shift + click casts the regular blessing). Turn the rows off or on in options or with `/frf spells off` and `/frf spells on`. Like the rest of the layout, the row is built and moved only out of combat.
 
 Removable debuffs (0.2.0): a colored outline around a square means that player has a debuff you can remove (for a paladin with Cleanse: Magic, Disease, Poison). The outline color is the debuff type. Debuffs the game hides in combat cannot be read, so they do not light the outline; the Cleanse button still works on them.
 
@@ -23,3 +23,34 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.3.0
+
+Bigger squares: compact squares went from 100x32 to 120x38 (+20% wide, +18.8% tall); normal from 140x52 to 164x61 (+17.1%, +17.3%). `/frf compact` and `/frf normal` still switch between the two sizes.
+
+Cleanse only: when a player has a debuff your Cleanse can remove (Magic, Poison or Disease, only if you know Cleanse), that player's frame shows only the Cleanse button, large. When the debuff is gone the other buttons come back. Turn the rule off or on with the checkbox in options or `/frf cleanse off` / `/frf cleanse on`.
+In combat the game does not let an addon hide or move click-to-cast buttons, and it hides debuff details from addons. So in combat the buttons stay where they are: Cleanse glows with a gold border and the others dim. The real hide, show and resize happen when combat ends. A debuff that clears in combat: the buttons are dimmed back to normal at once, but ones already hidden out of combat return when combat ends.
+
+Per-player buttons: Shift + right-click a square (or `/frf buttons [name]`, or the icon menu) opens a small window for that player. Tick the buttons that player should have; "Hide all", "Reset player" and "Reset all" are there too. The choice is saved by character name and the default is every button. In combat a change is saved and applied when combat ends (the window says so). Cleanse-only overrides the choice while a removable debuff is on that player.
+
+Button size: fewer buttons means bigger ones (one button fills the strip). The hard minimum is 14 px compact / 18 px normal; a full set (7 spells over 3 blessings) is 15 px compact / 20 px normal. Sizes change out of combat only.
+
+Icon menu: right-click the minimap icon. Rows: Show or hide frames, Options, Per-player spell buttons, Cooldown flash, procs and alert look, Move alerts, Reset alert look, Test alerts (0.3.1: one row for the flash panel). The slash command for each is shown on its row and in the matching window. `/frf help` lists them all.
+
+## 0.3.2 (fix-only, after Claude's review of 0.3.1)
+
+Cleanse glow: cyan (0.30, 0.90, 1.00) and 3 px instead of gold and 2 px, so it no longer looks like Divine Intervention's gold Shift-only edge. DI's edge is unchanged.
+
+Spell buttons on/off for the whole strip (for Ret or Prot, when you don't want the Holy click buttons): `/frf spells on`, `/frf spells off`, `/frf spells toggle` (bare `/frf spells` also toggles). The same switch is the "Spell buttons under each square (paladin)" checkbox in the options panel and a new "Spell buttons: on/off" row in the icon right-click menu (the label shows the current state). Off leaves only the health squares, and the squares keep click-to-target. The setting is saved. In combat the change is saved and applied when combat ends.
+
+## 0.3.1 (fix-only, after Claude's review of 0.3.0)
+
+Rows: the two lines of 0.2.0 are back. Line 1 holds the spells, line 2 the blessings (Might, Kings, Wisdom). Per-player hiding is applied first, then the buttons are sized by the longer line: a full line of 7 spells is 15 px compact (20 px normal), the smallest allowed button is 14 px compact (18 px normal). When every blessing is hidden, the spells use both rows or one bigger row, whichever gives the bigger button. Cleanse only is still one big button.
+
+Cleanse hidden for a player: if a removable debuff appears in combat on a player whose Cleanse button you hid, there is no Cleanse button to light, so that frame keeps its normal look (nothing dims). When combat ends the frame switches to Cleanse only.
+
+In combat, a debuff the game hides from addons (secret or blocked auras) will not light Cleanse and will not switch the frame to Cleanse only; the frame keeps its normal buttons.
+
+"Reset all" in the per-player window now needs a second click ("Click again to reset all"; it disarms after about four seconds or when you do anything else).
+
+The icon menu has one row for "Cooldown flash, procs and alert look..." (the look controls are inside that panel); the separate Alert look row is gone. The menu's gold outline now draws under the dark fill, so it shows as a thin rim instead of covering the whole menu.
