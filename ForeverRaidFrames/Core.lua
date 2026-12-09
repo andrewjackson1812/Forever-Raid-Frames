@@ -1,0 +1,646 @@
+-- ForeverRaidFrames 0.2.0 — events, saved variables, slash commands, roster.
+-- Unit values may be secret. Never compare, concatenate, index, or save a secret.
+-- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
+
+local ADDON_NAME = "ForeverRaidFrames"
+local DB_VERSION = 3
+local LOG_CAP = 80
+
+local issecretvalue = _G.issecretvalue
+
+local F = _G.ForeverRaidFrames or {}
+_G.ForeverRaidFrames = F
+
+F.logOn = true
+F.log = { n = 0, entries = {} }
+F.pendingSecure = false
+F.built = false
+
+local function Plain(value)
+    if value == nil then
+        return nil, "nil"
+    end
+    if issecretvalue and issecretvalue(value) then
+        return nil, "secret"
+    end
+    return value, "ok"
+end
+
+function F.Plain(value)
+    return Plain(value)
+end
+
+function F.Log(kind, detail)
+    if F.logOn ~= true then
+        return
+    end
+    local e = { t = time and time() or 0, kind = kind, detail = detail or "" }
+    local log = F.log
+    log.n = log.n + 1
+    local i = ((log.n - 1) % LOG_CAP) + 1
+    local prev = log.entries[i]
+    if prev and prev.kind == e.kind and prev.detail == e.detail then
+        prev.count = (prev.count or 1) + 1
+        prev.t = e.t
+        return
+    end
+    e.count = 1
+    log.entries[i] = e
+end
+
+local function PrintLog()
+    local log = F.log
+    local n = log.n
+    if n == 0 then
+        print("Forever Raid Frames: log is empty (logging is " .. (F.logOn and "on" or "off") .. ").")
+        return
+    end
+    local start = (n > LOG_CAP) and (n - LOG_CAP + 1) or 1
+    print("Forever Raid Frames: log (" .. n .. " events, last " .. (n - start + 1) .. " shown).")
+    for i = start, n do
+        local e = log.entries[((i - 1) % LOG_CAP) + 1]
+        if e then
+            local c = (e.count and e.count > 1) and (" x" .. e.count) or ""
+            print("  " .. tostring(e.kind) .. c .. "  " .. tostring(e.detail))
+        end
+    end
+end
+
+-- Turned off (db.shown == false) means do nothing at all (0.1.6).
+function F.IsOn()
+    local db = F.db
+    if type(db) == "table" and db.shown == false then
+        return false
+    end
+    return true
+end
+
+function F.InLockdown()
+    return InCombatLockdown and InCombatLockdown() or false
+end
+
+local function DefaultDB()
+    return {
+        version = DB_VERSION,
+        frameSize = "compact",
+        order = "raid",
+        healthText = "percent",
+        onlyDispellable = false,
+        spellBar = true,
+        split = false,
+        groupPos = {},
+        shown = true,
+        logOn = true,
+        point = "TOPLEFT",
+        relPoint = "TOPLEFT",
+        x = 20,
+        y = -200,
+        minimapAngle = 5,
+    }
+end
+
+function F.DefaultDB()
+    return DefaultDB()
+end
+
+local function ApplyDefaults(db)
+    local d = DefaultDB()
+    if type(db) ~= "table" then
+        db = {}
+    end
+    if db.frameSize ~= "compact" and db.frameSize ~= "normal" then
+        db.frameSize = d.frameSize
+    end
+    if db.healthText ~= "percent" and db.healthText ~= "deficit" then
+        db.healthText = d.healthText
+    end
+    if db.order ~= "raid" and db.order ~= "class" then
+        db.order = d.order
+    end
+    if db.onlyDispellable ~= true then
+        db.onlyDispellable = false
+    end
+    if db.spellBar ~= false then
+        db.spellBar = true
+    end
+    if db.split ~= true then
+        db.split = false
+    end
+    if type(db.groupPos) ~= "table" then
+        db.groupPos = {}
+    end
+    for k, v in pairs(db.groupPos) do
+        if type(k) ~= "string" or type(v) ~= "table" or type(v.point) ~= "string" or type(v.relPoint) ~= "string"
+            or type(v.x) ~= "number" or type(v.y) ~= "number" then
+            db.groupPos[k] = nil
+        end
+    end
+    if db.shown ~= false then
+        db.shown = true
+    end
+    if db.logOn ~= false then
+        db.logOn = true
+    end
+    if type(db.point) ~= "string" then
+        db.point = d.point
+    end
+    if type(db.relPoint) ~= "string" then
+        db.relPoint = d.relPoint
+    end
+    if type(db.x) ~= "number" then
+        db.x = d.x
+    end
+    if type(db.y) ~= "number" then
+        db.y = d.y
+    end
+    if type(db.minimapAngle) ~= "number" then
+        db.minimapAngle = d.minimapAngle
+    end
+    db.version = DB_VERSION
+    return db
+end
+
+function F.InitDB()
+    local db = ApplyDefaults(_G.ForeverRaidFramesDB)
+    _G.ForeverRaidFramesDB = db
+    F.db = db
+    F.logOn = db.logOn ~= false
+    return db
+end
+
+function F.Save()
+    if type(F.db) == "table" then
+        _G.ForeverRaidFramesDB = F.db
+    end
+end
+
+function F.SetFrameSize(size)
+    local L = _G.ForeverRaidFrames_Layout
+    local nextSize = L and L.NormalizeSize(size) or "compact"
+    if F.db.frameSize == nextSize then
+        return
+    end
+    F.db.frameSize = nextSize
+    F.Save()
+    F.Log("size", nextSize)
+    if F.ApplySecure then
+        F.ApplySecure()
+    end
+end
+
+function F.SetOrder(order)
+    local L = _G.ForeverRaidFrames_Layout
+    local nextOrder = L and L.NormalizeOrder(order) or "raid"
+    if F.db.order == nextOrder then
+        return
+    end
+    F.db.order = nextOrder
+    F.Save()
+    F.Log("order", nextOrder)
+    if F.ApplySecure then
+        F.ApplySecure()
+    end
+end
+
+function F.SetHealthText(mode)
+    if mode ~= "percent" and mode ~= "deficit" then
+        return
+    end
+    F.db.healthText = mode
+    F.Save()
+    if F.UpdateDisplays then
+        F.UpdateDisplays()
+    end
+end
+
+-- 0.2.0: spell buttons under each square. Layout change, so out of combat.
+function F.SetSpellBar(on)
+    local nextOn = on and true or false
+    if F.db.spellBar == nextOn then
+        return
+    end
+    F.db.spellBar = nextOn
+    F.Save()
+    F.Log("spells", nextOn and "on" or "off")
+    if F.ApplySecure then
+        F.ApplySecure()
+    end
+end
+
+-- 0.2.0: split groups into their own movable windows. Layout change, so out of combat.
+function F.SetSplit(on)
+    local nextOn = on and true or false
+    if F.db.split == nextOn then
+        return
+    end
+    F.db.split = nextOn
+    F.Save()
+    F.Log("split", nextOn and "on" or "off")
+    if F.ApplySecure then
+        F.ApplySecure()
+    end
+end
+
+function F.SetOnlyDispellable(on)
+    F.db.onlyDispellable = on and true or false
+    F.Save()
+    if F.UpdateDisplays then
+        F.UpdateDisplays()
+    end
+end
+
+-- Roster in raid/group order. No health sort.
+function F.CollectUnits()
+    local units = {}
+    local mode = "party"
+    if IsInRaid and IsInRaid() then
+        mode = "raid"
+        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+        local nPlain, nTag = Plain(n)
+        if nTag ~= "ok" or type(nPlain) ~= "number" then
+            F.Log("secret", "GetNumGroupMembers")
+            return mode, units
+        end
+        for i = 1, nPlain do
+            local name, _, subgroup, _, _, fileName = GetRaidRosterInfo(i)
+            local sg, sgTag = Plain(subgroup)
+            local nm, nmTag = Plain(name)
+            local cf, cfTag = Plain(fileName)
+            if sgTag == "secret" or nmTag == "secret" or cfTag == "secret" then
+                F.Log("secret", "GetRaidRosterInfo " .. i)
+            end
+            if sgTag == "ok" and type(sg) == "number" then
+                local classFile = nil
+                if cfTag == "ok" and type(cf) == "string" and cf ~= "" then
+                    classFile = cf
+                end
+                units[#units + 1] = {
+                    unit = "raid" .. i,
+                    subgroup = sg,
+                    index = i,
+                    name = (nmTag == "ok") and nm or nil,
+                    classFile = classFile,
+                }
+            end
+        end
+    elseif (IsInGroup and IsInGroup()) or true then
+        -- Party fallback, including solo (just the player) so the window is never empty.
+        mode = "party"
+        units[#units + 1] = { unit = "player", subgroup = 1, index = 1 }
+        if IsInGroup and IsInGroup() then
+            local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+            local nPlain, nTag = Plain(n)
+            if nTag == "ok" and type(nPlain) == "number" and nPlain > 1 then
+                -- GetNumGroupMembers includes the player.
+                for i = 1, nPlain - 1 do
+                    units[#units + 1] = { unit = "party" .. i, subgroup = 1, index = i + 1 }
+                end
+            end
+        end
+    end
+    for i = 1, #units do
+        local u = units[i]
+        if not u.classFile and UnitClass and u.unit then
+            local _, fileName = UnitClass(u.unit)
+            local cf, cfTag = Plain(fileName)
+            if cfTag == "ok" and type(cf) == "string" and cf ~= "" then
+                u.classFile = cf
+            elseif cfTag == "secret" then
+                F.Log("secret", "UnitClass " .. tostring(u.unit))
+            end
+        end
+    end
+    return mode, units
+end
+
+function F.ApplySecure()
+    if not F.IsOn() then
+        if F.InLockdown() then
+            if F.root then
+                F.pendingSecure = true
+            end
+            return false
+        end
+        F.pendingSecure = false
+        if F.HideFrames then
+            F.HideFrames()
+        end
+        if F.ApplyEventState then
+            F.ApplyEventState()
+        end
+        return false
+    end
+    if F.InLockdown() then
+        F.pendingSecure = true
+        F.Log("lockdown", "queued secure apply")
+        return false
+    end
+    F.pendingSecure = false
+    if F.BuildFrames then
+        F.BuildFrames()
+    end
+    if F.LayoutFrames then
+        F.LayoutFrames()
+    end
+    if F.UpdateDisplays then
+        F.UpdateDisplays()
+    end
+    return true
+end
+
+local function HandleSlash(msg)
+    local cmd = string.lower(string.trim and string.trim(msg) or (msg and msg:match("^%s*(.-)%s*$") or ""))
+    if cmd == "" or cmd == "help" then
+        print("Forever Raid Frames: /frf options  |  /frf on  |  /frf off  |  /frf toggle  |  /frf compact  |  /frf normal  |  /frf order  |  /frf spells on|off  |  /frf split on|off|reset  |  /frf flash  |  /frf log")
+        return
+    end
+    if cmd == "options" or cmd == "settings" or cmd == "config" then
+        if F.ToggleSettings then
+            F.ToggleSettings()
+        end
+        return
+    end
+    if cmd == "on" or cmd == "show" then
+        if F.ToggleWindow then
+            F.ToggleWindow(true)
+        end
+        return
+    end
+    if cmd == "off" or cmd == "hide" then
+        if F.ToggleWindow then
+            F.ToggleWindow(false)
+        end
+        print("Forever Raid Frames: off. Nothing runs until /frf on or a minimap click.")
+        return
+    end
+    if cmd == "toggle" then
+        if F.ToggleWindow then
+            F.ToggleWindow()
+        end
+        return
+    end
+    if cmd == "compact" or cmd == "normal" then
+        if F.InLockdown() then
+            print("Forever Raid Frames: size changes when you leave combat.")
+        end
+        F.SetFrameSize(cmd)
+        return
+    end
+    if cmd == "order" or cmd == "order raid" or cmd == "raidorder" or cmd == "raid order" then
+        if F.InLockdown() then
+            print("Forever Raid Frames: order changes when you leave combat.")
+        end
+        F.SetOrder("raid")
+        return
+    end
+    if cmd == "class" or cmd == "order class" or cmd == "byclass" or cmd == "by class" then
+        if F.InLockdown() then
+            print("Forever Raid Frames: order changes when you leave combat.")
+        end
+        F.SetOrder("class")
+        return
+    end
+    if cmd == "spells" or cmd == "spells on" or cmd == "spells off" then
+        local on = cmd ~= "spells off"
+        if cmd == "spells" then
+            on = not (F.db and F.db.spellBar ~= false)
+        end
+        if F.InLockdown() then
+            print("Forever Raid Frames: spell buttons change when you leave combat.")
+        end
+        F.SetSpellBar(on)
+        print("Forever Raid Frames: spell buttons " .. (on and "on." or "off."))
+        return
+    end
+    if cmd == "split" or cmd == "split on" or cmd == "split off" or cmd == "split reset" then
+        if F.InLockdown() then
+            print("Forever Raid Frames: group windows change when you leave combat.")
+        end
+        if cmd == "split reset" then
+            if F.ResetGroupPositions then
+                F.ResetGroupPositions()
+            end
+            print("Forever Raid Frames: group windows moved back next to the main bar.")
+            return
+        end
+        local on = cmd ~= "split off"
+        if cmd == "split" then
+            on = not (F.db and F.db.split == true)
+        end
+        F.SetSplit(on)
+        print("Forever Raid Frames: split groups " .. (on and "on. Drag a group by its name bar." or "off."))
+        return
+    end
+    if cmd == "flash" then
+        if F.ToggleFlashPanel then
+            F.ToggleFlashPanel()
+        end
+        return
+    end
+    if cmd == "flash on" or cmd == "flash off" then
+        if F.SetFlashEnabled then
+            F.SetFlashEnabled(cmd == "flash on")
+        end
+        print("Forever Raid Frames: cooldown flash " .. (cmd == "flash on" and "on." or "off."))
+        return
+    end
+    if cmd == "log" then
+        PrintLog()
+        return
+    end
+    if cmd == "log on" then
+        F.logOn = true
+        if F.db then F.db.logOn = true end
+        F.Save()
+        print("Forever Raid Frames: log on.")
+        return
+    end
+    if cmd == "log off" then
+        F.logOn = false
+        if F.db then F.db.logOn = false end
+        F.Save()
+        print("Forever Raid Frames: log off.")
+        return
+    end
+    print("Forever Raid Frames: unknown command. Try /frf help.")
+end
+
+local ev = CreateFrame("Frame", "ForeverRaidFramesEventFrame")
+-- Only the two load events are registered at file load. Everything else is
+-- registered after PLAYER_LOGIN, and only while the addon is on.
+ev:RegisterEvent("ADDON_LOADED")
+ev:RegisterEvent("PLAYER_LOGIN")
+F.eventFrame = ev
+F.started = false
+
+local RUNTIME_EVENTS = {
+    "PLAYER_ENTERING_WORLD",
+    "PLAYER_LOGOUT",
+    "PLAYER_REGEN_ENABLED",
+    "PLAYER_REGEN_DISABLED",
+    "GROUP_ROSTER_UPDATE",
+    "RAID_ROSTER_UPDATE",
+    "UNIT_HEALTH",
+    "UNIT_MAXHEALTH",
+    "UNIT_AURA",
+    "UNIT_CONNECTION",
+    "UNIT_NAME_UPDATE",
+    "SPELLS_CHANGED",
+    "SPELL_UPDATE_COOLDOWN",
+}
+
+-- On: every runtime event. Off: none, except PLAYER_REGEN_ENABLED while a
+-- combat-time hide is still waiting (the secure window can only hide out of combat).
+function F.ApplyEventState()
+    if not F.started then
+        return
+    end
+    if F.IsOn() then
+        for i = 1, #RUNTIME_EVENTS do
+            ev:RegisterEvent(RUNTIME_EVENTS[i])
+        end
+        F.eventsOn = true
+        if F.StartCooldownFlash then
+            F.StartCooldownFlash()
+        end
+        return
+    end
+    ev:UnregisterAllEvents()
+    F.eventsOn = false
+    if F.StopCooldownFlash then
+        F.StopCooldownFlash()
+    end
+    if F.StopProcAlerts then
+        F.StopProcAlerts()
+    end
+    if F.pendingSecure then
+        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    end
+end
+
+ev:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" then
+        local loaded, tag = Plain(arg1)
+        if tag == "ok" and loaded == ADDON_NAME then
+            F.InitDB()
+            F.Log("load", "0.2.0")
+            ev:UnregisterEvent("ADDON_LOADED")
+        end
+        return
+    end
+    if not F.db then
+        F.InitDB()
+    end
+    if event == "PLAYER_LOGIN" then
+        ev:UnregisterEvent("PLAYER_LOGIN")
+        F.started = true
+        -- The minimap button is how the addon is turned back on, so it is
+        -- created either way. It has no events and no OnUpdate unless dragged.
+        if F.EnsureMinimapButton then
+            F.EnsureMinimapButton()
+        end
+        F.ApplyEventState()
+        if F.IsOn() then
+            F.ApplySecure()
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        if F.pendingSecure then
+            F.ApplySecure()
+        end
+        if F.IsOn() then
+            F.Log("regen", "enabled")
+            if F.ScanCooldowns then
+                F.ScanCooldowns(true)
+            end
+            if F.ScanProcs then
+                F.ScanProcs()
+            end
+        else
+            F.ApplyEventState()
+        end
+        return
+    end
+    if not F.IsOn() then
+        -- Off: should be unreachable (events are unregistered). Do nothing.
+        F.ApplyEventState()
+        return
+    end
+    if event == "PLAYER_LOGOUT" then
+        F.Save()
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        F.ApplySecure()
+        if F.EnsureMinimapButton then
+            F.EnsureMinimapButton()
+        end
+        if F.StartCooldownFlash then
+            F.StartCooldownFlash()
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then
+        F.Log("regen", "disabled")
+        -- Read cooldowns quietly as combat starts, so nothing pops for a
+        -- spell that came back while you were out of combat.
+        if F.ScanCooldowns then
+            F.ScanCooldowns(true)
+        end
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        if F.ScanCooldowns then
+            F.ScanCooldowns()
+        end
+        return
+    end
+    if event == "SPELLS_CHANGED" then
+        if F.StartCooldownFlash then
+            F.StartCooldownFlash()
+        end
+        -- New rank, talent, or spell learned: refresh the spell buttons.
+        if F.stripShown or (F.SpellBarWanted and F.SpellBarWanted()) then
+            F.ApplySecure()
+        end
+        return
+    end
+    if (event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE") and F.StartCooldownFlash then
+        -- Joining or leaving a group starts or stops the flash (never solo).
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+    end
+    if event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+        F.Log("roster", event)
+        F.ApplySecure()
+        return
+    end
+    if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_AURA"
+        or event == "UNIT_CONNECTION" or event == "UNIT_NAME_UPDATE" then
+        if F.UpdateUnit then
+            F.UpdateUnit(arg1)
+        end
+        if event == "UNIT_AURA" and arg1 == "player" and F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+end)
+
+_G.SLASH_FOREVERRAIDFRAMES1 = "/frf"
+_G.SLASH_FOREVERRAIDFRAMES2 = "/raidframes"
+if type(_G.SlashCmdList) == "table" then
+    _G.SlashCmdList["FOREVERRAIDFRAMES"] = HandleSlash
+end

@@ -1,0 +1,737 @@
+-- ForeverRaidFrames 0.2.0 — cooldown-ready flash (paladin).
+-- When a cooldown you picked becomes ready, the spell's icon and name flash in
+-- the middle of the screen. Each spell has its own on/off toggle
+-- (/frf flash opens the list). Works in combat (lesson 33): startTime and
+-- duration go secret in combat, so readiness comes from the NeverSecret
+-- isActive / isOnGCD fields, read one at a time. The flash is the addon's own
+-- plain frame on UIParent; it never touches action buttons (lesson 35).
+-- Only in combat, and only while you are in a party or raid (never solo).
+-- Out of combat nothing pops; states are still tracked silently so entering
+-- combat never flashes a cooldown that came back earlier.
+-- Off means nothing runs: no event, no poll.
+
+local F = _G.ForeverRaidFrames or {}
+_G.ForeverRaidFrames = F
+
+local L = _G.ForeverRaidFrames_Layout
+
+-- Paladin cooldowns. ids: every rank, highest first. on: default toggle.
+F.FLASH_SPELLS = {
+    PALADIN = {
+        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473 }, on = true },
+        { key = "divinefavor", name = "Divine Favor", ids = { 20216 }, on = true },
+        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false },
+        { key = "bop", name = "Blessing of Protection", ids = { 10278, 5599, 1022 }, on = false },
+        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false },
+        { key = "divineshield", name = "Divine Shield", ids = { 1020, 642 }, on = false },
+        { key = "divineprotection", name = "Divine Protection", ids = { 5573, 498 }, on = false },
+        { key = "hammerofjustice", name = "Hammer of Justice", ids = { 10308, 5589, 5588, 853 }, on = false },
+        { key = "hammerofwrath", name = "Hammer of Wrath", ids = { 24239, 24274, 24275 }, on = false },
+        { key = "consecration", name = "Consecration", ids = { 20924, 20923, 20922, 20116, 26573 }, on = false },
+        { key = "exorcism", name = "Exorcism", ids = { 10314, 10313, 10312, 5615, 5614, 879 }, on = false },
+        { key = "holywrath", name = "Holy Wrath", ids = { 10318, 2812 }, on = false },
+        { key = "divineintervention", name = "Divine Intervention", ids = { 19752 }, on = false },
+    },
+}
+
+local GCD_MAX = 1.51 -- a plain duration this short is the global cooldown (lesson 33)
+local POLL_EVERY = 0.2
+local FLASH_TIME = 1.2
+
+local state = {}       -- key -> "ready" | "cooldown"
+F.flashState = state
+F.flashResolved = {}   -- key -> { id, name, icon, known }
+
+local function Plain(v)
+    return F.Plain(v)
+end
+
+local function Field(t, k)
+    if t == nil then
+        return nil
+    end
+    local ok, v = pcall(function()
+        return t[k]
+    end)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag == "ok" then
+        return p
+    end
+    return nil
+end
+
+local function PlayerClass()
+    if not UnitClass then
+        return nil
+    end
+    local _, file = UnitClass("player")
+    local f, tag = Plain(file)
+    if tag == "ok" and type(f) == "string" then
+        return f
+    end
+    return nil
+end
+
+function F.FlashList()
+    local class = PlayerClass()
+    return class and F.FLASH_SPELLS[class] or nil
+end
+
+-- Saved toggles (per character). Missing keys take the list's default.
+function F.FlashDB()
+    local db = F.db
+    if type(db) ~= "table" then
+        return nil
+    end
+    if type(db.flash) ~= "table" then
+        db.flash = {}
+    end
+    if db.flash.enabled ~= false then
+        db.flash.enabled = true
+    end
+    if type(db.flash.spells) ~= "table" then
+        db.flash.spells = {}
+    end
+    return db.flash
+end
+
+function F.FlashSpellOn(key)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return false
+    end
+    local v = fdb.spells[key]
+    if v ~= nil then
+        return v == true
+    end
+    local list = F.FlashList() or {}
+    for i = 1, #list do
+        if list[i].key == key then
+            return list[i].on == true
+        end
+    end
+    return false
+end
+
+local function IsKnown(id)
+    local SB = _G.C_SpellBook
+    if type(SB) ~= "table" then
+        return nil
+    end
+    local fn = SB.IsSpellKnownOrInSpellBook or SB.IsSpellKnown
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, v = pcall(fn, id)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag ~= "ok" then
+        return nil
+    end
+    return p == true
+end
+
+local function SpellInfo(idOrName)
+    local S = _G.C_Spell
+    if type(S) ~= "table" or type(S.GetSpellInfo) ~= "function" then
+        return nil
+    end
+    local ok, info = pcall(S.GetSpellInfo, idOrName)
+    if not ok or info == nil then
+        return nil
+    end
+    return { name = Field(info, "name"), id = Field(info, "spellID"), icon = Field(info, "iconID") }
+end
+
+-- The spell's own icon from the client (C_Spell.GetSpellTexture), used when
+-- GetSpellInfo gave none.
+local function SpellTexture(id)
+    local S = _G.C_Spell
+    if type(S) ~= "table" or type(S.GetSpellTexture) ~= "function" or id == nil then
+        return nil
+    end
+    local ok, tex = pcall(S.GetSpellTexture, id)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(tex)
+    if tag == "ok" and (type(p) == "number" or type(p) == "string") then
+        return p
+    end
+    return nil
+end
+F.SpellTexture = SpellTexture
+
+local function Resolve(def)
+    for i = 1, #def.ids do
+        if IsKnown(def.ids[i]) == true then
+            local info = SpellInfo(def.ids[i]) or {}
+            return { known = true, id = def.ids[i], name = info.name or def.name, icon = info.icon or SpellTexture(def.ids[i]) }
+        end
+    end
+    local byName = SpellInfo(def.name)
+    if byName and type(byName.id) == "number" and IsKnown(byName.id) == true then
+        return { known = true, id = byName.id, name = byName.name or def.name, icon = byName.icon or SpellTexture(byName.id) }
+    end
+    return { known = false, name = def.name, icon = byName and byName.icon or nil }
+end
+
+function F.RefreshFlashSpells()
+    local list = F.FlashList()
+    F.flashResolved = {}
+    if not list then
+        return
+    end
+    for i = 1, #list do
+        F.flashResolved[list[i].key] = Resolve(list[i])
+    end
+end
+
+-- "ready" | "cooldown" | nil (cannot tell).
+local function ReadState(id)
+    local S = _G.C_Spell
+    if type(S) ~= "table" or type(S.GetSpellCooldown) ~= "function" then
+        return nil
+    end
+    local ok, info = pcall(S.GetSpellCooldown, id)
+    if not ok or info == nil then
+        return nil
+    end
+    -- Out of combat the duration is plain: use it (GCD is not a cooldown).
+    local duration = Field(info, "duration")
+    if type(duration) == "number" then
+        if duration <= GCD_MAX then
+            return "ready"
+        end
+        return "cooldown"
+    end
+    -- In combat: NeverSecret fields only.
+    local active = Field(info, "isActive")
+    local onGCD = Field(info, "isOnGCD")
+    if active == false or onGCD == true then
+        return "ready"
+    end
+    if active == true then
+        return "cooldown"
+    end
+    return nil
+end
+
+-- ---------------------------------------------------------------- flash frame
+local flash
+
+local function EnsureFlash()
+    if flash then
+        return flash
+    end
+    flash = CreateFrame("Frame", "ForeverRaidFramesCooldownFlash", UIParent)
+    flash:SetFrameStrata("HIGH")
+    flash:SetSize(220, 96)
+    flash:SetPoint("CENTER", UIParent, "CENTER", 0, 140) -- moved by F.ApplyAlertLook
+    flash:EnableMouse(false)
+    local icon = flash:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(56, 56)
+    icon:SetPoint("TOP", flash, "TOP", 0, 0)
+    flash.icon = icon
+    local glow = flash:CreateTexture(nil, "BACKGROUND")
+    glow:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 4)
+    glow:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 4, -4)
+    glow:SetColorTexture(1.0, 0.85, 0.35, 0.9)
+    flash.glow = glow
+    local text = flash:CreateFontString(nil, "OVERLAY")
+    text:SetFontObject(GameFontNormalLarge)
+    text:SetPoint("TOP", icon, "BOTTOM", 0, -6)
+    text:SetWordWrap(false)
+    flash.text = text
+    flash:Hide()
+    return flash
+end
+F.EnsureFlashFrame = EnsureFlash
+
+local function StopFade()
+    if F.alertsUnlocked then
+        return -- "Move alerts" is showing it
+    end
+    if flash then
+        flash:SetScript("OnUpdate", nil)
+        flash:Hide()
+    end
+end
+
+function F.ShowFlash(name, icon)
+    if F.alertsUnlocked then
+        return -- "Move alerts" is open: leave the preview alone
+    end
+    local f = EnsureFlash()
+    local look = F.ApplyAlertLook and F.ApplyAlertLook("flash", f) or 1
+    if icon then
+        f.icon:SetTexture(icon)
+        f.icon:Show()
+    else
+        f.icon:Hide()
+    end
+    f.text:SetText((name or "") .. " ready")
+    f.elapsed = 0
+    f:SetAlpha(look)
+    f:Show()
+    f:SetScript("OnUpdate", function(self, dt)
+        self.elapsed = (self.elapsed or 0) + (dt or 0)
+        local left = 1 - (self.elapsed / FLASH_TIME)
+        if left <= 0 then
+            StopFade()
+            return
+        end
+        self:SetAlpha(left * look)
+    end)
+    F.flashCount = (F.flashCount or 0) + 1
+    F.Log("flash", tostring(name))
+end
+
+-- ---------------------------------------------------------------- scanning
+local poll
+
+local function StopPoll()
+    if poll then
+        poll:SetScript("OnUpdate", nil)
+        poll:Hide()
+    end
+end
+
+local function StartPoll()
+    if not poll then
+        poll = CreateFrame("Frame", "ForeverRaidFramesCooldownPoll", UIParent)
+    end
+    if poll._running then
+        poll:Show()
+        return
+    end
+    poll.acc = 0
+    poll:Show()
+    poll:SetScript("OnUpdate", function(self, dt)
+        self.acc = (self.acc or 0) + (dt or 0)
+        if self.acc < POLL_EVERY then
+            return
+        end
+        self.acc = 0
+        F.ScanCooldowns()
+    end)
+end
+
+-- Like the frames: only in a party or raid, never solo.
+function F.InGroup()
+    local fn = _G.IsInGroup
+    if type(fn) == "function" then
+        local ok, v = pcall(fn)
+        local p, tag = Plain(v)
+        if ok and tag == "ok" then
+            return p == true
+        end
+    end
+    local n = _G.GetNumGroupMembers and _G.GetNumGroupMembers() or 0
+    local p, tag = Plain(n)
+    return tag == "ok" and type(p) == "number" and p > 0
+end
+
+function F.FlashActive()
+    if not F.IsOn or not F.IsOn() then
+        return false
+    end
+    if not F.InGroup() then
+        return false
+    end
+    local fdb = F.FlashDB()
+    return fdb ~= nil and fdb.enabled == true and F.FlashList() ~= nil
+end
+
+local function InCombat()
+    if F.InLockdown and F.InLockdown() then
+        return true
+    end
+    if _G.UnitAffectingCombat then
+        local ok, v = pcall(_G.UnitAffectingCombat, "player")
+        local p, tag = Plain(v)
+        return ok and tag == "ok" and p == true
+    end
+    return false
+end
+F.FlashInCombat = InCombat
+
+-- silent: record states without flashing (login, new spells, combat start).
+function F.ScanCooldowns(silent)
+    if not F.FlashActive() then
+        StopPoll()
+        return
+    end
+    local inCombat = InCombat()
+    if not inCombat then
+        silent = true
+    end
+    local list = F.FlashList()
+    local anyCooldown = false
+    for i = 1, #list do
+        local def = list[i]
+        local r = F.flashResolved[def.key]
+        if r and r.known and F.FlashSpellOn(def.key) then
+            local now = ReadState(r.id)
+            local before = state[def.key]
+            if now ~= nil then
+                if now == "ready" and before == "cooldown" and not silent then
+                    F.ShowFlash(r.name, r.icon)
+                end
+                state[def.key] = now
+            end
+            if state[def.key] == "cooldown" then
+                anyCooldown = true
+            end
+        else
+            state[def.key] = nil
+        end
+    end
+    -- Some clients send no event when a cooldown ends: poll only in combat
+    -- while waiting. Out of combat nothing pops, so there is nothing to poll.
+    if anyCooldown and inCombat then
+        StartPoll()
+    else
+        StopPoll()
+    end
+end
+
+function F.StopCooldownFlash()
+    StopPoll()
+    StopFade()
+    for k in pairs(state) do
+        state[k] = nil
+    end
+end
+
+function F.StartCooldownFlash()
+    F.RefreshFlashSpells()
+    F.ScanCooldowns(true)
+end
+
+function F.SetFlashEnabled(on)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
+    end
+    fdb.enabled = on and true or false
+    F.Save()
+    if fdb.enabled then
+        F.StartCooldownFlash()
+    else
+        F.StopCooldownFlash()
+    end
+    if F.ScanProcs then
+        F.ScanProcs()
+    end
+end
+
+function F.SetFlashSpell(key, on)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
+    end
+    fdb.spells[key] = on and true or false
+    F.Save()
+    state[key] = nil
+    F.ScanCooldowns(true)
+end
+
+-- ---------------------------------------------------------------- panel
+local panel, panelRows, procRows, masterBtn, lookValues, moveBtn
+local function SetCheck(btn, on)
+    if btn and btn.check then
+        btn.check:SetText(on and "X" or "")
+    end
+end
+
+local function RefreshPanel()
+    if not panel then
+        return
+    end
+    local fdb = F.FlashDB()
+    SetCheck(masterBtn, fdb and fdb.enabled == true)
+    local list = F.FlashList() or {}
+    for i = 1, #panelRows do
+        local row = panelRows[i]
+        local def = list[i]
+        if def then
+            local r = F.flashResolved[def.key]
+            SetCheck(row, F.FlashSpellOn(def.key))
+            row.label:SetText(def.name)
+            if r and r.known then
+                row.label:SetTextColor(0.92, 0.92, 0.88, 1)
+            else
+                row.label:SetTextColor(0.50, 0.50, 0.50, 1)
+            end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    for kind, v in pairs(lookValues or {}) do
+        local t = F.AlertLook and F.AlertLook(kind)
+        if t then
+            v.size:SetText(tostring(math.floor(t.scale * 100 + 0.5)) .. "%")
+            v.alpha:SetText(tostring(math.floor(t.alpha * 100 + 0.5)) .. "%")
+        end
+    end
+    if moveBtn and moveBtn.label then
+        moveBtn.label:SetText(F.alertsUnlocked and "Lock alerts" or "Move alerts")
+    end
+    local plist = (F.ProcList and F.ProcList()) or {}
+    for i = 1, #(procRows or {}) do
+        local row = procRows[i]
+        if plist[i] then
+            SetCheck(row, F.ProcOn(plist[i].key))
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+end
+
+local function MakeCheckRow(parent, name, rect, label, onClick)
+    local btn = CreateFrame("Button", name, parent)
+    btn:EnableMouse(true)
+    btn:ClearAllPoints()
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y)
+    btn:SetSize(rect.w, rect.h)
+    local box = btn:CreateTexture(nil, "ARTWORK")
+    box:SetSize(16, 16)
+    box:SetPoint("LEFT", btn, "LEFT", 0, 0)
+    box:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local check = btn:CreateFontString(nil, "OVERLAY")
+    check:SetFontObject(GameFontHighlight)
+    check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    btn.check = check
+    local fs = btn:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(GameFontNormal)
+    fs:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetText(label or "")
+    btn.label = fs
+    btn:SetScript("OnClick", onClick)
+    return btn
+end
+
+local function BuildPanel()
+    if panel then
+        return
+    end
+    local list = F.FlashList() or {}
+    local plist = (F.ProcList and F.ProcList()) or {}
+    local r = L.FlashPanelRects(#list, #plist)
+    panel = CreateFrame("Frame", "ForeverRaidFramesFlashPanel", UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetClampedToScreen(true)
+    panel:SetMovable(true)
+    panel:EnableMouse(true)
+    panel:SetSize(r.window.w, r.window.h)
+    panel:SetPoint("CENTER", UIParent, "CENTER", 260, 0)
+    panel:Hide()
+    if type(_G.UISpecialFrames) == "table" then
+        local frames = _G.UISpecialFrames
+        local found = false
+        for i = 1, #frames do
+            if frames[i] == "ForeverRaidFramesFlashPanel" then
+                found = true
+                break
+            end
+        end
+        if not found then
+            frames[#frames + 1] = "ForeverRaidFramesFlashPanel"
+        end
+    end
+    local bg = panel:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
+
+    local titleBar = CreateFrame("Frame", "ForeverRaidFramesFlashTitle", panel)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        panel:StartMoving()
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        panel:StopMovingOrSizing()
+    end)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
+    titleBar:SetSize(r.titleBar.w, r.titleBar.h)
+    local tbg = titleBar:CreateTexture(nil, "ARTWORK")
+    tbg:SetAllPoints()
+    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    local title = titleBar:CreateFontString(nil, "OVERLAY")
+    title:SetFontObject(GameFontNormal)
+    title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
+    title:SetText("Cooldown flash and procs")
+
+    -- Same close-button rule as the options window: child of the title bar,
+    -- higher frame level, so the drag bar cannot eat the click.
+    local closeBtn = CreateFrame("Button", "ForeverRaidFramesFlashClose", titleBar)
+    closeBtn:EnableMouse(true)
+    if type(closeBtn.RegisterForClicks) == "function" then
+        closeBtn:RegisterForClicks("LeftButtonUp")
+    end
+    if type(closeBtn.SetFrameLevel) == "function" and type(titleBar.GetFrameLevel) == "function" then
+        closeBtn:SetFrameLevel((titleBar:GetFrameLevel() or 1) + 5)
+    end
+    closeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", r.close.x, -r.close.y)
+    closeBtn:SetSize(r.close.w, r.close.h)
+    local cfs = closeBtn:CreateFontString(nil, "OVERLAY")
+    cfs:SetFontObject(GameFontHighlight)
+    cfs:SetPoint("CENTER")
+    cfs:SetText("X")
+    closeBtn:SetScript("OnClick", function()
+        panel:Hide()
+    end)
+    F.flashClose = closeBtn
+
+    masterBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashMaster", r.master, "Alerts on (cooldowns and procs)", function()
+        local fdb = F.FlashDB()
+        F.SetFlashEnabled(not (fdb and fdb.enabled == true))
+        RefreshPanel()
+    end)
+
+    local function Header(rect, text)
+        local fs = panel:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall)
+        fs:SetJustifyH("LEFT")
+        fs:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+        fs:SetSize(rect.w, rect.h)
+        fs:SetTextColor(0.93, 0.78, 0.35, 1)
+        fs:SetText(text)
+    end
+    Header(r.cdHeader, "Flash when ready")
+    Header(r.procHeader, "Show while the proc is on you")
+
+    procRows = {}
+    for i = 1, #plist do
+        local key = plist[i].key
+        procRows[i] = MakeCheckRow(panel, "ForeverRaidFramesProcRow" .. i, r.procRows[i], plist[i].name, function()
+            F.SetProcOn(key, not F.ProcOn(key))
+            RefreshPanel()
+        end)
+    end
+
+    panelRows = {}
+    for i = 1, #list do
+        local key = list[i].key
+        panelRows[i] = MakeCheckRow(panel, "ForeverRaidFramesFlashSpell" .. i, r.rows[i], list[i].name, function()
+            F.SetFlashSpell(key, not F.FlashSpellOn(key))
+            RefreshPanel()
+        end)
+    end
+
+    -- Look: size, opacity, place of each alert.
+    Header(r.lookHeader, "Look")
+    Header(r.sizeHead, "Size")
+    Header(r.alphaHead, "Opacity")
+    local function Small(name, rect, text, onClick)
+        local b = CreateFrame("Button", name, panel)
+        b:EnableMouse(true)
+        b:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+        b:SetSize(rect.w, rect.h)
+        local bg2 = b:CreateTexture(nil, "BACKGROUND")
+        bg2:SetAllPoints()
+        bg2:SetColorTexture(0.18, 0.21, 0.27, 1)
+        local fs = b:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlight)
+        fs:SetPoint("CENTER")
+        fs:SetText(text)
+        b.label = fs
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    local function Value(rect)
+        local fs = panel:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall)
+        fs:SetJustifyH("CENTER")
+        fs:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+        fs:SetSize(rect.w, rect.h)
+        return fs
+    end
+    lookValues = {}
+    for i, kind in ipairs(F.ALERT_KINDS or {}) do
+        local lr = r.lookRows[i]
+        local lab = panel:CreateFontString(nil, "OVERLAY")
+        lab:SetFontObject(GameFontNormalSmall)
+        lab:SetJustifyH("LEFT")
+        lab:SetPoint("TOPLEFT", panel, "TOPLEFT", lr.label.x, -lr.label.y)
+        lab:SetSize(lr.label.w, lr.label.h)
+        lab:SetText(F.ALERT_LABELS[kind])
+        local sv, av = Value(lr.sizeValue), Value(lr.alphaValue)
+        lookValues[kind] = { size = sv, alpha = av }
+        local function step(field, dir)
+            return function()
+                F.StepAlertLook(kind, field, dir)
+                RefreshPanel()
+            end
+        end
+        Small("ForeverRaidFramesLook" .. i .. "SizeMinus", lr.sizeMinus, "-", step("scale", -1))
+        Small("ForeverRaidFramesLook" .. i .. "SizePlus", lr.sizePlus, "+", step("scale", 1))
+        Small("ForeverRaidFramesLook" .. i .. "AlphaMinus", lr.alphaMinus, "-", step("alpha", -1))
+        Small("ForeverRaidFramesLook" .. i .. "AlphaPlus", lr.alphaPlus, "+", step("alpha", 1))
+    end
+    moveBtn = Small("ForeverRaidFramesLookMove", r.move, "Move alerts", function()
+        F.SetAlertsUnlocked(not F.alertsUnlocked)
+        RefreshPanel()
+    end)
+    Small("ForeverRaidFramesLookReset", r.resetLook, "Reset look", function()
+        F.ResetAlertLook()
+        RefreshPanel()
+    end)
+    -- Closing the panel locks the alerts again.
+    panel:SetScript("OnHide", function()
+        if F.alertsUnlocked then
+            F.SetAlertsUnlocked(false)
+        end
+    end)
+
+    local test = CreateFrame("Button", "ForeverRaidFramesFlashTest", panel)
+    test:EnableMouse(true)
+    test:SetPoint("TOPLEFT", panel, "TOPLEFT", r.test.x, -r.test.y)
+    test:SetSize(r.test.w, r.test.h)
+    local tb = test:CreateTexture(nil, "BACKGROUND")
+    tb:SetAllPoints()
+    tb:SetColorTexture(0.16, 0.28, 0.19, 1)
+    local tfs = test:CreateFontString(nil, "OVERLAY")
+    tfs:SetFontObject(GameFontHighlightSmall)
+    tfs:SetPoint("CENTER")
+    tfs:SetText("Test")
+    test:SetScript("OnClick", function()
+        local first = list[1] and F.flashResolved[list[1].key]
+        F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
+        if F.TestProcPopup then
+            F.TestProcPopup()
+        end
+    end)
+
+    local help = panel:CreateFontString(nil, "OVERLAY")
+    help:SetFontObject(GameFontDisableSmall)
+    help:SetJustifyH("LEFT")
+    help:SetWordWrap(true)
+    help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
+    help:SetSize(r.help.w, r.help.h)
+    help:SetText("Only in combat, in a party or raid. Gray spells are not known on this character. Saved per character.")
+end
+
+function F.ToggleFlashPanel()
+    if not F.FlashList() then
+        print("Forever Raid Frames: cooldown flash has spells for paladins only.")
+        return
+    end
+    F.RefreshFlashSpells()
+    BuildPanel()
+    if panel:IsShown() then
+        panel:Hide()
+    else
+        RefreshPanel()
+        panel:Show()
+    end
+end

@@ -1,0 +1,994 @@
+-- ForeverRaidFrames 0.2.0 — secure unit buttons, health, debuff icons, and the
+-- "you can remove this" outline (0.2.0).
+-- Buttons are SecureUnitButtonTemplate, created and re-pointed only out of combat.
+-- Child textures and font strings are parented to our own buttons, never to
+-- Blizzard action buttons (lesson 35).
+
+local F = _G.ForeverRaidFrames or {}
+_G.ForeverRaidFrames = F
+
+local L = _G.ForeverRaidFrames_Layout
+local MAX = (L and L.MAX_UNITS) or 40
+
+local buttons = {}
+local classHeaders = {}
+local root, titleBar, titleText, optionsBtn, closeBtn, container
+
+local function Plain(v)
+    return F.Plain(v)
+end
+
+local function SetTextIfChanged(fs, text)
+    if not fs then
+        return
+    end
+    local nextText = text or ""
+    if type(nextText) ~= "string" then
+        return
+    end
+    local cur = fs.GetText and fs:GetText()
+    if cur == nextText then
+        return
+    end
+    fs:SetText(nextText)
+end
+
+local function EnsureRoot()
+    if root then
+        return root
+    end
+    root = CreateFrame("Frame", "ForeverRaidFramesWindow", UIParent)
+    root:SetFrameStrata("MEDIUM")
+    root:SetClampedToScreen(true)
+    root:SetMovable(true)
+    root:EnableMouse(true)
+    -- Do not RegisterForDrag the whole window (lesson 31). Title bar only.
+
+    titleBar = CreateFrame("Frame", "ForeverRaidFramesTitleBar", root)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if F.InLockdown() then
+            return
+        end
+        root:StartMoving()
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        root:StopMovingOrSizing()
+        if F.InLockdown() then
+            return
+        end
+        local point, _, relPoint, x, y = root:GetPoint(1)
+        local p, pTag = Plain(point)
+        local rp, rpTag = Plain(relPoint)
+        local px, xTag = Plain(x)
+        local py, yTag = Plain(y)
+        if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok" then
+            F.db.point = p
+            F.db.relPoint = rp
+            F.db.x = px
+            F.db.y = py
+            F.Save()
+        end
+    end)
+
+    titleText = titleBar:CreateFontString(nil, "OVERLAY")
+    titleText:SetFontObject(GameFontNormal)
+    titleText:SetJustifyH("LEFT")
+    titleText:SetWordWrap(false)
+    SetTextIfChanged(titleText, "Raid frames")
+
+    optionsBtn = CreateFrame("Button", "ForeverRaidFramesOptionsButton", titleBar)
+    optionsBtn:EnableMouse(true)
+    optionsBtn:SetScript("OnClick", function()
+        if F.ToggleSettings then
+            F.ToggleSettings()
+        end
+    end)
+    local optText = optionsBtn:CreateFontString(nil, "OVERLAY")
+    optText:SetFontObject(GameFontHighlightSmall)
+    optText:SetPoint("CENTER")
+    SetTextIfChanged(optText, "Options")
+    optionsBtn._label = optText
+
+    closeBtn = CreateFrame("Button", "ForeverRaidFramesCloseButton", titleBar)
+    closeBtn:EnableMouse(true)
+    closeBtn:SetScript("OnClick", function()
+        if F.ToggleWindow then
+            F.ToggleWindow(false)
+        end
+    end)
+    local closeText = closeBtn:CreateFontString(nil, "OVERLAY")
+    closeText:SetFontObject(GameFontHighlightSmall)
+    closeText:SetPoint("CENTER")
+    SetTextIfChanged(closeText, "Hide")
+    closeBtn._label = closeText
+
+    container = CreateFrame("Frame", "ForeverRaidFramesContainer", root)
+
+    F.root = root
+    F.titleBar = titleBar
+    F.container = container
+    return root
+end
+
+local function MakeDebuffIcon(button, index)
+    local tex = button:CreateTexture(nil, "OVERLAY", nil)
+    tex:SetDrawLayer("OVERLAY", 2)
+    local border = button:CreateTexture(nil, "OVERLAY", nil)
+    border:SetDrawLayer("OVERLAY", 1)
+    border:SetColorTexture(0.8, 0, 0, 1)
+    return { tex = tex, border = border, index = index }
+end
+
+local function MakeButton(i)
+    local btn = CreateFrame("Button", "ForeverRaidFramesUnit" .. i, container, "SecureUnitButtonTemplate")
+    btn:RegisterForClicks("AnyUp")
+    if not F.InLockdown() then
+        btn:SetAttribute("*type1", "target")
+        btn:SetAttribute("unit", nil)
+    end
+    -- Do not set OnClick; the secure template handles targeting.
+    -- Do not call TargetUnit from addon code.
+
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.09, 0.11, 0.13, 1)
+    btn.bg = bg
+
+    local bar = CreateFrame("StatusBar", nil, btn)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(1)
+    local barTex = bar:CreateTexture(nil, "ARTWORK")
+    barTex:SetColorTexture(0.25, 0.75, 0.30, 1)
+    if bar.SetStatusBarTexture then
+        bar:SetStatusBarTexture(barTex)
+    end
+    bar.fill = barTex
+    btn.healthBar = bar
+
+    local barBg = bar:CreateTexture(nil, "BACKGROUND")
+    barBg:SetAllPoints()
+    barBg:SetColorTexture(0.07, 0.08, 0.09, 1)
+    btn.healthBarBg = barBg
+
+    local nameFS = btn:CreateFontString(nil, "OVERLAY")
+    nameFS:SetFontObject(GameFontHighlightSmall)
+    nameFS:SetJustifyH("LEFT")
+    nameFS:SetWordWrap(false)
+    btn.nameText = nameFS
+
+    local pctFS = btn:CreateFontString(nil, "OVERLAY")
+    pctFS:SetFontObject(GameFontHighlightSmall)
+    pctFS:SetJustifyH("RIGHT")
+    pctFS:SetWordWrap(false)
+    btn.pctText = pctFS
+
+    btn.debuffs = {}
+    for d = 1, 4 do
+        btn.debuffs[d] = MakeDebuffIcon(btn, d)
+    end
+
+    -- 0.2.0: outline shown when the player has a debuff you can remove.
+    btn.cureEdges = {}
+    for e = 1, 4 do
+        local t = btn:CreateTexture(nil, "OVERLAY")
+        t:SetDrawLayer("OVERLAY", 3)
+        t:Hide()
+        btn.cureEdges[e] = t
+    end
+    local ce = btn.cureEdges
+    ce[1]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    ce[1]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    ce[1]:SetHeight(2)
+    ce[2]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    ce[2]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    ce[2]:SetHeight(2)
+    ce[3]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    ce[3]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    ce[3]:SetWidth(2)
+    ce[4]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    ce[4]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    ce[4]:SetWidth(2)
+
+    local classBar = btn:CreateTexture(nil, "ARTWORK")
+    classBar:SetColorTexture(0.60, 0.63, 0.66, 1)
+    classBar:Hide()
+    btn.classBar = classBar
+
+    btn:SetScript("OnEnter", function(self)
+        local unit = self._unit
+        if not unit or not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local name, nTag = Plain(UnitName(unit))
+        if nTag == "ok" and type(name) == "string" then
+            GameTooltip:AddLine(name)
+            GameTooltip:Show()
+        end
+    end)
+    btn:SetScript("OnLeave", function()
+        if GameTooltip and GameTooltip.Hide then
+            GameTooltip:Hide()
+        end
+    end)
+
+    return btn
+end
+
+function F.BuildFrames()
+    if F.InLockdown() then
+        F.pendingSecure = true
+        F.Log("lockdown", "queued build")
+        return
+    end
+    EnsureRoot()
+    if F.built then
+        return
+    end
+    for i = 1, MAX do
+        buttons[i] = MakeButton(i)
+        buttons[i]:Hide()
+    end
+    F.buttons = buttons
+    F.built = true
+    F.Log("build", tostring(MAX) .. " buttons")
+end
+
+local function HealthColor(pct)
+    if type(pct) ~= "number" then
+        return 0.25, 0.75, 0.30
+    end
+    if pct <= 25 then
+        return 0.85, 0.20, 0.15
+    end
+    if pct <= 60 then
+        return 0.90, 0.70, 0.15
+    end
+    return 0.25, 0.75, 0.30
+end
+
+local function DispelColor(dispelName)
+    local colors = L and L.DISPEL_COLORS
+    local key = dispelName
+    if type(key) ~= "string" or not (colors and colors[key]) then
+        key = "None"
+    end
+    local c = colors and colors[key]
+    if not c then
+        return 0.80, 0.00, 0.00
+    end
+    return c[1], c[2], c[3]
+end
+
+local function IsDispellable(dispelName)
+    local t = L and L.DISPELLABLE
+    return type(dispelName) == "string" and t and t[dispelName] == true
+end
+
+local function SetBarValue(bar, health, maxH)
+    if not bar then
+        return
+    end
+    -- StatusBar SetMinMaxValues / SetValue accept secret BarValue arguments.
+    if maxH ~= nil then
+        bar:SetMinMaxValues(0, maxH)
+    else
+        bar:SetMinMaxValues(0, 1)
+    end
+    if health ~= nil then
+        bar:SetValue(health)
+    else
+        bar:SetValue(0)
+    end
+end
+
+local function LayoutButtonChildren(btn, frameSize, order, classFile)
+    local inner = L.CellInner(frameSize)
+    local m = L.Metrics(frameSize)
+    local barW = 0
+    if L.NormalizeOrder(order) == "class" and btn.classBar then
+        barW = m.classBarW or 2
+        btn.classBar:ClearAllPoints()
+        btn.classBar:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+        btn.classBar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+        btn.classBar:SetWidth(barW)
+        local c = L.ClassColor(classFile)
+        btn.classBar:SetColorTexture(c[1], c[2], c[3], 1)
+        btn.classBar:Show()
+    elseif btn.classBar then
+        btn.classBar:Hide()
+    end
+    local nameX = inner.name.x + barW
+    btn.nameText:ClearAllPoints()
+    btn.nameText:SetPoint("TOPLEFT", btn, "TOPLEFT", nameX, -inner.name.y)
+    btn.nameText:SetPoint("RIGHT", btn, "RIGHT", -inner.innerPad - 28, 0)
+    btn.nameText:SetHeight(inner.name.h)
+    btn.pctText:ClearAllPoints()
+    btn.pctText:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -inner.innerPad, -inner.name.y)
+    btn.pctText:SetHeight(inner.name.h)
+    btn.healthBar:ClearAllPoints()
+    btn.healthBar:SetPoint("TOPLEFT", btn, "TOPLEFT", inner.bar.x + barW, -inner.bar.y)
+    btn.healthBar:SetSize(inner.bar.w - barW, inner.bar.h)
+    for d = 1, 4 do
+        local icon = btn.debuffs[d]
+        local x = inner.innerPad + (d - 1) * (inner.iconS + inner.iconGap)
+        icon.border:ClearAllPoints()
+        icon.border:SetPoint("TOPLEFT", btn, "TOPLEFT", x, -inner.iconY)
+        icon.border:SetSize(inner.iconS, inner.iconS)
+        icon.tex:ClearAllPoints()
+        icon.tex:SetPoint("TOPLEFT", icon.border, "TOPLEFT", 1, -1)
+        icon.tex:SetPoint("BOTTOMRIGHT", icon.border, "BOTTOMRIGHT", -1, 1)
+        if d > m.iconMax then
+            icon.border:Hide()
+            icon.tex:Hide()
+        end
+    end
+end
+
+local function SetCureOutline(btn, dispelName)
+    local edges = btn.cureEdges
+    if not edges then
+        return
+    end
+    if not dispelName then
+        for e = 1, 4 do
+            edges[e]:Hide()
+        end
+        return
+    end
+    local r, g, b = DispelColor(dispelName)
+    for e = 1, 4 do
+        edges[e]:SetColorTexture(r, g, b, 1)
+        edges[e]:Show()
+    end
+end
+F.SetCureOutline = SetCureOutline
+
+local function HideDebuffs(btn)
+    for d = 1, 4 do
+        btn.debuffs[d].tex:Hide()
+        btn.debuffs[d].border:Hide()
+    end
+    SetCureOutline(btn, nil)
+end
+
+-- Aura access (0.1.6, lesson 37). Forever marks some auras secret (combat,
+-- encounters, and spells flagged always-secret). For a tainted (addon) caller,
+-- C_UnitAuras.GetDebuffDataByIndex on a secret index does not return a secret:
+-- it raises "Auras cannot be accessed when secret while tainted"
+-- (RequiresUnitAuraAccess, FailureMode Error). So ask C_Secrets first and never
+-- query a secret index. The pcall is only a backstop: one failure stops every
+-- aura read until combat ends or the next loading screen.
+local AURA_SCAN_MAX = 16
+local HARMFUL = "HARMFUL"
+F.auraBlocked = false
+F.auraErrors = 0
+F.auraSecretSkips = 0
+
+local function AuraIndexSecret(unit, index, filter)
+    local S = _G.C_Secrets
+    local fn = S and S.ShouldUnitAuraIndexBeSecret
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, isSecret = pcall(fn, unit, index, filter or HARMFUL)
+    if not ok then
+        return true
+    end
+    local v, tag = Plain(isSecret)
+    if tag ~= "ok" then
+        return true
+    end
+    return v == true
+end
+
+function F.ClearAuraBlock()
+    F.auraBlocked = false
+end
+
+-- 0.2.0: the same rule for the player's own buffs (proc alerts).
+-- Returns "ok", aura | "secret" | "end" | "error" | "blocked".
+function F.ReadPlayerBuff(index)
+    if F.auraBlocked then
+        return "blocked"
+    end
+    if not C_UnitAuras or not C_UnitAuras.GetBuffDataByIndex then
+        return "end"
+    end
+    local secret = AuraIndexSecret("player", index, "HELPFUL")
+    if secret == true then
+        F.auraSecretSkips = F.auraSecretSkips + 1
+        return "secret"
+    end
+    local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, "player", index)
+    if not ok then
+        F.auraErrors = F.auraErrors + 1
+        F.auraBlocked = true
+        F.Log("aura_error", "buff index " .. tostring(index) .. " blocked until combat ends")
+        return "error"
+    end
+    if aura == nil then
+        return "end"
+    end
+    local _, auraTag = Plain(aura)
+    if auraTag == "secret" then
+        F.auraSecretSkips = F.auraSecretSkips + 1
+        return "secret"
+    end
+    return "ok", aura
+end
+
+local function ReadDebuff(unit, index)
+    local secret = AuraIndexSecret(unit, index, HARMFUL)
+    if secret == true then
+        F.auraSecretSkips = F.auraSecretSkips + 1
+        return "secret"
+    end
+    local ok, aura = pcall(C_UnitAuras.GetDebuffDataByIndex, unit, index)
+    if not ok then
+        F.auraErrors = F.auraErrors + 1
+        F.auraBlocked = true
+        F.Log("aura_error", "index " .. tostring(index) .. " blocked until combat ends")
+        return "error"
+    end
+    if aura == nil then
+        return "end"
+    end
+    local _, auraTag = Plain(aura)
+    if auraTag == "secret" then
+        F.auraSecretSkips = F.auraSecretSkips + 1
+        return "secret"
+    end
+    return "ok", aura
+end
+
+local function UpdateDebuffs(btn, unit)
+    HideDebuffs(btn)
+    if F.IsOn and not F.IsOn() then
+        return
+    end
+    if F.auraBlocked then
+        return
+    end
+    if not unit or not C_UnitAuras or not C_UnitAuras.GetDebuffDataByIndex then
+        return
+    end
+    local only = F.db and F.db.onlyDispellable
+    local m = L.Metrics(F.db and F.db.frameSize)
+    local shown = 0
+    local cure = nil
+    for i = 1, AURA_SCAN_MAX do
+        -- Keep reading past the shown icons only until a removable debuff is found.
+        if shown >= m.iconMax and cure then
+            break
+        end
+        local state, aura = ReadDebuff(unit, i)
+        if state == "end" or state == "error" then
+            break
+        end
+        if state == "ok" then
+            local dispel, dTag = Plain(aura.dispelName)
+            local icon, iTag = Plain(aura.icon)
+            if not cure and dTag == "ok" and F.CanCure and F.CanCure(dispel) then
+                cure = dispel
+            end
+            local skip = only and not IsDispellable((dTag == "ok") and dispel or nil)
+            if shown >= m.iconMax then
+                skip = true
+            end
+            if not skip then
+                shown = shown + 1
+                local slot = btn.debuffs[shown]
+                local r, g, b = DispelColor((dTag == "ok") and dispel or nil)
+                slot.border:SetColorTexture(r, g, b, 1)
+                slot.border:Show()
+                if iTag == "ok" and (type(icon) == "string" or type(icon) == "number") then
+                    slot.tex:SetTexture(icon)
+                    slot.tex:Show()
+                else
+                    slot.tex:SetColorTexture(r, g, b, 0.35)
+                    slot.tex:Show()
+                end
+            end
+        end
+        -- state == "secret": skip this index, keep reading the plain ones.
+    end
+    SetCureOutline(btn, cure)
+end
+
+local function UpdateOne(btn)
+    local unit = btn._unit
+    if not unit then
+        SetTextIfChanged(btn.nameText, "")
+        SetTextIfChanged(btn.pctText, "")
+        SetBarValue(btn.healthBar, 0, 1)
+        HideDebuffs(btn)
+        return
+    end
+    local name, nTag = Plain(UnitName(unit))
+    if nTag == "secret" then
+        F.Log("secret", "UnitName " .. tostring(unit))
+        SetTextIfChanged(btn.nameText, "")
+    elseif nTag == "ok" and type(name) == "string" then
+        SetTextIfChanged(btn.nameText, name)
+    else
+        SetTextIfChanged(btn.nameText, "")
+    end
+
+    local connected = true
+    if UnitIsConnected then
+        local c, cTag = Plain(UnitIsConnected(unit))
+        if cTag == "ok" then
+            connected = c and true or false
+        end
+    end
+    local dead = false
+    if UnitIsDead then
+        local d, dTag = Plain(UnitIsDead(unit))
+        if dTag == "ok" then
+            dead = d and true or false
+        end
+    end
+    if (not dead) and UnitIsGhost then
+        local g, gTag = Plain(UnitIsGhost(unit))
+        if gTag == "ok" and g then
+            dead = true
+        end
+    end
+
+    -- Pass health values through to the status bar even when secret.
+    local health = UnitHealth and UnitHealth(unit) or 0
+    local maxH = UnitHealthMax and UnitHealthMax(unit) or 1
+    local healthPlain, hTag = Plain(health)
+    local maxPlain, mTag = Plain(maxH)
+    if hTag == "secret" or mTag == "secret" then
+        F.Log("secret", "health " .. tostring(unit))
+        SetBarValue(btn.healthBar, health, maxH)
+    else
+        SetBarValue(btn.healthBar, healthPlain, maxPlain)
+    end
+
+    if not connected then
+        SetTextIfChanged(btn.pctText, "Offline")
+        if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
+            btn.healthBar.fill:SetColorTexture(0.27, 0.29, 0.31, 1)
+        end
+    elseif dead then
+        SetTextIfChanged(btn.pctText, "Dead")
+        if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
+            btn.healthBar.fill:SetColorTexture(0.35, 0.35, 0.36, 1)
+        end
+        SetBarValue(btn.healthBar, 0, maxPlain or maxH or 1)
+    else
+        local mode = F.db and F.db.healthText or "percent"
+        if mode == "deficit" and UnitHealthMissing then
+            local miss, missTag = Plain(UnitHealthMissing(unit))
+            if missTag == "ok" and type(miss) == "number" then
+                if miss > 0 then
+                    SetTextIfChanged(btn.pctText, "-" .. tostring(math.floor(miss + 0.5)))
+                else
+                    SetTextIfChanged(btn.pctText, "")
+                end
+            else
+                if missTag == "secret" then
+                    F.Log("secret", "UnitHealthMissing " .. tostring(unit))
+                end
+                SetTextIfChanged(btn.pctText, "")
+            end
+        else
+            local pct, pTag = Plain(UnitHealthPercent and UnitHealthPercent(unit) or nil)
+            if pTag == "ok" and type(pct) == "number" then
+                SetTextIfChanged(btn.pctText, tostring(math.ceil(pct)) .. "%")
+                local r, g, b = HealthColor(pct)
+                if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
+                    btn.healthBar.fill:SetColorTexture(r, g, b, 1)
+                end
+            else
+                if pTag == "secret" then
+                    F.Log("secret", "UnitHealthPercent " .. tostring(unit))
+                end
+                SetTextIfChanged(btn.pctText, "")
+            end
+        end
+        if mode == "deficit" or not (UnitHealthPercent and select(2, Plain(UnitHealthPercent(unit))) == "ok") then
+            -- Color the bar from a plain percent when we can; otherwise leave the last color.
+            local pct, pTag = Plain(UnitHealthPercent and UnitHealthPercent(unit) or nil)
+            if pTag == "ok" then
+                local r, g, b = HealthColor(pct)
+                if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
+                    btn.healthBar.fill:SetColorTexture(r, g, b, 1)
+                end
+            end
+        end
+    end
+
+    UpdateDebuffs(btn, unit)
+end
+
+function F.UpdateUnit(unit)
+    if not F.IsOn() then
+        return
+    end
+    local u, uTag = Plain(unit)
+    if uTag ~= "ok" or type(u) ~= "string" then
+        return
+    end
+    for i = 1, #buttons do
+        local btn = buttons[i]
+        if btn and btn._unit == u then
+            UpdateOne(btn)
+            return
+        end
+    end
+end
+
+function F.UpdateDisplays()
+    if not F.IsOn() then
+        return
+    end
+    for i = 1, #buttons do
+        if buttons[i] then
+            UpdateOne(buttons[i])
+        end
+    end
+end
+
+-- 0.2.0 split groups: one small movable window per column (raid group, or class
+-- block in By class). Group windows are children of the main window, so hiding
+-- the main window (off) hides them too; each is anchored to UIParent where you
+-- drag it. They hold secure buttons, so they move and resize only out of combat.
+local groupWins = {}
+F.groupWins = groupWins
+
+local function GroupKey(mode, order, col, classFile)
+    if order == "class" then
+        return "c:" .. tostring(classFile or "UNKNOWN")
+    end
+    if mode == "raid" then
+        return "g" .. tostring(col)
+    end
+    return "party"
+end
+
+local function GroupLabel(mode, order, col, classFile)
+    if order == "class" then
+        return (L.CLASS_LABELS and L.CLASS_LABELS[classFile or "UNKNOWN"]) or tostring(classFile)
+    end
+    if mode == "raid" then
+        return "Group " .. tostring(col)
+    end
+    return "Party"
+end
+
+local function EnsureGroupWindow(col)
+    local gw = groupWins[col]
+    if gw then
+        return gw
+    end
+    gw = CreateFrame("Frame", "ForeverRaidFramesGroup" .. col, root)
+    gw:SetFrameStrata("MEDIUM")
+    gw:SetClampedToScreen(true)
+    gw:SetMovable(true)
+    local bg = gw:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.08, 0.09, 0.12, 0.85)
+    gw.bg = bg
+    local handle = CreateFrame("Frame", "ForeverRaidFramesGroupHandle" .. col, gw)
+    handle:EnableMouse(true)
+    handle:RegisterForDrag("LeftButton")
+    local hbg = handle:CreateTexture(nil, "ARTWORK")
+    hbg:SetAllPoints()
+    hbg:SetColorTexture(0.16, 0.19, 0.24, 1)
+    handle.bg = hbg
+    local label = handle:CreateFontString(nil, "OVERLAY")
+    label:SetFontObject(GameFontHighlightSmall)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
+    label:SetPoint("LEFT", handle, "LEFT", 4, 0)
+    handle.label = label
+    handle:SetScript("OnDragStart", function()
+        if F.InLockdown() then
+            return
+        end
+        gw:StartMoving()
+    end)
+    handle:SetScript("OnDragStop", function()
+        gw:StopMovingOrSizing()
+        if F.InLockdown() or not gw._key or not gw.GetPoint then
+            return
+        end
+        local point, _, relPoint, x, y = gw:GetPoint(1)
+        local p, pTag = Plain(point)
+        local rp, rpTag = Plain(relPoint)
+        local px, xTag = Plain(x)
+        local py, yTag = Plain(y)
+        if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
+            and type(px) == "number" and type(py) == "number" then
+            F.db.groupPos = F.db.groupPos or {}
+            F.db.groupPos[gw._key] = { point = p, relPoint = rp, x = px, y = py }
+            F.Save()
+            F.Log("group", "moved " .. gw._key)
+        end
+    end)
+    gw.handle = handle
+    groupWins[col] = gw
+    return gw
+end
+
+-- Out of combat only (called from LayoutFrames).
+local function PlaceGroupWindow(col, key, label, rows, size, order, strip, classFile)
+    local gw = EnsureGroupWindow(col)
+    local db = F.db
+    local w, h = L.GroupWindowSize(size, rows, strip)
+    gw._key = key
+    gw:ClearAllPoints()
+    local saved = db.groupPos and db.groupPos[key]
+    if type(saved) == "table" then
+        gw:SetPoint(saved.point, UIParent, saved.relPoint, saved.x, saved.y)
+    else
+        -- First time: where this column sat in the joined window.
+        local bx, by = 20, -200
+        if db.point == "TOPLEFT" and db.relPoint == "TOPLEFT" and type(db.x) == "number" and type(db.y) == "number" then
+            bx, by = db.x, db.y
+        end
+        local m = L.Metrics(size)
+        local cell = L.CellRect(size, col, 1, "raid", strip)
+        gw:SetPoint("TOPLEFT", UIParent, "TOPLEFT", bx + cell.x - L.GROUP_PAD, by - (m.titleH + 4))
+    end
+    gw:SetSize(w, h)
+    local hr = L.GroupHandleRect(size, rows, strip)
+    gw.handle:ClearAllPoints()
+    gw.handle:SetPoint("TOPLEFT", gw, "TOPLEFT", hr.x, -hr.y)
+    gw.handle:SetSize(hr.w, hr.h)
+    SetTextIfChanged(gw.handle.label, label)
+    if order == "class" then
+        local c = L.ClassColor(classFile)
+        gw.handle.bg:SetColorTexture(c[1], c[2], c[3], 0.90)
+        local tr, tg, tb = L.ClassHeaderTextColor(classFile)
+        gw.handle.label:SetTextColor(tr, tg, tb, 1)
+    else
+        gw.handle.bg:SetColorTexture(0.16, 0.19, 0.24, 1)
+        gw.handle.label:SetTextColor(0.92, 0.92, 0.88, 1)
+    end
+    gw:Show()
+    return gw
+end
+
+local function HideGroupWindowsFrom(usedCols)
+    for col, gw in pairs(groupWins) do
+        if not usedCols[col] then
+            gw:Hide()
+        end
+    end
+end
+
+-- Forget every saved group place (they go back next to the main bar).
+function F.ResetGroupPositions()
+    if F.db then
+        F.db.groupPos = {}
+        F.Save()
+    end
+    if F.ApplySecure then
+        F.ApplySecure()
+    end
+end
+
+function F.LayoutFrames()
+    if F.InLockdown() then
+        F.pendingSecure = true
+        F.Log("lockdown", "queued layout")
+        return
+    end
+    EnsureRoot()
+    F.BuildFrames()
+    local db = F.db or F.InitDB()
+    local size = L.NormalizeSize(db.frameSize)
+    local order = L.NormalizeOrder(db.order)
+    local mode, units = F.CollectUnits()
+    local placed = L.PlaceUnits(mode, units, order)
+    local visibleCols, visibleRows = L.UsedExtent(placed)
+    if F.RefreshSpells then
+        F.RefreshSpells()
+    end
+    local strip = (F.SpellBarWanted and F.SpellBarWanted() and F.resolvedSlots ~= nil) and true or false
+    F.stripShown = strip
+    local split = db.split == true
+    F.splitShown = split
+    local w, h = L.WindowSize(size, mode, visibleRows, visibleCols, order, strip)
+    if split then
+        -- The main window shrinks to its title bar (title, Options, Hide).
+        w, h = L.MinWindowWidth(size), L.Metrics(size).titleH
+    end
+    root:ClearAllPoints()
+    local point = db.point or "TOPLEFT"
+    local relPoint = db.relPoint or "TOPLEFT"
+    local x = db.x or 20
+    local y = db.y or -200
+    root:SetPoint(point, UIParent, relPoint, x, y)
+    root:SetSize(w, h)
+
+    local title = L.TitleBar(size, w)
+    titleBar:ClearAllPoints()
+    titleBar:SetPoint("TOPLEFT", root, "TOPLEFT", title.bar.x, -title.bar.y)
+    titleBar:SetSize(title.bar.w, title.bar.h)
+    titleText:ClearAllPoints()
+    titleText:SetPoint("LEFT", titleBar, "LEFT", title.title.x, 0)
+    titleText:SetSize(title.title.w, title.title.h)
+    SetTextIfChanged(titleText, (mode == "raid") and "Raid frames" or "Party frames")
+    optionsBtn:ClearAllPoints()
+    optionsBtn:SetPoint("TOPLEFT", root, "TOPLEFT", title.options.x, -title.options.y)
+    optionsBtn:SetSize(title.options.w, title.options.h)
+    closeBtn:ClearAllPoints()
+    closeBtn:SetPoint("TOPLEFT", root, "TOPLEFT", title.close.x, -title.close.y)
+    closeBtn:SetSize(title.close.w, title.close.h)
+
+    container:ClearAllPoints()
+    container:SetAllPoints(root)
+
+    -- Class headers are ordinary textures on our window, created and placed only out of combat.
+    local headerCount = 0
+    if order == "class" and not split then
+        headerCount = visibleCols
+        for c = 1, headerCount do
+            local hdr = classHeaders[c]
+            if not hdr then
+                hdr = CreateFrame("Frame", "ForeverRaidFramesClassHeader" .. c, root)
+                local bg = hdr:CreateTexture(nil, "ARTWORK")
+                bg:SetAllPoints()
+                hdr.bg = bg
+                local fs = hdr:CreateFontString(nil, "OVERLAY")
+                fs:SetFontObject(GameFontHighlightSmall)
+                fs:SetJustifyH("CENTER")
+                fs:SetPoint("CENTER")
+                fs:SetWordWrap(false)
+                hdr.label = fs
+                classHeaders[c] = hdr
+            end
+            local rect = L.ClassHeaderRect(size, c)
+            hdr:ClearAllPoints()
+            hdr:SetPoint("TOPLEFT", root, "TOPLEFT", rect.x, -rect.y)
+            hdr:SetSize(rect.w, rect.h)
+            local classFile
+            for i = 1, #placed do
+                if placed[i].col == c then
+                    classFile = placed[i].classFile
+                    break
+                end
+            end
+            local color = L.ClassColor(classFile)
+            hdr.bg:SetColorTexture(color[1], color[2], color[3], 0.90)
+            local label = L.ClassShort(classFile)
+            if hdr.label then
+                local tr, tg, tb = L.ClassHeaderTextColor(classFile)
+                hdr.label:SetTextColor(tr, tg, tb, 1)
+                SetTextIfChanged(hdr.label, label)
+            end
+            hdr:Show()
+        end
+    end
+    for c = headerCount + 1, #classHeaders do
+        if classHeaders[c] then
+            classHeaders[c]:Hide()
+        end
+    end
+
+    local used = {}
+    local usedCols = {}
+    local colRows = {}
+    for i = 1, #placed do
+        local c = placed[i].col
+        if (colRows[c] or 0) < placed[i].row then
+            colRows[c] = placed[i].row
+        end
+    end
+    for i = 1, #placed do
+        local p = placed[i]
+        local btn = buttons[i]
+        if btn then
+            local anchor = root
+            local rect, stripRect
+            if split then
+                if usedCols[p.col] then
+                    anchor = groupWins[p.col]
+                else
+                    anchor = PlaceGroupWindow(p.col, GroupKey(mode, order, p.col, p.classFile),
+                        GroupLabel(mode, order, p.col, p.classFile), colRows[p.col] or 1, size, order, strip, p.classFile)
+                    usedCols[p.col] = true
+                end
+                rect = L.GroupCellRect(size, p.row, strip)
+                stripRect = L.GroupStripRect(size, p.row)
+            else
+                rect = L.CellRect(size, p.col, p.row, order, strip)
+                stripRect = L.StripRect(size, p.col, p.row, order)
+            end
+            btn:SetSize(rect.w, rect.h)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", anchor, "TOPLEFT", rect.x, -rect.y)
+            btn:SetAttribute("unit", p.unit)
+            btn._unit = p.unit
+            btn._classFile = p.classFile
+            LayoutButtonChildren(btn, size, order, p.classFile)
+            btn:Show()
+            if strip and F.LayoutSpellBar then
+                F.LayoutSpellBar(i, anchor, size, stripRect, p.unit)
+            elseif F.HideSpellBar then
+                F.HideSpellBar(i)
+            end
+            used[i] = true
+        end
+    end
+    for i = 1, MAX do
+        if buttons[i] and not used[i] then
+            buttons[i]:SetAttribute("unit", nil)
+            buttons[i]._unit = nil
+            buttons[i]._classFile = nil
+            if buttons[i].classBar then
+                buttons[i].classBar:Hide()
+            end
+            buttons[i]:Hide()
+            if F.HideSpellBar then
+                F.HideSpellBar(i)
+            end
+        end
+    end
+
+    HideGroupWindowsFrom(split and usedCols or {})
+
+    if db.shown == false then
+        root:Hide()
+    else
+        root:Show()
+    end
+    F.Log("layout", size .. " " .. mode .. " " .. order .. " n=" .. tostring(#placed) .. (strip and " spells" or "") .. (split and " split" or ""))
+end
+
+-- Hide the window when the addon is turned off. Out of combat only (the
+-- window holds secure unit buttons).
+function F.HideFrames()
+    if root and not F.InLockdown() then
+        root:Hide()
+    end
+end
+
+-- On/off is the saved "shown" flag (Hide button, minimap left-click, /frf on|off).
+-- Off means the addon does nothing: no events, no frame updates, no aura reads.
+function F.ToggleWindow(show)
+    local db = F.db or F.InitDB()
+    if show == nil then
+        show = not F.IsOn()
+    end
+    db.shown = show and true or false
+    F.Save()
+    if F.InLockdown() then
+        if root or db.shown then
+            F.pendingSecure = true
+        end
+        if F.ApplyEventState then
+            F.ApplyEventState()
+        end
+        F.Log("lockdown", "queued show " .. tostring(db.shown))
+        if F.pendingSecure then
+            print("Forever Raid Frames: visibility changes when you leave combat.")
+        end
+        return
+    end
+    if F.ApplyEventState then
+        F.ApplyEventState()
+    end
+    if db.shown then
+        if F.EnsureMinimapButton then
+            F.EnsureMinimapButton()
+        end
+        F.ApplySecure()
+        EnsureRoot()
+        root:Show()
+    else
+        F.pendingSecure = false
+        F.HideFrames()
+        if F.ApplyEventState then
+            F.ApplyEventState()
+        end
+    end
+end
