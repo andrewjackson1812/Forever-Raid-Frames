@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.2
+
+- Pinned frames window: when the pin count changes while the window is open, its top edge is put back from its own GetLeft()/GetTop() (own units), without the 0.4.1 scale factor. A check proves the top edge stays put.
+- Saved data stays version 5.
+
+## 0.4.1
+
+- Options window 760x560; the 19 slash commands moved to a separate Slash commands window opened by a "Slash commands..." chip.
+- Pinned frames show the name once (name bar only). The Pinned frames window is as tall as the pins it lists.
+- Set focus: secure state driver backstop hides the secure Set focus button when combat starts.
+- Saved data stays version 5.
+
+## 0.4.0
+
+- Right-click menu on each square: Pin to own frame / Unpin, Set focus, Spell buttons for this player, Pinned frames. Ctrl + right-click sets focus in combat.
+- Pinned frames: up to 10 separate pinned frames, each moved by itself, places saved as screen fractions; lock, re-place, size 50-200%, per-pin spell buttons.
+- Main and split group windows keep their place as screen fractions across UI scale changes.
+
 ## 0.3.2
 
 - Cleanse glow: cyan (0.30, 0.90, 1.00) and 3 px, instead of gold and 2 px, so it no longer looks like Divine Intervention's gold Shift-only edge. DI's edge is unchanged.

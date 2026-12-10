@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — options panel. Compact is the default size.
+-- ForeverRaidFrames 0.4.1 — options panel. Compact is the default size.
 -- Size and Order (Raid order / By class) are saved per character.
 
 local F = _G.ForeverRaidFrames or {}
@@ -7,7 +7,8 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 local win, titleBar, titleText, closeBtn
-local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn
+local slashWin -- 0.4.1: the Slash commands window
+local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn, pinLockBtn
 local built = false
 
 local function SetTextIfChanged(fs, text)
@@ -91,6 +92,13 @@ local function Refresh()
             SetTextIfChanged(cleanseBtn.check, "X")
         else
             SetTextIfChanged(cleanseBtn.check, "")
+        end
+    end
+    if pinLockBtn and pinLockBtn.check then
+        if F.db.pinLock == true then
+            SetTextIfChanged(pinLockBtn.check, "X")
+        else
+            SetTextIfChanged(pinLockBtn.check, "")
         end
     end
     if onlyBtn and onlyBtn.check then
@@ -186,6 +194,13 @@ local function Build()
     SetTextIfChanged(closeFS, "X")
     closeBtn:SetScript("OnClick", function()
         win:Hide()
+    end)
+    -- 0.4.1: the Slash commands window belongs to this window; it closes with it
+    -- (Escape goes through UISpecialFrames, which hides this window too).
+    win:HookScript("OnHide", function()
+        if slashWin and slashWin:IsShown() then
+            slashWin:Hide()
+        end
     end)
     F.settingsClose = closeBtn
 
@@ -378,31 +393,169 @@ local function Build()
         Refresh()
     end)
 
+    -- 0.4.0: pinned frames.
+    local pinsBtn = MakeChip(win, "ForeverRaidFramesPinsOpen", r.pins.label, function()
+        if F.TogglePinsPanel then
+            F.TogglePinsPanel()
+        end
+    end)
+    Place(pinsBtn, r.pins)
+
+    pinLockBtn = CreateFrame("Button", "ForeverRaidFramesPinLock", win)
+    pinLockBtn:EnableMouse(true)
+    Place(pinLockBtn, r.pinLock)
+    local lbox = pinLockBtn:CreateTexture(nil, "ARTWORK")
+    lbox:SetSize(16, 16)
+    lbox:SetPoint("LEFT", pinLockBtn, "LEFT", 0, 0)
+    lbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local lcheck = pinLockBtn:CreateFontString(nil, "OVERLAY")
+    lcheck:SetFontObject(GameFontHighlight)
+    lcheck:SetPoint("CENTER", lbox, "CENTER", 0, 0)
+    pinLockBtn.check = lcheck
+    local lockLabel = pinLockBtn:CreateFontString(nil, "OVERLAY")
+    lockLabel:SetFontObject(GameFontNormal)
+    lockLabel:SetPoint("LEFT", lbox, "RIGHT", 8, 0)
+    SetTextIfChanged(lockLabel, r.pinLock.label)
+    pinLockBtn:SetScript("OnClick", function()
+        if F.SetPinLock then
+            F.SetPinLock(F.db.pinLock ~= true)
+        end
+        Refresh()
+    end)
+
     local clickHelp = win:CreateFontString(nil, "OVERLAY")
     clickHelp:SetFontObject(GameFontDisableSmall)
     clickHelp:SetJustifyH("LEFT")
     clickHelp:SetWordWrap(true)
+    clickHelp:SetJustifyV("TOP")
     SetTextIfChanged(clickHelp, r.clickHelp.label)
     Place(clickHelp, r.clickHelp)
 
-    -- Every /frf command, so Tim can see them if he forgets.
-    local cmdHeader = MakeLabel(win, r.cmdHeader.label)
-    Place(cmdHeader, r.cmdHeader)
-    local lines = {}
-    for i = 1, #L.COMMANDS do
-        lines[#lines + 1] = "|cffe8c768" .. L.COMMANDS[i][1] .. "|r\n" .. L.COMMANDS[i][2]
-    end
-    local cmdList = win:CreateFontString(nil, "OVERLAY")
-    cmdList:SetFontObject(GameFontHighlightSmall)
-    cmdList:SetJustifyH("LEFT")
-    cmdList:SetJustifyV("TOP")
-    cmdList:SetWordWrap(true)
-    SetTextIfChanged(cmdList, table.concat(lines, "\n\n"))
-    Place(cmdList, r.cmdList)
+    -- 0.4.1: the command list is in its own small window, opened by this chip.
+    local cmdChip = MakeChip(win, "ForeverRaidFramesSlashOpen", r.cmdChip.label, function()
+        F.ToggleSlashWindow()
+    end)
+    Place(cmdChip, r.cmdChip)
+    F.settingsSlashChip = cmdChip
 
     F.settings = win
     built = true
     Refresh()
+end
+
+-- 0.4.1: the Slash commands window. Lists every /frf command (L.COMMANDS) in two
+-- columns with a gap between rows. Our own insecure window; closes on Escape
+-- (UISpecialFrames), its X, its chip, or when the options window closes.
+local function AddSpecial(name)
+    if type(_G.UISpecialFrames) ~= "table" then
+        return
+    end
+    local frames = _G.UISpecialFrames
+    for i = 1, #frames do
+        if frames[i] == name then
+            return
+        end
+    end
+    frames[#frames + 1] = name
+end
+
+local function BuildSlashWindow()
+    if slashWin then
+        return
+    end
+    local r = L.SlashWindowRects(#L.COMMANDS)
+    slashWin = CreateFrame("Frame", "ForeverRaidFramesSlashWindow", UIParent)
+    slashWin:SetFrameStrata("DIALOG")
+    slashWin:SetClampedToScreen(true)
+    slashWin:SetMovable(true)
+    slashWin:EnableMouse(true)
+    slashWin:SetSize(r.window.w, r.window.h)
+    slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    slashWin:Hide()
+    AddSpecial("ForeverRaidFramesSlashWindow")
+    local bg = slashWin:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
+    local titleBar2 = CreateFrame("Frame", "ForeverRaidFramesSlashWindowTitle", slashWin)
+    titleBar2:EnableMouse(true)
+    titleBar2:RegisterForDrag("LeftButton")
+    titleBar2:SetScript("OnDragStart", function()
+        slashWin:StartMoving()
+    end)
+    titleBar2:SetScript("OnDragStop", function()
+        slashWin:StopMovingOrSizing()
+    end)
+    titleBar2:SetPoint("TOPLEFT", slashWin, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
+    titleBar2:SetSize(r.titleBar.w, r.titleBar.h)
+    local tbg = titleBar2:CreateTexture(nil, "ARTWORK")
+    tbg:SetAllPoints()
+    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    local title = titleBar2:CreateFontString(nil, "OVERLAY")
+    title:SetFontObject(GameFontNormal)
+    title:SetPoint("LEFT", titleBar2, "LEFT", 12, 0)
+    title:SetText("Slash commands")
+    -- Close: child of the title bar with a higher frame level (lesson 36).
+    local close2 = CreateFrame("Button", "ForeverRaidFramesSlashWindowClose", titleBar2)
+    close2:EnableMouse(true)
+    if type(close2.RegisterForClicks) == "function" then
+        close2:RegisterForClicks("LeftButtonUp")
+    end
+    if type(close2.SetFrameLevel) == "function" and type(titleBar2.GetFrameLevel) == "function" then
+        close2:SetFrameLevel((titleBar2:GetFrameLevel() or 1) + 5)
+    end
+    close2:SetPoint("TOPLEFT", slashWin, "TOPLEFT", r.close.x, -r.close.y)
+    close2:SetSize(r.close.w, r.close.h)
+    local cfs = close2:CreateFontString(nil, "OVERLAY")
+    cfs:SetFontObject(GameFontHighlight)
+    cfs:SetPoint("CENTER")
+    cfs:SetText("X")
+    close2:SetScript("OnClick", function()
+        slashWin:Hide()
+    end)
+    F.slashWindowClose = close2
+    for i = 1, #L.COMMANDS do
+        local rr = r.rows[i]
+        local c = slashWin:CreateFontString(nil, "OVERLAY")
+        c:SetFontObject(GameFontHighlightSmall)
+        c:SetJustifyH("LEFT")
+        c:SetWordWrap(false)
+        c:SetPoint("TOPLEFT", slashWin, "TOPLEFT", rr.cmd.x, -rr.cmd.y)
+        c:SetSize(rr.cmd.w, rr.cmd.h)
+        c:SetText("|cffe8c768" .. L.COMMANDS[i][1] .. "|r")
+        local d = slashWin:CreateFontString(nil, "OVERLAY")
+        d:SetFontObject(GameFontHighlightSmall)
+        d:SetJustifyH("LEFT")
+        d:SetWordWrap(false)
+        d:SetPoint("TOPLEFT", slashWin, "TOPLEFT", rr.desc.x, -rr.desc.y)
+        d:SetSize(rr.desc.w, rr.desc.h)
+        d:SetText(L.COMMANDS[i][2])
+    end
+    local help = slashWin:CreateFontString(nil, "OVERLAY")
+    help:SetFontObject(GameFontDisableSmall)
+    help:SetJustifyH("LEFT")
+    help:SetPoint("TOPLEFT", slashWin, "TOPLEFT", r.help.x, -r.help.y)
+    help:SetSize(r.help.w, r.help.h)
+    help:SetText(r.help.label)
+    F.slashWindow = slashWin
+end
+
+function F.ToggleSlashWindow()
+    BuildSlashWindow()
+    if slashWin:IsShown() then
+        slashWin:Hide()
+        return
+    end
+    -- Beside the options window when it is shown, else centered.
+    slashWin:ClearAllPoints()
+    if win and win:IsShown() then
+        slashWin:SetPoint("TOPLEFT", win, "TOPRIGHT", 8, 0)
+    else
+        slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+    slashWin:Show()
+    if slashWin.Raise then
+        slashWin:Raise()
+    end
 end
 
 function F.ToggleSettings()

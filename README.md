@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.3.2
+# Forever Raid Frames 0.4.2
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
 

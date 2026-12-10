@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.3.2
+# Forever Raid Frames 0.4.2
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,39 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.4.2 (after Claude's review of 0.4.1)
+
+- Pinned frames window: when the pin count changes while the window is open, its top edge is put back from its own GetLeft()/GetTop(), which are already in the window's own units. 0.4.1 multiplied them by the window's scale over UIParent's scale, which would move the window if it ever had a scale of its own. A check now proves the top edge stays put, with and without a scale of its own.
+- Saved data stays version 5; nothing new is saved.
+
+## 0.4.1 (after Claude's review of 0.4.0)
+
+- Options window: 760x560 instead of 760x740, so it fits on a 768-tall screen with room to spare. The 19 slash commands are no longer listed in the window; a "Slash commands..." chip on the pinned frames row opens a small Slash commands window with the command and what it does on one line each, with a gap between rows. `/frf help` still lists them in chat. The click help under the settings uses the full width and the empty space under it is gone. Escape, the X, the chip, or closing the options window closes the Slash commands window.
+- Pinned frames: the square no longer repeats the player's name; the name bar is the only label. The health percent, bar and debuffs are unchanged.
+- Pinned frames window: as tall as the pins it lists (at least one row, for the "No pinned frames" line) instead of always 10 rows. Its top edge stays where it is when pins are added or removed.
+- Set focus: a secure state driver backstop hides the secure Set focus button when combat starts (`RegisterStateDriver` with `[combat] 1; 0` and an `_onstate-incombat` snippet), in case the combat-start path ever missed it.
+- Saved data stays version 5; nothing new is saved.
+
+## 0.4.0 (pinned frames and Set focus)
+
+Right-click menu: a plain right-click on a square opens a small menu for that player: "Pin to own frame" (or "Unpin" when already pinned), "Set focus", "Spell buttons for this player..." and "Pinned frames...". Shift + right-click still opens the spell button window directly. Escape, a click outside, or using a row closes the menu. If combat starts while it is open, the menu stays and its Set focus row switches to the in-combat hint.
+
+Set focus: the addon cannot set focus itself; only the game's secure buttons can. The "Set focus" row is a separate secure button laid over the menu row, so the click is yours. Secure buttons cannot be shown in combat, so in combat that row reads "Set focus: Ctrl + right-click (in combat)". Ctrl + right-click on any square (main or pinned) sets focus at any time, including in combat. The name bar of the focused player's pinned frame says "Focus".
+
+Pinned frames: pin a player (for example a tank) to their own small frame. Pin from the right-click menu, `/frf pin [name]` (no name: your target), the icon menu, or the "Pinned frames..." window (`/frf pins`, also in options). Up to 10 players. Each pinned frame has a name bar: drag it to move that frame by itself; right-click it for the menu. Places are saved on this character as a share of the screen, so they survive /reload and UI scale changes. "Lock frames" (`/frf pins lock`, `/frf pins unlock`, or the "Lock pinned frames" checkbox in options) stops dragging. "Re-place" puts one frame back at its first spot; "Move all back to first spots" (`/frf pins reset`) does all of them. Pinned frame size is 50% to 200% (`/frf pins size 120`). `/frf unpin [name]` removes one.
+
+Spell buttons on a pinned frame: each pinned frame has its own button choice ("Buttons" in the pinned frames window, Shift + right-click on the pinned square, or `/frf pins buttons [name]`). It starts as a copy of that player's main choice; after that the two are separate, so changing one never changes the other. Fewer buttons means bigger ones, Cleanse only applies, and the spell buttons on/off switch (`/frf spells`) covers pinned frames too.
+
+Leaving or offline: a pinned player who goes offline is grayed with "Offline"; one who leaves the group is grayed with "Not in group". The frame stays pinned until you unpin it. Pinned frames work in party and raid and hide with the main frames.
+
+In combat: the game does not let an addon create, move, resize or hide click-to-cast buttons in combat. Pinning, unpinning, moving back, resizing and button changes are saved at once, a chat line says they apply when you leave combat, and the latest request is what applies. Dragging is refused in combat. A frame you unpin in combat shows "Removed after combat" until then. If the group changes in combat, a pinned frame whose player moved shows "After combat" until combat ends.
+
+Settings from 0.3.2 are all kept; the saved data gets a version bump (5) with empty pins.
+
+Fixes in 0.4.0:
+- The main window and the split group windows keep their place as a share of the screen, like pinned frames, so they stay in the same spot after a UI scale or screen size change. Old places from 0.3.2 are converted when you log in, at your current UI scale, so nothing moves.
+- The stray "or true" in the party check is gone. It never changed anything (the check is the "else" of the raid check), and solo still shows your own square.
 
 ## 0.3.0
 

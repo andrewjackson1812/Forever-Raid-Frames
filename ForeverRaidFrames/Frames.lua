@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — secure unit buttons, health, debuff icons, and the
+-- ForeverRaidFrames 0.4.0 — secure unit buttons, health, debuff icons, and the
 -- "you can remove this" outline (0.2.0).
 -- Buttons are SecureUnitButtonTemplate, created and re-pointed only out of combat.
 -- Child textures and font strings are parented to our own buttons, never to
@@ -11,6 +11,8 @@ local L = _G.ForeverRaidFrames_Layout
 local MAX = (L and L.MAX_UNITS) or 40
 
 local buttons = {}
+-- 0.4.0 fix: defined below (used by the drag handlers above it).
+local SavePlaceFraction
 local classHeaders = {}
 local root, titleBar, titleText, optionsBtn, closeBtn, container
 
@@ -68,6 +70,9 @@ local function EnsureRoot()
             F.db.relPoint = rp
             F.db.x = px
             F.db.y = py
+            -- 0.4.0 fix: the place as a screen fraction (the way pins save it).
+            F.db.mainPos = {}
+            SavePlaceFraction(root, F.db.mainPos)
             F.Save()
         end
     end)
@@ -121,19 +126,26 @@ local function MakeDebuffIcon(button, index)
     return { tex = tex, border = border, index = index }
 end
 
-local function MakeButton(i)
-    local btn = CreateFrame("Button", "ForeverRaidFramesUnit" .. i, container, "SecureUnitButtonTemplate")
+-- 0.4.0: one maker for the main squares and the pinned frames' squares.
+-- index: 1..40 for the main squares, "pin1".."pin10" for pinned frames.
+local function MakeButton(i, parent, frameName)
+    local btn = CreateFrame("Button", frameName or ("ForeverRaidFramesUnit" .. i), parent or container, "SecureUnitButtonTemplate")
     btn:RegisterForClicks("AnyUp")
     btn._index = i
     if not F.InLockdown() then
         btn:SetAttribute("*type1", "target")
+        -- 0.4.0: Ctrl + right-click sets focus through the secure template's own
+        -- "focus" action (works in combat; the addon never sets focus itself).
+        btn:SetAttribute("ctrl-type2", "focus")
         btn:SetAttribute("unit", nil)
     end
     -- Do not set OnClick; the secure template handles targeting.
     -- Do not call TargetUnit from addon code.
     -- 0.3.0: Shift + right-click opens the per-player spell button picker.
-    -- A post-hook (HookScript) only: the secure click is untouched, right-click
-    -- has no action on a square, and the picker opens a frame later (MemberPick.lua).
+    -- 0.4.0: a plain right-click opens our own menu (Pin to own frame, Set focus).
+    -- A post-hook (HookScript) only: the secure click is untouched, a plain
+    -- right-click has no secure action, and our windows open a frame later
+    -- (MemberPick.lua, UnitMenu.lua).
     btn:HookScript("OnClick", function(self, mouseButton)
         if F.OnSquareClick then
             F.OnSquareClick(self, mouseButton)
@@ -214,6 +226,8 @@ local function MakeButton(i)
         local name, nTag = Plain(UnitName(unit))
         if nTag == "ok" and type(name) == "string" then
             GameTooltip:AddLine(name)
+            GameTooltip:AddLine("Right-click: pin, focus", 0.6, 0.75, 1)
+            GameTooltip:AddLine("Ctrl + right-click: set focus", 0.6, 0.75, 1)
             if F.stripShown then
                 GameTooltip:AddLine("Shift + right-click: choose spell buttons", 0.6, 0.75, 1)
             end
@@ -228,6 +242,7 @@ local function MakeButton(i)
 
     return btn
 end
+F.MakeUnitButton = MakeButton
 
 function F.BuildFrames()
     if F.InLockdown() then
@@ -541,8 +556,36 @@ local function UpdateOne(btn)
     else
         SetTextIfChanged(btn.nameText, "")
     end
+    -- 0.4.0: a pinned frame belongs to one player. If its unit now holds someone
+    -- else (the group changed in combat), gray it out and keep its name until
+    -- combat ends and the pinned frame is pointed at the right unit again.
+    if btn._pinName then
+        local known = (nTag == "ok" and type(name) == "string" and name ~= "") and name or nil
+        if known and known ~= btn._pinName then
+            if not btn._stale then
+                btn._stale = true
+                F.Log("pin", "unit changed in combat: " .. tostring(btn._pinName))
+                F.pendingSecure = true
+            end
+        elseif known then
+            btn._stale = nil
+        end
+        if F.SetBarStale then
+            F.SetBarStale(btn._index, btn._stale)
+        end
+        if btn._stale then
+            SetTextIfChanged(btn.nameText, btn._pinName)
+            SetTextIfChanged(btn.pctText, "After combat")
+            SetBarValue(btn.healthBar, 0, 1)
+            HideDebuffs(btn)
+            if F.SetMemberCure then
+                F.SetMemberCure(btn._index, nil)
+            end
+            return
+        end
+    end
     -- 0.3.0: the player's saved button choice follows the name.
-    do
+    if not btn._pinName then
         local known = (nTag == "ok" and type(name) == "string" and name ~= "") and name or nil
         if btn._name ~= known then
             btn._name = known
@@ -641,6 +684,11 @@ local function UpdateOne(btn)
 
     UpdateDebuffs(btn, unit)
 end
+F.UpdateUnitButton = UpdateOne
+F.SetUnitButtonText = SetTextIfChanged
+F.SetUnitButtonBar = SetBarValue
+F.HideUnitButtonDebuffs = HideDebuffs
+F.LayoutUnitButtonChildren = LayoutButtonChildren
 
 function F.UpdateUnit(unit)
     if not F.IsOn() then
@@ -650,12 +698,16 @@ function F.UpdateUnit(unit)
     if uTag ~= "ok" or type(u) ~= "string" then
         return
     end
+    -- 0.4.0: no early return. A pinned player's unit is on a main square and
+    -- on that player's pinned frame.
     for i = 1, #buttons do
         local btn = buttons[i]
         if btn and btn._unit == u then
             UpdateOne(btn)
-            return
         end
+    end
+    if F.UpdatePinUnit then
+        F.UpdatePinUnit(u)
     end
 end
 
@@ -667,6 +719,9 @@ function F.UpdateDisplays()
         if buttons[i] then
             UpdateOne(buttons[i])
         end
+    end
+    if F.UpdatePins then
+        F.UpdatePins()
     end
 end
 
@@ -742,7 +797,10 @@ local function EnsureGroupWindow(col)
         if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
             and type(px) == "number" and type(py) == "number" then
             F.db.groupPos = F.db.groupPos or {}
-            F.db.groupPos[gw._key] = { point = p, relPoint = rp, x = px, y = py }
+            local entry = { point = p, relPoint = rp, x = px, y = py }
+            F.db.groupPos[gw._key] = entry
+            -- 0.4.0 fix: plus the place as a screen fraction.
+            SavePlaceFraction(gw, entry)
             F.Save()
             F.Log("group", "moved " .. gw._key)
         end
@@ -750,6 +808,114 @@ local function EnsureGroupWindow(col)
     gw.handle = handle
     groupWins[col] = gw
     return gw
+end
+
+-- 0.4.0 fix (lesson 81): saved places of the main window and the split group
+-- windows as a screen fraction, the same unit as the pinned frames: the
+-- window's top-left corner as a share of the screen (UIParent), from the
+-- bottom-left. entry.fx/fy hold it. Windows with no fraction yet (an old save
+-- whose frame point is not TOPLEFT) are placed the old way once, then the
+-- fraction is read from where the window really is, so nothing jumps.
+local function ScreenMetrics()
+    local W = UIParent.GetWidth and Plain(UIParent:GetWidth())
+    local H = UIParent.GetHeight and Plain(UIParent:GetHeight())
+    local pe = UIParent.GetEffectiveScale and Plain(UIParent:GetEffectiveScale())
+    return W, H, pe
+end
+
+local function FrameEff(f)
+    local e, eTag = Plain(f.GetEffectiveScale and f:GetEffectiveScale())
+    if eTag ~= "ok" or type(e) ~= "number" or e <= 0 then
+        return nil
+    end
+    return e
+end
+
+local function FrameTopLeftFractions(f)
+    local left, lTag = Plain(f.GetLeft and f:GetLeft())
+    local top, tTag = Plain(f.GetTop and f:GetTop())
+    local e = FrameEff(f)
+    if lTag == "ok" and tTag == "ok" and type(left) == "number" and type(top) == "number" and e then
+        local W, H, pe = ScreenMetrics()
+        return L.PinFractions(left, top, e, W, H, pe)
+    end
+    -- No GetLeft/GetTop (not laid out yet): work it out from the anchor instead.
+    if not f.GetPoint then
+        return nil
+    end
+    local point, relTo, relPoint, x, y = f:GetPoint(1)
+    local p, pTag = Plain(point)
+    local rp, rpTag = Plain(relPoint)
+    local px, xTag = Plain(x)
+    local py, yTag = Plain(y)
+    if pTag ~= "ok" or rpTag ~= "ok" or xTag ~= "ok" or yTag ~= "ok" or relTo ~= UIParent then
+        return nil
+    end
+    local fw = Plain(f.GetWidth and f:GetWidth())
+    local fh = Plain(f.GetHeight and f:GetHeight())
+    local W, H, pe = ScreenMetrics()
+    return L.LegacyTopLeftFractions(p, rp, px, py, fw, fh, W, H, pe, e)
+end
+
+SavePlaceFraction = function(f, entry)
+    local fx, fy = FrameTopLeftFractions(f)
+    if fx then
+        entry.fx, entry.fy = fx, fy
+        F.Log("place", string.format("fraction %.4f %.4f", fx, fy))
+    else
+        entry.fx, entry.fy = nil, nil
+    end
+end
+
+-- Out of combat. entry: table holding fx/fy (may be empty).
+local function PlaceSaved(f, entry, point, relPoint, x, y)
+    if not (entry.fx and entry.fy) then
+        -- Old-style place: put it where 0.3.2 put it, then remember that spot.
+        f:ClearAllPoints()
+        f:SetPoint(point, UIParent, relPoint, x, y)
+        SavePlaceFraction(f, entry)
+        if entry.fx then
+            F.Save()
+        end
+    end
+    if entry.fx and entry.fy then
+        local W, H, pe = ScreenMetrics()
+        local e = Plain(f.GetEffectiveScale and f:GetEffectiveScale())
+        local ox, oy = L.PinOffsets(entry.fx, entry.fy, W, H, pe, e)
+        if ox then
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", ox, oy)
+            return
+        end
+    end
+    f:ClearAllPoints()
+    f:SetPoint(point, UIParent, relPoint, x, y)
+end
+
+-- After a UI scale or screen change: same spot on screen.
+function F.PlaceMainAndGroups()
+    if F.InLockdown() then
+        -- Secure children: move the windows when combat ends (ApplySecure).
+        F.pendingSecure = true
+        return
+    end
+    if not root then
+        return
+    end
+    local db = F.db
+    if not db then
+        return
+    end
+    db.mainPos = (type(db.mainPos) == "table") and db.mainPos or {}
+    root:ClearAllPoints()
+    PlaceSaved(root, db.mainPos, db.point or "TOPLEFT", db.relPoint or "TOPLEFT", db.x or 20, db.y or -200)
+    for _, gw in pairs(groupWins) do
+        local saved = gw._key and db.groupPos and db.groupPos[gw._key]
+        if type(saved) == "table" and gw:IsShown() then
+            gw:ClearAllPoints()
+            PlaceSaved(gw, saved, saved.point, saved.relPoint, saved.x, saved.y)
+        end
+    end
 end
 
 -- Out of combat only (called from LayoutFrames).
@@ -760,19 +926,30 @@ local function PlaceGroupWindow(col, key, label, rows, size, order, strip, class
     gw._key = key
     gw:ClearAllPoints()
     local saved = db.groupPos and db.groupPos[key]
+    gw:SetSize(w, h)
     if type(saved) == "table" then
-        gw:SetPoint(saved.point, UIParent, saved.relPoint, saved.x, saved.y)
+        PlaceSaved(gw, saved, saved.point, saved.relPoint, saved.x, saved.y)
     else
         -- First time: where this column sat in the joined window.
         local bx, by = 20, -200
         if db.point == "TOPLEFT" and db.relPoint == "TOPLEFT" and type(db.x) == "number" and type(db.y) == "number" then
             bx, by = db.x, db.y
         end
+        -- 0.4.0 fix: the main window's place as a screen fraction, turned back
+        -- into TOPLEFT offsets for this group window (same scale as the main one).
+        local mp = db.mainPos
+        if type(mp) == "table" and mp.fx and mp.fy then
+            local W, H, pe = ScreenMetrics()
+            local e = Plain(gw.GetEffectiveScale and gw:GetEffectiveScale())
+            local ox, oy = L.PinOffsets(mp.fx, mp.fy, W, H, pe, e)
+            if ox and H and pe and e and e > 0 then
+                bx, by = ox, oy - H * pe / e
+            end
+        end
         local m = L.Metrics(size)
         local cell = L.CellRect(size, col, 1, "raid", strip)
         gw:SetPoint("TOPLEFT", UIParent, "TOPLEFT", bx + cell.x - L.GROUP_PAD, by - (m.titleH + 4))
     end
-    gw:SetSize(w, h)
     local hr = L.GroupHandleRect(size, rows, strip)
     gw.handle:ClearAllPoints()
     gw.handle:SetPoint("TOPLEFT", gw, "TOPLEFT", hr.x, -hr.y)
@@ -836,13 +1013,10 @@ function F.LayoutFrames()
         -- The main window shrinks to its title bar (title, Options, Hide).
         w, h = L.MinWindowWidth(size), L.Metrics(size).titleH
     end
-    root:ClearAllPoints()
-    local point = db.point or "TOPLEFT"
-    local relPoint = db.relPoint or "TOPLEFT"
-    local x = db.x or 20
-    local y = db.y or -200
-    root:SetPoint(point, UIParent, relPoint, x, y)
     root:SetSize(w, h)
+    root:ClearAllPoints()
+    db.mainPos = (type(db.mainPos) == "table") and db.mainPos or {}
+    PlaceSaved(root, db.mainPos, db.point or "TOPLEFT", db.relPoint or "TOPLEFT", db.x or 20, db.y or -200)
 
     local title = L.TitleBar(size, w)
     titleBar:ClearAllPoints()
@@ -986,6 +1160,10 @@ end
 function F.HideFrames()
     if root and not F.InLockdown() then
         root:Hide()
+    end
+    -- 0.4.0: pinned frames are their own windows (children of UIParent).
+    if F.HidePins then
+        F.HidePins()
     end
 end
 

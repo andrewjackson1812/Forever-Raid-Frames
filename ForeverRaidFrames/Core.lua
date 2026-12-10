@@ -1,9 +1,9 @@
--- ForeverRaidFrames 0.3.2 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.4.0 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
 local ADDON_NAME = "ForeverRaidFrames"
-local DB_VERSION = 4
+local DB_VERSION = 5
 local LOG_CAP = 80
 
 local issecretvalue = _G.issecretvalue
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.3.2"
+F.VERSION = "0.4.2"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -99,6 +99,14 @@ local function DefaultDB()
         x = 20,
         y = -200,
         minimapAngle = 5,
+        -- 0.4.0 (db version 5): pinned frames, by player name.
+        -- pins[name] = { hide = { [slotKey] = true } or nil, fx = 0..1, fy = 0..1 }
+        -- fx, fy: the pinned frame's top-left corner as a fraction of the screen
+        -- (UIParent), from the bottom-left. nil = default spot.
+        pins = {},
+        pinOrder = {},
+        pinLock = false,
+        pinScale = 1.0,
     }
 end
 
@@ -181,6 +189,110 @@ local function ApplyDefaults(db)
     if type(db.minimapAngle) ~= "number" then
         db.minimapAngle = d.minimapAngle
     end
+    -- 0.4.0 (db version 4 -> 5): pinned frames. Every older key above is kept
+    -- as it was; only the new keys are added. Bad pin entries are dropped.
+    local from = (type(db.version) == "number") and db.version or 0
+    if from < 5 then
+        F.migratedFrom = from
+    end
+    local L = _G.ForeverRaidFrames_Layout
+    local maxPins = (L and L.MAX_PINS) or 10
+    if type(db.pins) ~= "table" then
+        db.pins = {}
+    end
+    for k, v in pairs(db.pins) do
+        if type(k) ~= "string" or k == "" or type(v) ~= "table" then
+            db.pins[k] = nil
+        else
+            if type(v.hide) ~= "table" then
+                v.hide = nil
+            else
+                for key, flag in pairs(v.hide) do
+                    if type(key) ~= "string" or flag ~= true then
+                        v.hide[key] = nil
+                    end
+                end
+                if next(v.hide) == nil then
+                    v.hide = nil
+                end
+            end
+            if type(v.fx) ~= "number" or type(v.fy) ~= "number" or v.fx < 0 or v.fx > 1 or v.fy < 0 or v.fy > 1 then
+                v.fx, v.fy = nil, nil
+            end
+        end
+    end
+    if type(db.pinOrder) ~= "table" then
+        db.pinOrder = {}
+    end
+    local order, seen = {}, {}
+    for i = 1, #db.pinOrder do
+        local n = db.pinOrder[i]
+        if type(n) == "string" and db.pins[n] and not seen[n] and #order < maxPins then
+            seen[n] = true
+            order[#order + 1] = n
+        end
+    end
+    local extra = {}
+    for n in pairs(db.pins) do
+        if not seen[n] then
+            extra[#extra + 1] = n
+        end
+    end
+    -- Names not in the saved order go last, A to Z (insertion sort: a few names).
+    for i = 2, #extra do
+        local v, j = extra[i], i - 1
+        while j >= 1 and extra[j] > v do
+            extra[j + 1] = extra[j]
+            j = j - 1
+        end
+        extra[j + 1] = v
+    end
+    for i = 1, #extra do
+        if #order < maxPins then
+            seen[extra[i]] = true
+            order[#order + 1] = extra[i]
+        else
+            db.pins[extra[i]] = nil
+        end
+    end
+    db.pinOrder = order
+    -- 0.4.0 fix (lesson 81): main window and split group places as screen
+    -- fractions (top-left corner, from the bottom-left). Old saves keep their
+    -- point/relPoint/x/y; the new fx/fy are added next to them. A place whose
+    -- frame point is not TOPLEFT needs the frame's size, so it is converted the
+    -- first time that window is laid out (PlaceSaved in Frames.lua), out of combat.
+    do
+        local W = UIParent and UIParent.GetWidth and Plain(UIParent:GetWidth())
+        local H = UIParent and UIParent.GetHeight and Plain(UIParent:GetHeight())
+        local pe = UIParent and UIParent.GetEffectiveScale and Plain(UIParent:GetEffectiveScale())
+        local function frac(t)
+            if not L or not L.LegacyTopLeftFractions or type(t) ~= "table" then
+                return nil
+            end
+            if type(t.fx) == "number" and type(t.fy) == "number" then
+                return t.fx, t.fy
+            end
+            if L.AnchorNeedsSize(t.point) then
+                return nil
+            end
+            return L.LegacyTopLeftFractions(t.point, t.relPoint, t.x, t.y, nil, nil, W, H, pe, pe)
+        end
+        db.mainPos = (type(db.mainPos) == "table") and db.mainPos or {}
+        local fx, fy = frac({ point = db.point, relPoint = db.relPoint, x = db.x, y = db.y, fx = db.mainPos.fx, fy = db.mainPos.fy })
+        db.mainPos.fx, db.mainPos.fy = fx, fy
+        for _, v in pairs(db.groupPos) do
+            local gx, gy = frac(v)
+            v.fx, v.fy = gx, gy
+        end
+    end
+    if db.pinLock ~= true then
+        db.pinLock = false
+    end
+    if L and L.ClampPinScale then
+        db.pinScale = L.ClampPinScale(db.pinScale)
+    elseif type(db.pinScale) ~= "number" then
+        db.pinScale = 1.0
+    end
     db.version = DB_VERSION
     return db
 end
@@ -190,6 +302,10 @@ function F.InitDB()
     _G.ForeverRaidFramesDB = db
     F.db = db
     F.logOn = db.logOn ~= false
+    if F.migratedFrom then
+        F.Log("migrate", "db " .. tostring(F.migratedFrom) .. " -> " .. tostring(DB_VERSION))
+        F.migratedFrom = nil
+    end
     return db
 end
 
@@ -322,9 +438,9 @@ function F.CollectUnits()
                 }
             end
         end
-    elseif (IsInGroup and IsInGroup()) or true then
+    else
         -- Party fallback, including solo (just the player) so the window is never empty.
-        mode = "party"
+        -- (mode is already "party" from the declaration above.)
         units[#units + 1] = { unit = "player", subgroup = 1, index = 1 }
         if IsInGroup and IsInGroup() then
             local n = GetNumGroupMembers and GetNumGroupMembers() or 0
@@ -381,6 +497,11 @@ function F.ApplySecure()
     if F.LayoutFrames then
         F.LayoutFrames()
     end
+    -- 0.4.0: pinned frames are laid out after the main frames (they read the
+    -- roster the main frames just placed).
+    if F.LayoutPins then
+        F.LayoutPins()
+    end
     if F.UpdateDisplays then
         F.UpdateDisplays()
     end
@@ -403,6 +524,24 @@ local function HandleSlash(msg)
         local who = raw:match("^%S+%s+(.+)$")
         if F.OpenMemberPicker then
             F.OpenMemberPicker(who)
+        end
+        return
+    end
+    -- 0.4.0: pinned frames. Names keep their capitals: take them from the raw text.
+    if cmd == "pin" or string.sub(cmd, 1, 4) == "pin " or cmd == "unpin" or string.sub(cmd, 1, 6) == "unpin " then
+        local raw = string.trim and string.trim(msg) or (msg or ""):match("^%s*(.-)%s*$")
+        local who = raw:match("^%S+%s+(.+)$")
+        local verb = (string.sub(cmd, 1, 3) == "pin") and "pin" or "unpin"
+        if F.PinCommand then
+            F.PinCommand(verb, who)
+        end
+        return
+    end
+    if cmd == "pins" or string.sub(cmd, 1, 5) == "pins " then
+        local raw = string.trim and string.trim(msg) or (msg or ""):match("^%s*(.-)%s*$")
+        local rest = raw:match("^%S+%s+(.+)$")
+        if F.PinsCommand then
+            F.PinsCommand(rest)
         end
         return
     end
@@ -557,6 +696,10 @@ local RUNTIME_EVENTS = {
     "UNIT_NAME_UPDATE",
     "SPELLS_CHANGED",
     "SPELL_UPDATE_COOLDOWN",
+    -- 0.4.0: pinned frames (focus label, re-place after a UI scale or screen change).
+    "PLAYER_FOCUS_CHANGED",
+    "UI_SCALE_CHANGED",
+    "DISPLAY_SIZE_CHANGED",
 }
 
 -- On: every runtime event. Off: none, except PLAYER_REGEN_ENABLED while a
@@ -622,6 +765,9 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if F.pendingSecure then
             F.ApplySecure()
         end
+        if F.UnitMenuCombatEnd then
+            F.UnitMenuCombatEnd()
+        end
         if F.IsOn() then
             F.Log("regen", "enabled")
             if F.ScanCooldowns then
@@ -659,6 +805,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     end
     if event == "PLAYER_REGEN_DISABLED" then
         F.Log("regen", "disabled")
+        -- 0.4.0: the right-click menu's secure Set focus row is hidden as combat
+        -- starts (it can't be hidden once the lockdown is on).
+        if F.UnitMenuCombatStart then
+            F.UnitMenuCombatStart()
+        end
         -- Read cooldowns quietly as combat starts, so nothing pops for a
         -- spell that came back while you were out of combat.
         if F.ScanCooldowns then
@@ -666,6 +817,23 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         end
         if F.ScanProcs then
             F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_FOCUS_CHANGED" then
+        if F.RefreshPinLabels then
+            F.RefreshPinLabels()
+        end
+        return
+    end
+    if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        F.Log("scale", event)
+        if F.PlacePins then
+            F.PlacePins()
+        end
+        -- 0.4.0 fix (lesson 81): the main window and split groups too.
+        if F.PlaceMainAndGroups then
+            F.PlaceMainAndGroups()
         end
         return
     end
@@ -695,6 +863,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
         F.Log("roster", event)
         F.ApplySecure()
+        -- 0.4.0: in combat the layout waits, but a pinned frame whose unit now
+        -- holds someone else is grayed out right away (looks only).
+        if F.InLockdown() and F.UpdatePins then
+            F.UpdatePins()
+        end
         return
     end
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_AURA"

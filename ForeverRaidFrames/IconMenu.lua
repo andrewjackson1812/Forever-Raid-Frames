@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — the minimap icon's right-click menu.
+-- ForeverRaidFrames 0.4.0 — the minimap icon's right-click menu.
 -- Every window the addon has opens from here (and from its slash command, shown
 -- beside each row). Our own insecure frame: it opens and works in combat.
 -- Closes on a click anywhere else (GLOBAL_MOUSE_DOWN is registered only while it
@@ -39,6 +39,23 @@ local ACTIONS = {
     picker = function()
         if F.OpenMemberPicker then
             F.OpenMemberPicker()
+        end
+    end,
+    -- 0.4.0: pinned frames.
+    pins = function()
+        if F.OpenPinsPanel then
+            F.OpenPinsPanel()
+        end
+    end,
+    pin = function()
+        -- Pin or unpin your target (in combat: saved now, shown after combat).
+        if F.PinCommand then
+            local t = F.MemberName and F.MemberName("target") or nil
+            if t and F.IsPinned and F.IsPinned(t) then
+                F.PinCommand("unpin", nil)
+            else
+                F.PinCommand("pin", nil)
+            end
         end
     end,
     flash = function()

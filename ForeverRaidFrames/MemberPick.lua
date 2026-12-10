@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — per-player spell button choice.
+-- ForeverRaidFrames 0.4.0 — per-player spell button choice.
 -- Tim picks which of his spell buttons show on each player's frame. The choice
 -- is keyed by the character's name and saved on this character
 -- (ForeverRaidFramesDB.memberHide[name][slotKey] = true means hidden). Anyone
@@ -9,6 +9,11 @@
 -- the options window or the minimap icon menu, or /frf buttons [name].
 -- Choices save at once. Moving or hiding secure buttons is not allowed in
 -- combat, so a change made in combat is queued and applied when combat ends.
+--
+-- 0.4.0: the same window also edits a pinned frame's own buttons (mode "pin",
+-- saved in db.pins[name].hide, Pins.lua). That never changes the player's
+-- square in the main frames, and the main choice never changes a pinned frame.
+-- A plain right-click on a square now opens the right-click menu (UnitMenu.lua).
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -24,6 +29,44 @@ local Disarm
 local curName
 local built = false
 local openRequest
+local titleFS, helpFS, slashFS, resetBtn
+
+-- 0.4.0: what the window edits. "member": the player's square in the main
+-- frames (db.memberHide). "pin": that player's pinned frame (db.pins[name].hide).
+local mode = "member"
+local MODES = {
+    member = {
+        hidden = function(n) return F.MemberHidden(n) end,
+        isCustom = function(n) return F.MemberIsCustom(n) end,
+        set = function(n, key, shown) F.MemberSetSlot(n, key, shown) end,
+        reset = function(n) F.MemberReset(n) end,
+        hideAll = function(n) F.MemberHideAll(n) end,
+        resetAll = function() F.MemberResetAll() end,
+        names = function() return F.RosterNames() end,
+        title = "Spell buttons per player",
+        help = "Tick the buttons this player gets. Not customized means every button. If the player has a debuff Cleanse can remove, only Cleanse shows.",
+        slash = "Opens with: /frf buttons [name]",
+        resetLabel = "Reset player",
+        custom = "Custom buttons for this player.",
+    },
+    pin = {
+        hidden = function(n) return F.PinHidden and F.PinHidden(n) or nil end,
+        isCustom = function(n) return F.PinIsCustom and F.PinIsCustom(n) or false end,
+        set = function(n, key, shown) if F.PinSetSlot then F.PinSetSlot(n, key, shown) end end,
+        reset = function(n) if F.PinResetButtons then F.PinResetButtons(n) end end,
+        hideAll = function(n) if F.PinHideAll then F.PinHideAll(n) end end,
+        resetAll = function() if F.PinResetAllButtons then F.PinResetAllButtons() end end,
+        names = function() return F.PinNames and F.PinNames() or {} end,
+        title = "Spell buttons on a pinned frame",
+        help = "Tick the buttons this pinned frame gets. Only the pinned frame changes, not the player's square in the main frames. A debuff Cleanse can remove still shows only Cleanse.",
+        slash = "Opens with: /frf pins buttons [name]",
+        resetLabel = "Reset frame",
+        custom = "Custom buttons on this pinned frame.",
+    },
+}
+local function M()
+    return MODES[mode] or MODES.member
+end
 
 local function Plain(v)
     return F.Plain(v)
@@ -221,7 +264,7 @@ local function Refresh()
     end
     local defs = SlotDefs() or {}
     SetText(nameFS, curName or "(no player)")
-    local hidden = curName and F.MemberHidden(curName) or nil
+    local hidden = curName and M().hidden(curName) or nil
     for i = 1, #rows do
         local row = rows[i]
         local def = defs[i]
@@ -250,14 +293,20 @@ local function Refresh()
             row:Hide()
         end
     end
-    local custom = curName and F.MemberIsCustom(curName)
-    local line = custom and "Custom buttons for this player." or "Default: every button."
+    local custom = curName and M().isCustom(curName)
+    local line = custom and M().custom or "Default: every button."
     if F.InLockdown() then
         line = line .. " In combat: changes apply when combat ends."
     else
         line = line .. " Changes apply right away."
     end
     SetText(statusFS, line)
+    SetText(titleFS, M().title)
+    SetText(helpFS, M().help)
+    SetText(slashFS, M().slash)
+    if resetBtn and resetBtn.label then
+        SetText(resetBtn.label, M().resetLabel)
+    end
 end
 
 F.RefreshPicker = function()
@@ -265,7 +314,7 @@ F.RefreshPicker = function()
 end
 
 local function Cycle(dir)
-    local names = F.RosterNames()
+    local names = M().names()
     if #names == 0 then
         return
     end
@@ -355,6 +404,7 @@ local function Build()
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
     title:SetText("Spell buttons per player")
+    titleFS = title
     -- Close button: child of the title bar with a higher frame level so the
     -- drag bar cannot eat the click (same rule as the options window).
     local closeBtn = CreateFrame("Button", PANEL .. "Close", titleBar)
@@ -415,9 +465,9 @@ local function Build()
             if not d or not curName then
                 return
             end
-            local hidden = F.MemberHidden(curName)
+            local hidden = M().hidden(curName)
             local isOn = not (hidden and hidden[d.key])
-            F.MemberSetSlot(curName, d.key, not isOn)
+            M().set(curName, d.key, not isOn)
             Refresh()
         end)
         rows[i] = btn
@@ -425,13 +475,13 @@ local function Build()
 
     MakeButton(panel, PANEL .. "HideAll", r.hideAll, "Hide all", function()
         if curName then
-            F.MemberHideAll(curName)
+            M().hideAll(curName)
             Refresh()
         end
     end)
-    MakeButton(panel, PANEL .. "Reset", r.reset, "Reset player", function()
+    resetBtn = MakeButton(panel, PANEL .. "Reset", r.reset, "Reset player", function()
         if curName then
-            F.MemberReset(curName)
+            M().reset(curName)
             Refresh()
         end
     end)
@@ -445,7 +495,7 @@ local function Build()
             return
         end
         Disarm()
-        F.MemberResetAll()
+        M().resetAll()
         Refresh()
     end)
     panel:HookScript("OnHide", function()
@@ -458,7 +508,8 @@ local function Build()
     help:SetWordWrap(true)
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
-    help:SetText("Tick the buttons this player gets. Not customized means every button. If the player has a debuff Cleanse can remove, only Cleanse shows.")
+    help:SetText(MODES.member.help)
+    helpFS = help
 
     statusFS = panel:CreateFontString(nil, "OVERLAY")
     statusFS:SetFontObject(GameFontHighlightSmall)
@@ -472,7 +523,8 @@ local function Build()
     slash:SetJustifyH("LEFT")
     slash:SetPoint("TOPLEFT", panel, "TOPLEFT", r.slash.x, -r.slash.y)
     slash:SetSize(r.slash.w, r.slash.h)
-    slash:SetText("Opens with: /frf buttons [name]")
+    slash:SetText(MODES.member.slash)
+    slashFS = slash
 
     built = true
 end
@@ -484,6 +536,7 @@ function F.OpenMemberPicker(name)
         return
     end
     Build()
+    mode = "member"
     local pick = name
     if not pick then
         local t = F.MemberName("target")
@@ -503,16 +556,56 @@ function F.OpenMemberPicker(name)
     end
 end
 
+-- 0.4.0: the same window for one pinned frame's own buttons.
+-- name: a pinned player (nil = the first pinned frame).
+function F.OpenPinPicker(name)
+    if not SlotDefs() then
+        print("Forever Raid Frames: spell buttons are for paladins only.")
+        return
+    end
+    local names = F.PinNames and F.PinNames() or {}
+    if #names == 0 then
+        print("Forever Raid Frames: no pinned frames. Right-click a player's square and choose Pin to own frame.")
+        return
+    end
+    local pick
+    for i = 1, #names do
+        if names[i] == name then
+            pick = names[i]
+        end
+    end
+    if name and not pick then
+        print("Forever Raid Frames: " .. tostring(name) .. " is not pinned.")
+        return
+    end
+    Build()
+    mode = "pin"
+    curName = pick or names[1]
+    Refresh()
+    panel:Show()
+    if panel.Raise then
+        panel:Raise()
+    end
+end
+
+-- Which list the window is showing (for the sim and /frf log).
+function F.PickerMode()
+    return mode, curName, panel and panel:IsShown() or false
+end
+
 function F.ToggleMemberPicker()
-    if panel and panel:IsShown() then
+    if panel and panel:IsShown() and mode == "member" then
         panel:Hide()
         return
     end
     F.OpenMemberPicker()
 end
 
--- Shift + right-click on a square (post-hook of the secure click). The picker
--- opens one frame later from our own OnUpdate, never inside the click hook.
+-- Right-click on a square (post-hook of the secure click). Our windows open one
+-- frame later from our own OnUpdate, never inside the click hook.
+--   Shift + right-click: spell buttons (the player's, or the pinned frame's).
+--   Right-click (no modifier): the right-click menu (UnitMenu.lua).
+--   Ctrl + right-click: nothing here; the secure template sets focus.
 local opener
 function F.OnSquareClick(btn, mouseButton)
     local mb = Plain(mouseButton)
@@ -522,10 +615,17 @@ function F.OnSquareClick(btn, mouseButton)
     local shift = IsShiftKeyDown and Plain(IsShiftKeyDown())
     local ctrl = IsControlKeyDown and Plain(IsControlKeyDown())
     local alt = IsAltKeyDown and Plain(IsAltKeyDown())
-    if shift ~= true or ctrl == true or alt == true then
+    if ctrl == true or alt == true then
         return
     end
-    openRequest = { name = btn and btn._name or nil, none = not (btn and btn._name) }
+    local name = btn and (btn._pinName or btn._name) or nil
+    openRequest = {
+        kind = (shift == true) and "buttons" or "menu",
+        name = name,
+        none = not name,
+        pin = btn and btn._pinName or nil,
+        unit = btn and btn._unit or nil,
+    }
     if not opener then
         opener = CreateFrame("Frame", "ForeverRaidFramesPickerOpener", UIParent)
     end
@@ -540,6 +640,14 @@ function F.OnSquareClick(btn, mouseButton)
             print("Forever Raid Frames: cannot read this player's name right now.")
             return
         end
-        F.OpenMemberPicker(req.name)
+        if req.kind == "menu" then
+            if F.OpenUnitMenu then
+                F.OpenUnitMenu(req)
+            end
+        elseif req.pin then
+            F.OpenPinPicker(req.pin)
+        else
+            F.OpenMemberPicker(req.name)
+        end
     end)
 end

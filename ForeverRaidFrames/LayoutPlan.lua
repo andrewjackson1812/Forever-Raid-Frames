@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — layout numbers. Pure Lua, no WoW APIs.
+-- ForeverRaidFrames 0.4.1 — layout numbers. Pure Lua, no WoW APIs.
 -- 0.2.0: optional spell-button strip under each square (strip = true).
 -- 0.3.0: squares about 20% bigger; spell buttons resize to how many are showing
 --        (L.StripLayout); per-player picker, icon menu and settings rects.
@@ -593,8 +593,15 @@ end
 
 -- Settings panel packing (fixed window). 0.3.0: a right-hand column lists every
 -- /frf command; the left column keeps the 0.2.0 rows plus two new ones.
-L.SETTINGS_W = 700
-L.SETTINGS_H = 640
+-- 0.4.0: one more row (Pinned frames... and Lock pinned frames); the window is
+-- taller and wider so the longer command list fits.
+-- 0.4.1 (Claude review of 0.4.0, item 1): the command list moves into its own
+-- small window behind a "Slash commands..." chip on the pinned frames row, and
+-- the help text uses the full width, so the window is 760x560 (0.4.0: 760x740;
+-- UIParent is about 768 tall at UI scale 1.0). layout_qc asserts height <= 600.
+L.SETTINGS_W = 760
+L.SETTINGS_H = 560
+L.SETTINGS_H_MAX = 600
 
 function L.SettingsRects()
     local w, h = L.SETTINGS_W, L.SETTINGS_H
@@ -604,27 +611,58 @@ function L.SettingsRects()
         title = { name = "settingsTitle", x = 16, y = 4, w = 260, h = 20 },
         slash = { name = "settingsSlash", x = 300, y = 6, w = w - 300 - 48, h = 16, label = "Opens with: /frf options" },
         close = { name = "settingsClose", x = w - 36, y = 6, w = 22, h = 18 },
-        sizeLabel = { name = "sizeLabel", x = 20, y = 48, w = 200, h = 20, label = "Frame size" },
-        compact = { name = "sizeCompact", x = 20, y = 74, w = 88, h = 26, label = "Compact" },
-        normal = { name = "sizeNormal", x = 116, y = 74, w = 88, h = 26, label = "Normal" },
-        sizeHelp = { name = "sizeHelp", x = 20, y = 106, w = 380, h = 28, label = "Compact is the default. This is saved on this character." },
-        orderLabel = { name = "orderLabel", x = 20, y = 140, w = 200, h = 20, label = "Order" },
-        raidOrder = { name = "orderRaid", x = 20, y = 166, w = 120, h = 26, label = "Raid order" },
-        byClass = { name = "orderClass", x = 148, y = 166, w = 100, h = 26, label = "By class" },
-        orderHelp = { name = "orderHelp", x = 20, y = 198, w = 380, h = 32, label = "By class groups squares into class blocks. The layout changes when you leave combat." },
-        healthLabel = { name = "healthLabel", x = 20, y = 238, w = 200, h = 20, label = "Health text" },
-        percent = { name = "healthPercent", x = 20, y = 264, w = 88, h = 26, label = "Percent" },
-        deficit = { name = "healthDeficit", x = 116, y = 264, w = 88, h = 26, label = "Deficit" },
-        onlyDispel = { name = "onlyDispel", x = 20, y = 306, w = 380, h = 36, label = "Show only dispellable debuffs" },
-        spellBar = { name = "spellBar", x = 20, y = 348, w = 380, h = 36, label = "Spell buttons under each square (paladin)" },
-        split = { name = "split", x = 20, y = 388, w = 270, h = 36, label = "Split groups (drag each group anywhere)" },
-        splitReset = { name = "splitReset", x = 296, y = 393, w = 104, h = 26, label = "Reset places" },
-        flash = { name = "flash", x = 20, y = 432, w = 160, h = 26, label = "Cooldown flash..." },
-        picker = { name = "picker", x = 188, y = 432, w = 212, h = 26, label = "Per-player buttons..." },
-        cleanseOnly = { name = "cleanseOnly", x = 20, y = 466, w = 380, h = 36, label = "Only Cleanse when a debuff it removes is on a player" },
-        clickHelp = { name = "clickHelp", x = 20, y = 508, w = 380, h = 120, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar." },
-        cmdHeader = { name = "cmdHeader", x = 428, y = 48, w = 252, h = 20, label = "Slash commands" },
-        cmdList = { name = "cmdList", x = 428, y = 72, w = 252, h = 540, label = "commands" },
+        sizeLabel = { name = "sizeLabel", x = 20, y = 42, w = 200, h = 20, label = "Frame size" },
+        compact = { name = "sizeCompact", x = 20, y = 66, w = 88, h = 26, label = "Compact" },
+        normal = { name = "sizeNormal", x = 116, y = 66, w = 88, h = 26, label = "Normal" },
+        sizeHelp = { name = "sizeHelp", x = 20, y = 96, w = 720, h = 16, label = "Compact is the default. This is saved on this character." },
+        orderLabel = { name = "orderLabel", x = 20, y = 122, w = 200, h = 20, label = "Order" },
+        raidOrder = { name = "orderRaid", x = 20, y = 146, w = 120, h = 26, label = "Raid order" },
+        byClass = { name = "orderClass", x = 148, y = 146, w = 100, h = 26, label = "By class" },
+        orderHelp = { name = "orderHelp", x = 20, y = 176, w = 720, h = 16, label = "By class groups squares into class blocks. The layout changes when you leave combat. This is saved on this character." },
+        healthLabel = { name = "healthLabel", x = 20, y = 202, w = 200, h = 20, label = "Health text" },
+        percent = { name = "healthPercent", x = 20, y = 226, w = 88, h = 26, label = "Percent" },
+        deficit = { name = "healthDeficit", x = 116, y = 226, w = 88, h = 26, label = "Deficit" },
+        onlyDispel = { name = "onlyDispel", x = 20, y = 264, w = 380, h = 26, label = "Show only dispellable debuffs" },
+        spellBar = { name = "spellBar", x = 20, y = 296, w = 380, h = 26, label = "Spell buttons under each square (paladin)" },
+        split = { name = "split", x = 20, y = 328, w = 270, h = 26, label = "Split groups (drag each group anywhere)" },
+        splitReset = { name = "splitReset", x = 296, y = 328, w = 104, h = 26, label = "Reset places" },
+        flash = { name = "flash", x = 20, y = 366, w = 160, h = 26, label = "Cooldown flash..." },
+        picker = { name = "picker", x = 188, y = 366, w = 212, h = 26, label = "Per-player buttons..." },
+        cleanseOnly = { name = "cleanseOnly", x = 20, y = 404, w = 380, h = 26, label = "Only Cleanse when a debuff it removes is on a player" },
+        pins = { name = "pins", x = 20, y = 442, w = 160, h = 26, label = "Pinned frames..." },
+        pinLock = { name = "pinLock", x = 188, y = 442, w = 212, h = 26, label = "Lock pinned frames" },
+        -- 0.4.1: opens the Slash commands window.
+        cmdChip = { name = "cmdChip", x = 408, y = 442, w = 150, h = 26, label = "Slash commands..." },
+        clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
+    }
+end
+
+-- 0.4.1: the Slash commands window (opened by the "Slash commands..." chip in
+-- options). Two columns, one row per command: the command, then what it does.
+-- Row pitch 22 (a 14 px line plus an 8 px gap) so the list is easy to read.
+L.CMD_ROW_H = 22
+
+function L.SlashWindowRects(n)
+    n = n or #L.COMMANDS
+    local w = 560
+    local cmdW = 190
+    local y = 40
+    local rows = {}
+    for i = 1, n do
+        local ry = y + (i - 1) * L.CMD_ROW_H
+        rows[i] = {
+            cmd = { name = "cmd-" .. i, x = 16, y = ry, w = cmdW, h = L.CMD_ROW_H },
+            desc = { name = "cmdDesc-" .. i, x = 16 + cmdW + 12, y = ry, w = w - 32 - cmdW - 12, h = L.CMD_ROW_H },
+        }
+    end
+    y = y + n * L.CMD_ROW_H + 8
+    local help = { name = "slashHelp", x = 16, y = y, w = w - 32, h = 16, label = "/frf help lists these in chat too." }
+    local h = y + 16 + 12
+    return {
+        window = { name = "window", x = 0, y = 0, w = w, h = h },
+        titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
+        close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
+        rows = rows, help = help,
     }
 end
 
@@ -639,6 +677,12 @@ L.COMMANDS = {
     { "/frf buttons [name]", "choose spell buttons per player" },
     { "/frf cleanse on, off", "only Cleanse when it can remove a debuff" },
     { "/frf split on, off, reset", "split groups" },
+    { "/frf pin [name]", "pin a player to their own frame (no name: your target)" },
+    { "/frf unpin [name]", "remove a pinned frame (no name: your target)" },
+    { "/frf pins", "pinned frames window" },
+    { "/frf pins lock, unlock, reset", "lock pinned frames, or move them all back" },
+    { "/frf pins size 50-200", "pinned frame size in percent" },
+    { "/frf pins buttons [name]", "spell buttons on one pinned frame" },
     { "/frf flash", "cooldown flash and procs window" },
     { "/frf flash on, off", "all flashes on or off" },
     { "/frf alerts move, reset, test", "alert places, look, preview" },
@@ -689,6 +733,9 @@ L.MENU_ENTRIES = {
     { key = "picker", label = "Per-player spell buttons...", slash = "/frf buttons" },
     -- 0.3.2: whole spell button strip on/off (Holy vs Ret/Prot). Label shows the state.
     { key = "spells", label = "Spell buttons: on", slash = "/frf spells on, off, toggle" },
+    -- 0.4.0: pinned frames.
+    { key = "pins", label = "Pinned frames...", slash = "/frf pins" },
+    { key = "pin", label = "Pin or unpin your target", slash = "/frf pin [name]" },
     { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
     { key = "move", label = "Move alerts", slash = "/frf alerts move" },
     { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
@@ -855,6 +902,200 @@ function L.GridRects(frameSize, mode, visibleRows, visibleCols, order, strip)
         end
     end
     return rects, w, h
+end
+
+-- 0.4.0 pinned frames: one player each, in its own movable frame. Same look as a
+-- split-group window with one row: a name bar to drag, the square, the strip.
+L.MAX_PINS = 10
+L.PIN_SCALE_MIN, L.PIN_SCALE_MAX, L.PIN_SCALE_STEP = 0.5, 2.0, 0.1
+L.PIN_GAP = 6
+
+function L.PinWindowSize(frameSize, strip)
+    return L.GroupWindowSize(frameSize, 1, strip)
+end
+
+function L.PinRects(frameSize, strip)
+    local w, h = L.PinWindowSize(frameSize, strip)
+    local rects = {
+        handle = L.GroupHandleRect(frameSize, 1, strip),
+        cell = L.GroupCellRect(frameSize, 1, strip),
+    }
+    if strip then
+        rects.strip = L.GroupStripRect(frameSize, 1)
+    end
+    rects.handle.name = "pinHandle"
+    rects.cell.name = "pinCell"
+    if rects.strip then
+        rects.strip.name = "pinStrip"
+    end
+    return rects, w, h
+end
+
+function L.ClampPinScale(v)
+    v = tonumber(v)
+    if not v then
+        return 1.0
+    end
+    if v < L.PIN_SCALE_MIN then v = L.PIN_SCALE_MIN end
+    if v > L.PIN_SCALE_MAX then v = L.PIN_SCALE_MAX end
+    return math.floor(v * 10 + 0.5) / 10
+end
+
+-- Saved place of a pinned frame. ONE stated unit: the frame's top-left corner as
+-- a fraction of the screen (UIParent), measured from the bottom-left (0..1 both
+-- ways). The same spot on screen whatever the UI scale or the pinned frame size.
+-- Conversion to the positioned frame's own units (SetPoint offsets are in the
+-- frame's units): offset = fraction * parentSize * parentEff / frameEff.
+local function clamp01(v)
+    if v < 0 then return 0 end
+    if v > 1 then return 1 end
+    return v
+end
+L.Clamp01 = clamp01
+
+-- fx, fy -> SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y) offsets.
+function L.PinOffsets(fx, fy, parentW, parentH, parentEff, frameEff)
+    if not (fx and fy and parentW and parentH and parentEff and frameEff) or frameEff <= 0 then
+        return nil
+    end
+    local x = clamp01(fx) * parentW * parentEff / frameEff
+    local y = clamp01(fy) * parentH * parentEff / frameEff
+    return x, y
+end
+
+-- The frame's GetLeft()/GetTop() (its own units) -> fractions.
+function L.PinFractions(left, top, frameEff, parentW, parentH, parentEff)
+    if not (left and top and frameEff and parentW and parentH and parentEff) then
+        return nil
+    end
+    if parentW <= 0 or parentH <= 0 or parentEff <= 0 then
+        return nil
+    end
+    local fx = left * frameEff / (parentW * parentEff)
+    local fy = top * frameEff / (parentH * parentEff)
+    return clamp01(fx), clamp01(fy)
+end
+
+-- Default place for pin slot n (1-based) when none is saved: a column a third of
+-- the way across the screen, one frame under the other.
+function L.PinDefaultSpot(slot)
+    slot = tonumber(slot) or 1
+    local fy = 0.80 - (slot - 1) * 0.085
+    local fx = 0.32
+    if fy < 0.12 then
+        fx = 0.46
+        fy = 0.80 - (slot - 9) * 0.085
+    end
+    return fx, fy
+end
+
+-- Right-click menu on a square or a pinned frame: header + up to 8 rows.
+L.UNIT_MENU_W = 236
+L.UNIT_MENU_ROW_H = 22
+L.UNIT_MENU_PAD = 6
+
+function L.UnitMenuRects(n)
+    n = n or 8
+    local w, rowH, pad = L.UNIT_MENU_W, L.UNIT_MENU_ROW_H, L.UNIT_MENU_PAD
+    local header = { name = "unitMenuHeader", x = pad, y = pad, w = w - pad * 2, h = 18 }
+    local rows = {}
+    local y0 = pad + 18 + 2
+    for i = 1, n do
+        rows[i] = { name = "unitMenuRow-" .. i, x = pad, y = y0 + (i - 1) * rowH, w = w - pad * 2, h = rowH }
+    end
+    return { window = { name = "unitMenu", x = 0, y = 0, w = w, h = y0 + n * rowH + pad }, header = header, rows = rows }
+end
+
+-- Pinned frames window: one row per pin, then the shared controls.
+function L.PinsPanelRects(n)
+    n = n or L.MAX_PINS
+    local w = 470
+    local rowH = 24
+    local y = 40
+    local rows = {}
+    for i = 1, n do
+        local ry = y + (i - 1) * rowH
+        rows[i] = {
+            name = { name = "pinName-" .. i, x = 16, y = ry + 3, w = 132, h = 18, tooltip = true },
+            status = { name = "pinStatus-" .. i, x = 152, y = ry + 3, w = 96, h = 18, tooltip = true },
+            buttons = { name = "pinButtons-" .. i, x = 252, y = ry + 1, w = 70, h = 22 },
+            place = { name = "pinPlace-" .. i, x = 326, y = ry + 1, w = 64, h = 22 },
+            unpin = { name = "pinUnpin-" .. i, x = 394, y = ry + 1, w = 60, h = 22 },
+        }
+    end
+    y = y + n * rowH + 10
+    local empty = { name = "pinsEmpty", x = 16, y = 44, w = w - 32, h = 18 }
+    local pinTarget = { name = "pinTarget", x = 16, y = y, w = 120, h = 24 }
+    local lock = { name = "pinLockBtn", x = 142, y = y, w = 112, h = 24 }
+    local resetAll = { name = "pinResetAll", x = 260, y = y, w = 194, h = 24 }
+    y = y + 24 + 8
+    local sizeLabel = { name = "pinSizeLabel", x = 16, y = y + 3, w = 120, h = 18 }
+    local sizeDown = { name = "pinSizeDown", x = 142, y = y, w = 28, h = 24 }
+    local sizeValue = { name = "pinSizeValue", x = 174, y = y + 3, w = 52, h = 18 }
+    local sizeUp = { name = "pinSizeUp", x = 230, y = y, w = 28, h = 24 }
+    y = y + 24 + 8
+    local help = { name = "pinsHelp", x = 16, y = y, w = w - 32, h = 44 }
+    y = y + 44 + 2
+    local status = { name = "pinsStatus", x = 16, y = y, w = w - 32, h = 30 }
+    y = y + 30 + 2
+    local slash = { name = "pinsSlash", x = 16, y = y, w = w - 32, h = 16 }
+    local h = y + 16 + 12
+    return {
+        window = { name = "window", x = 0, y = 0, w = w, h = h },
+        titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
+        close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
+        rows = rows, empty = empty,
+        pinTarget = pinTarget, lock = lock, resetAll = resetAll,
+        sizeLabel = sizeLabel, sizeDown = sizeDown, sizeValue = sizeValue, sizeUp = sizeUp,
+        help = help, status = status, slash = slash,
+    }
+end
+
+
+-- 0.4.0 fix (lesson 81): the main window and the split group windows keep their
+-- place as a screen fraction too, the same unit as the pinned frames: the
+-- window's top-left corner as a share of the screen (UIParent), from the
+-- bottom-left. Older saves hold a SetPoint(point, UIParent, relPoint, x, y);
+-- L.LegacyTopLeftFractions turns that into the same fraction, using the scale
+-- and screen size at the moment of the migration, so the window stays where it
+-- was on screen.
+local ANCHOR_X = { TOPLEFT = 0, LEFT = 0, BOTTOMLEFT = 0, TOP = 0.5, CENTER = 0.5, BOTTOM = 0.5,
+    TOPRIGHT = 1, RIGHT = 1, BOTTOMRIGHT = 1 }
+local ANCHOR_Y = { BOTTOMLEFT = 0, BOTTOM = 0, BOTTOMRIGHT = 0, LEFT = 0.5, CENTER = 0.5, RIGHT = 0.5,
+    TOPLEFT = 1, TOP = 1, TOPRIGHT = 1 }
+
+function L.AnchorNeedsSize(point)
+    local ax, ay = ANCHOR_X[point], ANCHOR_Y[point]
+    if not ax then
+        return true
+    end
+    return ax ~= 0 or ay ~= 1
+end
+
+-- point/relPoint/x/y (offsets in the frame's own units) -> fx, fy of the
+-- frame's top-left. fw, fh: frame size in its own units (only needed when the
+-- frame's own point is not TOPLEFT). parentW/parentH: UIParent size in its units.
+function L.LegacyTopLeftFractions(point, relPoint, x, y, fw, fh, parentW, parentH, parentEff, frameEff)
+    local ax, ay = ANCHOR_X[point], ANCHOR_Y[point]
+    local rx, ry = ANCHOR_X[relPoint], ANCHOR_Y[relPoint]
+    if not (ax and rx) or type(x) ~= "number" or type(y) ~= "number" then
+        return nil
+    end
+    if not (parentW and parentH and parentEff and frameEff) then
+        return nil
+    end
+    if parentW <= 0 or parentH <= 0 or parentEff <= 0 or frameEff <= 0 then
+        return nil
+    end
+    if L.AnchorNeedsSize(point) and not (fw and fh) then
+        return nil
+    end
+    fw, fh = fw or 0, fh or 0
+    local k = frameEff / parentEff
+    -- Top-left of the frame, in UIParent units from the bottom-left of the screen.
+    local tlx = rx * parentW + x * k - ax * fw * k
+    local tly = ry * parentH + y * k + (1 - ay) * fh * k
+    return tlx / parentW, tly / parentH
 end
 
 return L

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — spell and blessing buttons under each square (paladin).
+-- ForeverRaidFrames 0.4.0 — spell and blessing buttons under each square (paladin).
 -- Each button is a SecureActionButtonTemplate that casts one spell on that
 -- square's player. The click comes from you, so it is allowed; the addon never
 -- casts on its own and never presses keys. Buttons are created, re-pointed,
@@ -20,7 +20,7 @@
 -- macro conditionals, so debuff-driven show/hide cannot run in combat. Rule:
 --   out of combat: buttons are really shown, hidden, moved and resized;
 --   in combat: nothing secure is touched. The buttons already on screen stay
---   where they are; the Cleanse button gets a gold border and the others dim
+--   where they are; the Cleanse button gets a cyan border (0.3.2) and the others dim
 --   (SetAlpha and our own textures only). Anything that would need a show,
 --   hide, move or resize is queued (F.pendingSecure) and applied when combat
 --   ends (PLAYER_REGEN_ENABLED).
@@ -262,8 +262,8 @@ end
 F.CLEANSE_GLOW_COLOR = { 0.30, 0.90, 1.00 }
 F.CLEANSE_GLOW_PX = 3
 
-local function MakeSpellButton(i, k)
-    local btn = CreateFrame("Button", "ForeverRaidFramesSpell" .. i .. "_" .. k, F.container, "SecureActionButtonTemplate")
+local function MakeSpellButton(i, k, parent, prefix)
+    local btn = CreateFrame("Button", (prefix or "ForeverRaidFramesSpell") .. i .. "_" .. k, parent or F.container, "SecureActionButtonTemplate")
     btn:RegisterForClicks("AnyUp")
     local edge = btn:CreateTexture(nil, "BACKGROUND")
     edge:SetAllPoints()
@@ -334,18 +334,25 @@ local function MakeSpellButton(i, k)
     return btn
 end
 
-local function EnsureBar(i)
+-- 0.4.0: i is a main square index (1..40) or a pinned frame key ("pin1".."pin10").
+-- A pinned frame's strip lives in that pinned frame (parent), with its own names.
+local function EnsureBar(i, parent)
     if bars[i] then
         return bars[i]
     end
-    local holder = CreateFrame("Frame", "ForeverRaidFramesStrip" .. i, F.container)
+    local pinSlot = type(i) == "string" and i:match("^pin(%d+)$")
+    local holderName = pinSlot and ("ForeverRaidFramesPinStrip" .. pinSlot) or ("ForeverRaidFramesStrip" .. i)
+    local prefix = pinSlot and "ForeverRaidFramesPinSpell" or "ForeverRaidFramesSpell"
+    local holder = CreateFrame("Frame", holderName, parent or F.container)
     local bg = holder:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.07, 0.08, 0.10, 1)
     holder.bg = bg
     local bar = { holder = holder, buttons = {} }
     for k = 1, L.STRIP_SLOTS do
-        bar.buttons[k] = MakeSpellButton(i, k)
+        -- Main squares: buttons stay children of the container (as in 0.3.2).
+        -- Pinned frames: children of that pinned frame.
+        bar.buttons[k] = MakeSpellButton(pinSlot or i, k, pinSlot and parent or nil, prefix)
         bar.buttons[k]:Hide()
     end
     holder:Hide()
@@ -400,7 +407,15 @@ local function Desired(bar)
         keys[k] = slots[k].key
     end
     local cureOn = bar.cure ~= nil and CleanseOnlyOn()
-    return L.VisibleSlots(keys, F.MemberHidden and F.MemberHidden(bar.name) or nil, cureOn, "cleanse"), cureOn
+    -- 0.4.0: a pinned frame uses its own saved choice (F.PinHidden), never the
+    -- main square's choice for that player.
+    local hidden
+    if bar.pin then
+        hidden = F.PinHidden and F.PinHidden(bar.pin) or nil
+    else
+        hidden = F.MemberHidden and F.MemberHidden(bar.name) or nil
+    end
+    return L.VisibleSlots(keys, hidden, cureOn, "cleanse"), cureOn
 end
 
 -- Looks only: alpha, desaturation and our own border textures. Allowed in combat.
@@ -411,6 +426,21 @@ end
 -- switches to Cleanse only (ApplyBar queues that).
 local function PaintLook(bar, cureOn)
     local slots = F.resolvedSlots
+    -- 0.4.0: a pinned frame whose player is not on that unit any more (roster
+    -- changed in combat): every button dim, no glow, until combat ends.
+    if bar.stale then
+        for k = 1, #bar.buttons do
+            local b = bar.buttons[k]
+            b:SetAlpha(0.15)
+            if b.icon.SetDesaturated then
+                b.icon:SetDesaturated(true)
+            end
+            for e = 1, 4 do
+                b.glow[e]:Hide()
+            end
+        end
+        return
+    end
     local set = {}
     for _, k in ipairs(bar.applied or {}) do
         set[k] = true
@@ -507,7 +537,8 @@ local function ApplyBar(i)
 end
 
 -- Out of combat only. root: the window; rect: this square's strip rect.
-function F.LayoutSpellBar(i, root, size, rect, unit)
+-- 0.4.0 opts (pinned frames): { name = player name, pin = pinned name, parent = frame }.
+function F.LayoutSpellBar(i, root, size, rect, unit, opts)
     if F.InLockdown() then
         F.pendingSecure = true
         return
@@ -517,13 +548,20 @@ function F.LayoutSpellBar(i, root, size, rect, unit)
         F.HideSpellBar(i)
         return
     end
-    local bar = EnsureBar(i)
-    local sq = F.buttons and F.buttons[i]
-    local name = sq and sq._name or nil
+    local bar = EnsureBar(i, opts and opts.parent or nil)
+    local name
+    if opts then
+        name = opts.name
+    else
+        local sq = F.buttons and F.buttons[i]
+        name = sq and sq._name or nil
+    end
     if bar.unit ~= unit or bar.name ~= name then
         bar.cure = nil
     end
     bar.root, bar.size, bar.rect, bar.unit, bar.name = root, size, rect, unit, name
+    bar.pin = opts and opts.pin or nil
+    bar.stale = nil
     bar.holder:ClearAllPoints()
     bar.holder:SetPoint("TOPLEFT", root, "TOPLEFT", rect.x, -rect.y)
     bar.holder:SetSize(rect.w, rect.h)
@@ -569,10 +607,34 @@ end
 -- A player's choice changed (picker, reset): redo every frame with that name.
 function F.ApplyMember(name)
     for i, bar in pairs(bars) do
-        if bar.root and bar.name == name then
+        if bar.root and not bar.pin and bar.name == name then
             ApplyBar(i)
         end
     end
+end
+
+-- 0.4.0: a pinned frame's own choice changed: redo that pinned frame only.
+function F.ApplyPin(pinName)
+    for i, bar in pairs(bars) do
+        if bar.root and bar.pin == pinName then
+            ApplyBar(i)
+        end
+    end
+end
+
+-- 0.4.0: mark a pinned frame's strip as pointing at the wrong player (roster
+-- changed in combat) or fine again. Looks only, so allowed in combat.
+function F.SetBarStale(i, stale)
+    local bar = bars[i]
+    if not bar or not bar.root then
+        return
+    end
+    stale = stale and true or nil
+    if bar.stale == stale then
+        return
+    end
+    bar.stale = stale
+    PaintLook(bar, bar.cure ~= nil and CleanseOnlyOn())
 end
 
 -- Cleanse-only setting changed, or everything reset.
@@ -590,7 +652,7 @@ function F.BarState(i)
     if not bar then
         return nil
     end
-    return { applied = bar.applied, cure = bar.cure, name = bar.name, size = bar.size }
+    return { applied = bar.applied, cure = bar.cure, name = bar.name, size = bar.size, pin = bar.pin, stale = bar.stale, unit = bar.unit }
 end
 
 -- Dispel highlight: true when this debuff type is one you can remove.
