@@ -211,15 +211,89 @@ local function LayoutTip()
     tip:SetSize(width + 20, -y + 10)
 end
 
+-- Geometry read. pcall so a getter that errors is skipped; Plain so a secret
+-- value is never compared. PlaceMinimapSecure uses this same helper.
+local function Num(frame, method)
+    if not frame or type(frame[method]) ~= "function" then
+        return nil
+    end
+    local ok, a, b = pcall(frame[method], frame)
+    if not ok then
+        return nil
+    end
+    a, b = Plain(a), Plain(b)
+    return a, b
+end
+
+local function ParentUnits(v, k)
+    if type(v) ~= "number" then
+        return nil
+    end
+    return v * k
+end
+
+-- 0.6.9: the tooltip used to grow rightward from the button and run off the
+-- right edge of the window. Open left when the button is on the right half
+-- (or a rightward tip would pass the window edge), and open upward when a
+-- downward tip would pass the bottom. Button coordinates are in the button's
+-- effective scale (the minimap's); the window and the tooltip are in
+-- UIParent's. Convert with the same scale ratio PlaceMinimapSecure uses, and
+-- treat a missing, secret, or zero scale as 1. Missing or secret coordinates
+-- fall back to opening left, which fits the default minimap in the top-right.
+local function AnchorTip()
+    tip:ClearAllPoints()
+    if not btn then
+        return
+    end
+    local parent = _G.UIParent
+    local bs = Num(btn, "GetEffectiveScale")
+    local us = Num(parent, "GetEffectiveScale")
+    local k = 1
+    if type(bs) == "number" and type(us) == "number" and bs > 0 and us > 0 then
+        k = bs / us
+    end
+    local cx = ParentUnits(Num(btn, "GetCenter"), k)
+    local left = ParentUnits(Num(btn, "GetLeft"), k)
+    local right = ParentUnits(Num(btn, "GetRight"), k)
+    local bottom = ParentUnits(Num(btn, "GetBottom"), k)
+    local top = ParentUnits(Num(btn, "GetTop"), k)
+    local sw = Num(parent, "GetWidth")
+    local sh = Num(parent, "GetHeight")
+    local tw = Num(tip, "GetWidth")
+    local th = Num(tip, "GetHeight")
+    if type(sw) ~= "number" then sw = nil end
+    if type(sh) ~= "number" then sh = nil end
+    if type(tw) ~= "number" then tw = nil end
+    if type(th) ~= "number" then th = nil end
+    local known = cx ~= nil and left ~= nil and right ~= nil and bottom ~= nil
+        and top ~= nil and sw ~= nil and sw > 0 and sh ~= nil and sh > 0
+        and tw ~= nil and th ~= nil
+    local openLeft = true
+    local flipUp = false
+    if known then
+        local overflowsRight = (left + 8 + tw) > sw
+        openLeft = (cx > sw / 2) or overflowsRight
+        flipUp = (bottom - 4 - th) < 0
+    end
+    if openLeft then
+        if flipUp then
+            tip:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", -8, 4)
+        else
+            tip:SetPoint("TOPRIGHT", btn, "BOTTOMRIGHT", -8, -4)
+        end
+    elseif flipUp then
+        tip:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 8, 4)
+    else
+        tip:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 8, -4)
+    end
+end
+
 local function ShowTip()
     if not tip or dragging then
         return
     end
     LayoutTip()
-    tip:ClearAllPoints()
-    if btn then
-        tip:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 8, -4)
-    end
+    AnchorTip()
     tip:Show()
 end
 
@@ -237,6 +311,9 @@ local function BuildTip()
     tip:SetSize(240, 120)
     tip:SetFrameStrata("TOOLTIP")
     tip:EnableMouse(false)
+    if tip.SetClampedToScreen then
+        tip:SetClampedToScreen(true)
+    end
     tip:Hide()
     local bg = tip:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -444,18 +521,6 @@ end
 
 local function InLockdown()
     return F.InLockdown and F.InLockdown() or false
-end
-
-local function Num(frame, method)
-    if not frame or type(frame[method]) ~= "function" then
-        return nil
-    end
-    local ok, a, b = pcall(frame[method], frame)
-    if not ok then
-        return nil
-    end
-    a, b = Plain(a), Plain(b)
-    return a, b
 end
 
 -- 0.6.4: put the secure button exactly over the icon, in UIParent units, and

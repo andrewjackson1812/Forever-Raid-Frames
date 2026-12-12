@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.9 (minimap tooltip stays on screen)
+
+- The minimap button tooltip is clamped to the screen. When the button is on
+  the right half of the window, or opening to the right would run past the
+  window edge, the tooltip opens to the left. Near the bottom of the screen
+  it opens upward. The button's position is converted into the window's scale
+  first, so a scaled minimap still picks the side that stays on screen. If
+  the button position cannot be read, it opens to the left, which fits the
+  default minimap in the top-right corner. No saved data changes.
+
 ## 0.6.8 (cooldown flash while the frames are on)
 
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or
