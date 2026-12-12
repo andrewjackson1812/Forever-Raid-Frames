@@ -641,8 +641,16 @@ function F.HidePins()
         return
     end
     for slot = 1, #wins do
-        if wins[slot] then
-            ClearWin(wins[slot])
+        local win = wins[slot]
+        if win then
+            -- 0.5.0 review MF3: hide only. The name and the unit on the square stay
+            -- so a secure toggle click can bring the frame back in combat (the
+            -- unit cannot be set in combat). The next layout binds it afresh, and
+            -- a pin removed while off is cleared by LayoutPins when it is on again.
+            if F.HideSpellBar then
+                F.HideSpellBar(win.key)
+            end
+            win.frame:Hide()
         end
     end
 end
@@ -688,7 +696,7 @@ function F.LayoutPins()
         return
     end
     local db = DB()
-    if not F.IsOn() then
+    if not F.IsOn() and not F.prebuilding then
         F.HidePins()
         return
     end

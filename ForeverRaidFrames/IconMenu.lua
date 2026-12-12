@@ -78,6 +78,31 @@ local ACTIONS = {
             F.AlertsCommand("test")
         end
     end,
+    -- 0.5.0: Ret rotation helper.
+    ret = function()
+        if F.RetCommand then
+            F.RetCommand("toggle")
+        end
+    end,
+    -- 0.5.0: Pinned only.
+    pinnedOnly = function()
+        if F.PinnedCommand then
+            F.PinnedCommand("")
+        end
+    end,
+    retPanel = function()
+        if F.OpenRetPanel then
+            F.OpenRetPanel()
+        end
+    end,
+    -- 0.6.6: show or hide the two floating Raid / Pins buttons (hidden by
+    -- default). Same path as /frf pinned buttons: in combat the change is saved
+    -- and applied when combat ends.
+    secureButtons = function()
+        if F.ToggleSecureButtons then
+            F.ToggleSecureButtons()
+        end
+    end,
 }
 
 local function MouseOver(frame)
@@ -197,6 +222,15 @@ function F.ToggleIconMenu()
         if row._key == "spells" and row.label then
             local on = not (F.db and F.db.spellBar == false)
             row.label:SetText("Spell buttons: " .. (on and "on" or "off"))
+        elseif row._key == "pinnedOnly" and row.label then
+            local on = F.PinnedOnly and F.PinnedOnly() or false
+            row.label:SetText("Pinned only: " .. (on and "on" or "off"))
+        elseif row._key == "secureButtons" and row.label then
+            local on = F.SecureButtonsShown and F.SecureButtonsShown() or false
+            row.label:SetText("Raid / Pins buttons: " .. (on and "on" or "off"))
+        elseif row._key == "ret" and row.label then
+            local on = F.RetOn and F.RetOn() or false
+            row.label:SetText("Ret rotation bar: " .. (on and "on" or "off"))
         end
     end
     menu:Show()

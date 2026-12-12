@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.4.1 — the right-click menu on a square or a pinned frame.
+-- ForeverRaidFrames 0.6.4 — the right-click menu on a square or a pinned frame.
 -- Opens from a plain right-click (a post-hook of the secure click, one frame
 -- later: MemberPick.lua F.OnSquareClick) or a right-click on a pinned frame's
 -- name bar. Our own insecure frame, so it opens and works in combat.
@@ -12,6 +12,12 @@
 -- of the menu, so the menu stays insecure. Secure buttons cannot be shown or
 -- moved in combat, so in combat the row points to Ctrl + right-click, which
 -- every square has as a secure focus click.
+--
+-- 0.6.4 (Claude's 0.6.3 review, should-fix): the secure Set focus button is made
+-- once out of combat (PLAYER_LOGIN via F.UnitMenuPrebuild, or the first
+-- PLAYER_REGEN_ENABLED after a login in combat), never inside a click in
+-- combat. A first right-click in combat builds only the insecure menu; its
+-- Set focus row shows the Ctrl + right-click hint, as any in-combat menu does.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -104,6 +110,9 @@ function F.UnitMenuRows(req)
         focusLabel, focusOn = "Set focus (not in group)", false
     elseif InCombat() then
         focusLabel, focusOn = "Set focus: Ctrl + right-click (in combat)", false
+    elseif not focusBtn then
+        -- Not made yet (logged in during combat) or the template failed.
+        focusLabel, focusOn = "Set focus: Ctrl + right-click", false
     end
     rows[#rows + 1] = { key = "focus", label = focusLabel, secure = focusOn, disabled = not focusOn }
     if HasSpellButtons() then
@@ -164,6 +173,7 @@ local function InstallCombatBackstop()
     backstopDone = ok1 and ok2
 end
 
+-- The insecure menu frame and its rows. Safe in combat (plain frames only).
 local function Build()
     if built then
         return
@@ -220,40 +230,6 @@ local function Build()
         menu.rows[i] = row
     end
 
-    -- The secure Set focus button. Parent UIParent (not the menu).
-    -- 0.4.1 (Claude review of 0.4.0, design point 1, optional backstop): the button
-    -- also inherits SecureHandlerStateTemplate, whose OnAttributeChanged runs the
-    -- "_onstate-<id>" snippet when a state driver changes "state-<id>". The driver
-    -- sets state-incombat to "1" in combat (made the number 1 by the driver) and
-    -- "0" otherwise; the snippet hides the button on "1". Restricted code may hide
-    -- a protected frame in combat, so if the PLAYER_REGEN_DISABLED path ever missed
-    -- it, the invisible secure button cannot stay over the game for the fight.
-    -- Both are set once here, out of combat only.
-    focusBtn = CreateFrame("Button", FOCUS, UIParent, "SecureActionButtonTemplate,SecureHandlerStateTemplate")
-    focusBtn:SetFrameStrata("FULLSCREEN_DIALOG")
-    focusBtn:RegisterForClicks("LeftButtonUp")
-    focusBtn:SetAttribute("type1", "focus")
-    focusBtn:SetAttribute("unit", nil)
-    InstallCombatBackstop()
-    local fhi = focusBtn:CreateTexture(nil, "HIGHLIGHT")
-    fhi:SetAllPoints()
-    fhi:SetColorTexture(1, 0.85, 0.4, 0.18)
-    local flabel = focusBtn:CreateFontString(nil, "OVERLAY")
-    flabel:SetFontObject(GameFontHighlightSmall)
-    flabel:SetJustifyH("LEFT")
-    flabel:SetWordWrap(false)
-    flabel:SetPoint("LEFT", focusBtn, "LEFT", 6, 0)
-    flabel:SetText("Set focus")
-    focusBtn.label = flabel
-    focusBtn:HookScript("OnClick", function()
-        F.Log("focus", "menu " .. tostring(current and current.name))
-        if menu:IsShown() then
-            menu:Hide()
-        end
-    end)
-    focusBtn:Hide()
-    F.unitMenuFocus = focusBtn
-
     watcher = CreateFrame("Frame", NAME .. "Watch", UIParent)
     watcher:SetScript("OnEvent", function(_, event)
         if event ~= "GLOBAL_MOUSE_DOWN" or not menu:IsShown() then
@@ -274,6 +250,59 @@ local function Build()
     end)
     F.unitMenu = menu
     built = true
+end
+
+-- 0.6.4: the secure Set focus button, made once and only out of combat
+-- (CreateFrame from a secure template, SetFrameStrata, SetAttribute and Hide on
+-- a protected frame are refused to addon code in combat). Returns the button
+-- or nil (in combat, or the template is missing).
+local function EnsureFocusButton()
+    if focusBtn then
+        return focusBtn
+    end
+    if InCombat() then
+        return nil
+    end
+    -- The secure Set focus button. Parent UIParent (not the menu).
+    -- 0.4.1 (Claude review of 0.4.0, design point 1, optional backstop): the button
+    -- also inherits SecureHandlerStateTemplate, whose OnAttributeChanged runs the
+    -- "_onstate-<id>" snippet when a state driver changes "state-<id>". The driver
+    -- sets state-incombat to "1" in combat (made the number 1 by the driver) and
+    -- "0" otherwise; the snippet hides the button on "1". Restricted code may hide
+    -- a protected frame in combat, so if the PLAYER_REGEN_DISABLED path ever missed
+    -- it, the invisible secure button cannot stay over the game for the fight.
+    -- Both are set once here, out of combat only.
+    local ok, b = pcall(CreateFrame, "Button", FOCUS, UIParent, "SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    if not ok or not b then
+        return nil
+    end
+    focusBtn = b
+    focusBtn:SetFrameStrata("FULLSCREEN_DIALOG")
+    focusBtn:RegisterForClicks("LeftButtonUp")
+    -- 0.6.3: run on mouse-up whatever ActionButtonUseKeyDown says (see SpellBar.lua).
+    focusBtn:SetAttribute("useOnKeyDown", false)
+    focusBtn:SetAttribute("type1", "focus")
+    focusBtn:SetAttribute("unit", nil)
+    InstallCombatBackstop()
+    local fhi = focusBtn:CreateTexture(nil, "HIGHLIGHT")
+    fhi:SetAllPoints()
+    fhi:SetColorTexture(1, 0.85, 0.4, 0.18)
+    local flabel = focusBtn:CreateFontString(nil, "OVERLAY")
+    flabel:SetFontObject(GameFontHighlightSmall)
+    flabel:SetJustifyH("LEFT")
+    flabel:SetWordWrap(false)
+    flabel:SetPoint("LEFT", focusBtn, "LEFT", 6, 0)
+    flabel:SetText("Set focus")
+    focusBtn.label = flabel
+    focusBtn:HookScript("OnClick", function()
+        F.Log("focus", "menu " .. tostring(current and current.name))
+        if menu and menu:IsShown() then
+            menu:Hide()
+        end
+    end)
+    focusBtn:Hide()
+    F.unitMenuFocus = focusBtn
+    return focusBtn
 end
 
 -- Cursor position in UIParent units, or the screen center.
@@ -298,6 +327,8 @@ function F.OpenUnitMenu(req)
         return
     end
     Build()
+    -- 0.6.4: out of combat only; in combat this returns nil and makes nothing.
+    EnsureFocusButton()
     if menu:IsShown() then
         menu:Hide()
     end
@@ -337,7 +368,7 @@ function F.OpenUnitMenu(req)
     if menu.Raise then
         menu:Raise()
     end
-    if focusRect and not InCombat() then
+    if focusRect and focusBtn and not InCombat() then
         focusBtn:SetAttribute("unit", req.unit)
         focusBtn:ClearAllPoints()
         focusBtn:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x + focusRect.x, y - focusRect.y)
@@ -373,10 +404,20 @@ end
 -- PLAYER_REGEN_ENABLED.
 function F.UnitMenuCombatEnd()
     combatFlag = false
+    -- 0.6.4: a login in combat could not make the Set focus button; make it now.
+    EnsureFocusButton()
     InstallCombatBackstop()
     if overlayHideLater and focusBtn and not F.InLockdown() then
         overlayHideLater = false
         focusBtn:Hide()
         focusBtn:SetAlpha(1)
     end
+end
+
+-- 0.6.4: PLAYER_LOGIN (Core.lua). Make the menu and the secure Set focus button
+-- now, out of combat, so the first right-click of a session (even in combat)
+-- never creates a secure frame. Nothing is shown and no events are registered.
+function F.UnitMenuPrebuild()
+    Build()
+    EnsureFocusButton()
 end

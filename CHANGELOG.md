@@ -1,5 +1,246 @@
 # Changelog
 
+## 0.6.8 (cooldown flash while the frames are on)
+
+- With the frames on, clicking "Raid / Pins buttons" in the icon menu (or
+  typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer
+  restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With
+  the frames off it works as in 0.6.7. No saved data changes.
+
+## 0.6.7 (fixes from Claude's 0.6.6 review)
+
+- With the frames turned off, clicking "Raid / Pins buttons" in the icon menu
+  (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat now
+  applies as soon as combat ends, not only after a later `/reload`.
+- Drag (reverts the 0.6.6 change): if you are still holding the minimap icon
+  in a drag when combat starts, the drag mark is cleared as before, so the
+  first real in-combat left-click on the icon toggles the frames.
+- In combat, the chat lines for `/frf off` and `/frf pinned` now say to
+  left-click the minimap icon, use the key bindings (Key Bindings > Forever
+  Raid Frames), or show the Raid / Pins buttons from the icon menu. No saved
+  data changes.
+
+## 0.6.6 (Raid / Pins buttons hidden by default, icon menu row)
+
+- The two floating "Raid" and "Pins" buttons (top left of the screen) are now
+  hidden by default. Right-click the minimap icon and click the new row
+  "Raid / Pins buttons: off" to show them; it then reads
+  "Raid / Pins buttons: on". `/frf pinned buttons` still does the same. A save
+  where the buttons were shown only because that was the default hides them; a
+  save where you hid them with `/frf pinned buttons` stays hidden. In combat the
+  change is saved and applied when combat ends.
+- Minimap left-click in combat, the "Toggle raid frames" and "Toggle pinned
+  only" key bindings (Key Bindings > Forever Raid Frames) and the minimap icon
+  work as before, so the frames can still be turned on and off in combat with
+  the buttons hidden.
+- Drag (Claude's 0.6.5 nit N3): if you are still holding the minimap icon in a
+  drag when combat starts, letting go no longer toggles the frames.
+
+## 0.6.5 (minimap click in combat follows the icon)
+
+- Fix (Claude's 0.6.4 review): the invisible secure button that makes the
+  minimap left-click work in combat now moves with the icon when the UI scale or
+  the game window size changes, and is placed again as each fight starts, so
+  the in-combat click keeps working without a `/reload`. A drag you let go of
+  just before combat can no longer swallow the first in-combat left-click.
+  This uses three game events on a tiny frame of its own (UI scale, window size,
+  combat start); it reads no unit data, and it is removed with
+  `/frf minimap combat off`. No saved data changes.
+
+## 0.6.4 (on and off in combat from the minimap icon; Set focus fix)
+
+- On and off in combat, on by default: a left-click on the minimap icon now
+  shows or hides the frames in combat too, not only after combat. It uses the
+  game's secure click, the same as the "Raid" toggle button and its key
+  binding, which still work. The icon's tooltip says "(works in combat)". A
+  right-click still opens the icon menu and changes nothing else; dragging the
+  icon still moves it (out of combat only). `/frf minimap combat off` puts the
+  old left-click back (in combat it is saved and applied when combat ends);
+  `/frf minimap combat on` turns it on again. Older saves get it on with no
+  saved data change.
+- Set focus (Claude's 0.6.3 review): the right-click menu and its "Set focus"
+  button are now made once at login, out of combat. Before, if the first
+  right-click of a session was in combat, the game could refuse the button
+  ("blocked from an action") and leave "Set focus" not working. In combat the
+  row still says "Set focus: Ctrl + right-click (in combat)"; if you log in or
+  reload in combat, the button is made when combat ends.
+
+## 0.6.3 (spell buttons did not cast)
+
+- Fix: clicking a spell button under a square (Cleanse, the heals, the
+  blessings), a Ret bar button, or "Set focus" in the right-click menu did
+  nothing when the game option "Cast action keybinds on key down" is on. The
+  buttons now cast when the mouse button is released, whatever that option
+  says, the same as a mouse click on the default action bars. Clicking a
+  square still targets on release, as before.
+- Debuffs on me: changing the debuff filter also clears the pending retry
+  time (Claude's 0.6.2 nit 1). Nothing else changes; no saved data changes.
+
+## 0.6.2 (fixes from Claude's 0.6.1 review)
+
+- Debuffs on me retries: if the game refuses an aura read in combat (or hands
+  back a hidden list), the strip hides, the Boss alerts window status says
+  "held: aura access blocked, retrying" (or "held: aura list unreadable,
+  retrying"), and the strip tries again every 2 seconds, so it comes back
+  during the fight as soon as the game allows reads. It also still resets after
+  combat or a loading screen. With Debuffs on me off, nothing runs.
+- Target and focus casts are dropped as "same as the boss" only when that boss
+  unit is one you watch. If boss1 is not watched and you target boss1, your
+  target cast still flashes (it needs Trash on, or a skull-level or world-boss
+  target, like any target cast). Two different mobs that start casting in the
+  same moment now both show when the game says they are different units.
+- Dungeon bosses with Trash off: in WoW Forever a dungeon boss that has no boss1
+  to boss5 unit and is not skull level does not flash unless "Trash casts
+  (Target/Focus)" is on. If a boss in a dungeon does not flash, turn Trash on
+  (`/frf boss trash on`) and target or focus the boss. The Boss alerts window
+  note says the same.
+- The debuff strip has its own size now. Pulling its corner grip (Unlock) no
+  longer resizes the cast flash, and the Size slider no longer resizes the
+  strip. A saved strip starts at the size it had before (no jump).
+- The status line at the bottom of the Boss alerts window wraps to 2 lines, so
+  the longest message ("held" send plus "held" debuffs) is never cut off, and the
+  note text above it is a little shorter so it fits its box with room to spare.
+- Saved settings move to version 9 (adds the strip size); every 0.5.0, 0.6.0 and
+  0.6.1 setting is kept.
+
+## 0.6.1 (stacked boss casts, trash toggle, debuffs on me)
+
+- Stacked casts: up to 3 casts show at once, one under the other, in every
+  style (Center Banner, Compact Bar, Edge Glow). The newest cast takes a free
+  slot; when all 3 are busy, the oldest target or focus cast is replaced first,
+  then the oldest boss cast. Each cast clears on its own
+  when it ends or is interrupted. Boss units (boss1 to boss5) come first: when
+  your target or focus is the same mob as a boss, its cast shows once, not
+  twice, and changing your target never clears a boss cast.
+- Trash casts (off by default): "Trash casts (Target/Focus)" in the Boss alerts window, or
+  `/frf boss trash on` / `/frf boss trash off`. Off: only boss1 to boss5 and
+  skull-level or world-boss targets flash. On: your enemy target (and focus, if
+  watched) flash too, so you can watch trash when you need to.
+- Raid announce now covers boss1 to boss5 only. "Announce trash"
+  (off by default; `/frf boss announce trash on`) lets target and focus casts post
+  too. When the game locks chat or restricts addon chat, the post is held, not
+  counted as a failure: the window shows "held: chat locked" or "held: addon chat
+  restricted" and announce stays on. Only real send failures count toward the
+  3-in-a-row shutoff.
+- Debuffs on me (off by default): "Debuffs on me" in the Boss alerts window, or
+  `/frf boss debuffs on` / `/frf boss debuffs off`. When a debuff lands on you, a
+  strip shows up to 3 of them with icon, name and time left (a sweep bar
+  when the game hides the time), with a sound when a new one lands (if Sound
+  is on). Filter:
+  Raid/boss (the default; the game's own raid-in-combat list), Crowd control, or
+  All debuffs (`/frf boss debuffs raid|cc|all`). "Test Debuff" (or
+  `/frf boss test debuffs`) shows a sample. Move and resize the strip with Unlock,
+  like the cast flash. Off means nothing runs. It works with the raid frames off
+  and in Pinned only too, and only listens for your own aura changes.
+- Private Auras: some boss debuffs are private; the game shows them only in its
+  own frames and never tells addons about them, so this strip cannot show them.
+  Keep the game's private aura display on.
+- If the game refuses an aura read in combat, the strip hides and the Boss alerts
+  window status says it is held (0.6.1 waited for the end of combat; 0.6.2 tries
+  again every 2 seconds, see above).
+- Fixes from Claude's 0.6.0 review: casts do not pop while you drag or resize
+  (unlocked), the Edge Glow name line sits inside its frame, the icon fallback
+  never tests a hidden value, spell text never runs under the timer, the game no
+  longer saves frame places on its own (the addon's saved share of the screen is
+  the only place), and the Edge Glow corners no longer double up.
+- Saved settings moved to version 8; every 0.5.0 and 0.6.0 setting was kept.
+
+## 0.6.0 (boss cast flash)
+
+- New, off by default: a boss cast flash. When a boss (boss1 to boss5) or your
+  enemy target starts casting or channeling, a flash shows on screen with the
+  spell's icon, name, who is casting and a cast bar. Focus can be watched too
+  (off to start). Turn it on in the options window ("Boss cast flash"), with
+  `/frf boss on`, or in the Boss alerts window (`/frf boss`). Off means nothing
+  runs: no events, no frames, no updates.
+- It works on its own: with the raid frames off and in Pinned only, too. It uses
+  plain (non-secure) frames on the screen only, so it shows and moves in combat,
+  and never touches the game's own frames.
+- Three styles: Edge Glow (the screen edges glow in the flash color, with a small
+  cast bar in the middle), Center Banner (the default), Compact Bar (a small icon
+  and bar). Size 50% to 200% with a live readout, Opacity, Flash (how long it
+  pulses, 0.5 to 5 seconds), Pulse on or off, Sound on or off, five color squares
+  and "Custom color..." (the game's color picker).
+- "Unlock / Drag & Resize" (or `/frf boss unlock`): drag the flash anywhere and pull
+  its corner grip to resize; the place is saved as a share of the screen, so it
+  stays put when the UI scale changes. "Lock" (or `/frf boss lock`) when done.
+  "Test Flash" (or `/frf boss test`) shows a sample, also out of combat; it never
+  posts to chat. "Reset" (or `/frf boss reset`) puts the look and places back.
+- In combat the game hides boss spell names, icons and cast times from addons
+  (secret values). The flash passes them straight to the screen, so you still see
+  them, but the addon never reads, compares or saves them. When the cast times are
+  hidden, the bar still fills (the game draws it); the time left shows only when
+  the game allows it.
+- Raid announce (off by default): Off, Raid or Raid Warning. It posts only your own
+  message (default "Boss is casting - get ready!"), never the spell name, only in a
+  raid, at most once every 5 seconds. Raid Warning needs raid lead or assist; if
+  you are neither, it posts to Raid. If the game blocks raid chat (chat lockdown or
+  restricted addon chat) or the post fails 3 times in a row, announce turns itself
+  off and says so once in chat. Whether raid chat can be posted mid-fight on
+  Forever is not confirmed yet; it needs an in-game check.
+
+## 0.5.0 (Ret rotation helper)
+
+- New, off by default: a Retribution Paladin rotation grid. Turn it on from the
+  minimap icon menu ("Ret rotation bar"), the options window, or `/frf ret on`.
+  `/frf ret` opens its own window (on/off, lock, sound, size, reset place).
+- A 3 x 3 grid of click-to-cast buttons, one fixed spell each, highest rank you
+  know (unknown spells are hidden):
+
+      SotC | HoW | Exo
+      SoR  | HS  | J
+      HoJ  | SoC | (empty)
+
+  Holy Strike sits in the center; Judgement, Seal of Command, Seal of
+  Righteousness and Hammer of Wrath touch it; the situational spells take the
+  corners. 2 px gaps, drag by the top strip, lockable, size 32-64 px.
+- In combat the next spell (Wowhead Forever Ret priority) gets a gold glow and a
+  slightly bigger copy; spells on cooldown turn gray. The addon never casts on
+  its own: you click.
+- Notices (with an optional sound): "3 Echoes: switch to Righteousness",
+  "Swing to spend the Echoes", "Echoes spent: back to Command" (Unsealed Wrath's
+  Echo of Command stacks), "Stun! Hammer of Justice" when your target starts an
+  interruptible cast or channel, and "Undead: Exorcism" / "Demon: Exorcism".
+- Off means off: no events, no frames, no OnUpdate. Button changes asked for in
+  combat wait until combat ends.
+- Settings: saved data moves to version 6; every older setting is kept and the
+  new `ret` table starts off.
+- Pinned only (off by default): hides the full raid window, including the split
+  group windows, and keeps the pinned frames shown and working (health,
+  debuffs, spell buttons, Set focus, dragging). Turn it on or off with
+  `/frf pinned` (or `/frf pinned on|off`), the options checkbox "Pinned only
+  (hide full raid)", or the icon menu row "Pinned only: on/off". With no pins
+  it says "No pinned frames; pin a player with right-click > Pin to own frame"
+  and stays on. Hidden main squares do no updates or aura reads. `/frf off`
+  still hides everything. The Ret bar is not affected.
+- Showing and hiding in combat: two small secure buttons ("Raid" and "Pins",
+  top left of the screen, right-drag to move) and two key bindings under
+  Key Bindings > Forever Raid Frames ("Toggle raid frames", "Toggle pinned
+  only"). They use the game's secure click path, so they work in combat.
+  After combat the addon reads what is really shown back into its saved
+  settings and starts or stops updates to match. Slash commands, the options
+  window and the minimap icon still apply after combat and say to use the
+  buttons or key bindings instead. `/frf pinned buttons` shows or hides the
+  two buttons (the key bindings keep working).
+- After Claude's review of 0.5.0 (fixed in the same version): only a left click
+  toggles (a right-click no longer does anything; right-drag still moves the
+  buttons). A click out of combat is read back at once, so a second click brings
+  the frames back. The buttons also work from the off state in combat: the
+  pinned frames and the split groups show, and the squares repaint right away.
+  If you type a slash command in combat after a click, the slash command wins
+  when combat ends; a click after a slash command wins over it. The two buttons
+  always agree on the state. If a key binding does nothing in game, tell me: it
+  may need key-down handling.
+- Off at login (also from Claude's review): when the addon is off as the game
+  starts, it now builds the main window, the split groups and the pinned frames
+  once, hidden, out of combat. Nothing shows, nothing is registered and nothing
+  polls, so it stays idle. If you enter combat before ever turning the frames
+  on, a Raid or Pins click now shows live frames at once. The layout is the group
+  as it was at login; it is laid out again after combat.
+
+- `/frf ret log` prints what the helper can read (seal, echoes, target type,
+  casts) for checking in game.
+
 ## 0.4.2
 
 - Pinned frames window: when the pin count changes while the window is open, its top edge is put back from its own GetLeft()/GetTop() (own units), without the 0.4.1 scale factor. A check proves the top edge stays put.

@@ -3,6 +3,16 @@
 -- (and GetHeight()/2 + 5). Decorative backdrop / atlas sizes are ignored.
 -- Circle-mask only the gold disc and inner disc. The bundled raid-group
 -- glyph (and the drawn fallback) stay unmasked.
+--
+-- 0.6.4: left-click works in combat (on by default, /frf minimap combat off to
+-- turn it off). In combat an addon cannot show or hide frames that hold secure
+-- buttons; only a secure click can. So a SecureHandlerClickTemplate button
+-- (ForeverRaidFramesMinimapSecure) is laid exactly over the icon and runs the
+-- Raid toggle's restricted snippet (SecureToggle.lua). It is parented to and
+-- placed on UIParent by screen position, never anchored to the icon or the
+-- Minimap, so neither of those becomes protected. It is made, moved, shown and
+-- hidden only out of combat. Right-click (icon menu), the tooltip and dragging
+-- go through it to the icon's own code; dragging is refused in combat.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -28,6 +38,8 @@ local GOLD = { 0.91, 0.78, 0.41, 1 }
 local TEXT = { 0.97, 0.92, 0.80, 1 }
 
 local btn, tip
+local secureBtn, watch
+local SECURE_NAME = "ForeverRaidFramesMinimapSecure"
 local dragging = false
 local dragged = false
 local hookedSize = false
@@ -118,6 +130,9 @@ local function Place()
         btn:ClearAllPoints()
     end
     btn:SetPoint("CENTER", _G.Minimap, "CENTER", math.cos(a) * rx, math.sin(a) * ry)
+    if F.PlaceMinimapSecure then
+        F.PlaceMinimapSecure()
+    end
 end
 
 F.PlaceMinimapButton = Place
@@ -145,7 +160,8 @@ end
 local function TooltipLines()
     return {
         "ForeverRaidFrames " .. tostring(F.VERSION or ""),
-        "Left-click: show or hide the frames",
+        ((not F.SecureMinimapOn) or F.SecureMinimapOn()) and "Left-click: show or hide the frames (works in combat)"
+            or "Left-click: show or hide the frames",
         "Right-click: options menu (spell buttons, alerts)",
         "Drag: move around the minimap",
     }
@@ -424,6 +440,222 @@ local function BuildButton()
         Place()
     end)
     return btn
+end
+
+local function InLockdown()
+    return F.InLockdown and F.InLockdown() or false
+end
+
+local function Num(frame, method)
+    if not frame or type(frame[method]) ~= "function" then
+        return nil
+    end
+    local ok, a, b = pcall(frame[method], frame)
+    if not ok then
+        return nil
+    end
+    a, b = Plain(a), Plain(b)
+    return a, b
+end
+
+-- 0.6.4: put the secure button exactly over the icon, in UIParent units, and
+-- show it only while the icon is visible and the setting is on. Out of combat
+-- only (the secure button is protected); in combat it waits for combat end.
+function F.PlaceMinimapSecure()
+    if not secureBtn then
+        return
+    end
+    F.MinimapWatchSync()
+    if InLockdown() then
+        -- SecureCombatEnd (PLAYER_REGEN_ENABLED) places it again.
+        F.minimapSecureLater = true
+        return
+    end
+    F.minimapSecureLater = nil
+    local on = (not F.SecureMinimapOn) or F.SecureMinimapOn()
+    local cx, cy = Num(btn, "GetCenter")
+    local bs = Num(btn, "GetEffectiveScale")
+    local us = Num(_G.UIParent, "GetEffectiveScale")
+    local visible = btn ~= nil and Num(btn, "IsVisible") == true
+    if not on or not visible or type(cx) ~= "number" or type(cy) ~= "number"
+        or type(bs) ~= "number" or type(us) ~= "number" or us <= 0 then
+        secureBtn:Hide()
+        return
+    end
+    local k = bs / us
+    secureBtn:ClearAllPoints()
+    secureBtn:SetPoint("CENTER", _G.UIParent, "BOTTOMLEFT", cx * k, cy * k)
+    secureBtn:SetSize(BUTTON_SIZE * k, BUTTON_SIZE * k)
+    local lvl = Num(btn, "GetFrameLevel")
+    if type(lvl) == "number" then
+        secureBtn:SetFrameLevel(lvl + 2)
+    end
+    secureBtn:Show()
+end
+
+-- 0.6.5 (Claude's 0.6.4 review SF1 and N1). The secure button is placed by screen
+-- position, so it must be placed again when the screen layout changes
+-- (UI_SCALE_CHANGED, DISPLAY_SIZE_CHANGED: the icon follows the Minimap, the
+-- button does not) and as each fight starts (PLAYER_REGEN_DISABLED fires just
+-- before the lockdown, so the move is still allowed; if the lockdown is already
+-- on, PlaceMinimapSecure defers to combat end). A drag released just before
+-- combat leaves frfdrag set and the 0.2 s timer cannot clear it in combat, so it
+-- is cleared here too, or the first in-combat left-click would be swallowed.
+-- These three events live on their own small frame (not on the main event
+-- frame, which is unregistered while the frames are off) and only exist while
+-- the secure button does and the setting is on. Nothing is read; no unit data.
+local WATCH_EVENTS = { "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_REGEN_DISABLED" }
+
+local function ClearDragMark()
+    -- 0.6.7 (Claude's 0.6.6 review, SF2): back to the 0.6.5 form. Releasing a drag
+    -- does not fire OnClick, so a mark left set would swallow the first real
+    -- in-combat left-click; clear it at combat start even if a drag is held.
+    dragged = false
+    if secureBtn and not InLockdown() and secureBtn:GetAttribute("frfdrag") then
+        secureBtn:SetAttribute("frfdrag", nil)
+    end
+end
+
+local function OnWatchEvent(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        ClearDragMark()
+    end
+    F.PlaceMinimapSecure()
+    if event ~= "PLAYER_REGEN_DISABLED" and _G.C_Timer and type(_G.C_Timer.After) == "function" then
+        -- The Minimap may settle a moment after the event.
+        _G.C_Timer.After(0.5, function()
+            F.PlaceMinimapSecure()
+        end)
+    end
+end
+
+-- Register the three events while the secure button exists and is wanted.
+function F.MinimapWatchSync()
+    local want = secureBtn ~= nil and ((not F.SecureMinimapOn) or F.SecureMinimapOn())
+    if want and not watch and type(_G.CreateFrame) == "function" then
+        watch = _G.CreateFrame("Frame", "ForeverRaidFramesMinimapWatch", _G.UIParent)
+        watch:SetScript("OnEvent", OnWatchEvent)
+        F.minimapWatch = watch
+    end
+    if not watch then
+        return
+    end
+    for i = 1, #WATCH_EVENTS do
+        if want then
+            watch:RegisterEvent(WATCH_EVENTS[i])
+        else
+            watch:UnregisterEvent(WATCH_EVENTS[i])
+        end
+    end
+end
+
+-- 0.6.4: called from SecureToggle.lua (EnsureSecureToggles), out of combat.
+-- snippet is the restricted _onclick body. Returns the button or nil.
+function F.MakeMinimapSecure(snippet)
+    if secureBtn then
+        return secureBtn
+    end
+    if InLockdown() or not btn or type(snippet) ~= "string" then
+        return nil
+    end
+    local ok, b = pcall(_G.CreateFrame, "Button", SECURE_NAME, _G.UIParent, "SecureHandlerClickTemplate")
+    if not ok or not b then
+        return nil
+    end
+    secureBtn = b
+    b:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+    b:SetFrameStrata("MEDIUM")
+    b:EnableMouse(true)
+    -- Up clicks only: SecureHandler_OnClick runs the snippet on every delivered
+    -- click, so a down click would toggle twice.
+    pcall(b.RegisterForClicks, b, "LeftButtonUp", "RightButtonUp")
+    pcall(b.RegisterForDrag, b, "LeftButton")
+    b:SetAttribute("_onclick", snippet)
+    b:SetScript("OnEnter", function()
+        if btn and btn.LockHighlight then
+            pcall(btn.LockHighlight, btn)
+        end
+        if not dragging then
+            ShowTip()
+        end
+    end)
+    b:SetScript("OnLeave", function()
+        if btn and btn.UnlockHighlight then
+            pcall(btn.UnlockHighlight, btn)
+        end
+        HideTip()
+    end)
+    b:SetScript("OnDragStart", function(self)
+        if InLockdown() or not btn then
+            return
+        end
+        -- The release that ends this drag must not toggle (snippet reads it).
+        self:SetAttribute("frfdrag", true)
+        dragging = true
+        dragged = false
+        HideTip()
+        btn:SetScript("OnUpdate", OnDragUpdate)
+    end)
+    b:SetScript("OnDragStop", function(self)
+        StopDrag(btn)
+        Place()
+        local function clear()
+            if not InLockdown() and self:GetAttribute("frfdrag") then
+                self:SetAttribute("frfdrag", nil)
+            end
+            dragged = false
+        end
+        if _G.C_Timer and type(_G.C_Timer.After) == "function" then
+            _G.C_Timer.After(0.2, clear)
+        else
+            clear()
+        end
+    end)
+    -- After the secure snippet. Right-click: the icon menu. Left-click: the
+    -- same read back / in-combat sync as the Raid toggle button.
+    b:HookScript("PostClick", function(self, button)
+        button = Plain(button)
+        HideTip()
+        if button == "RightButton" then
+            if F.ToggleIconMenu then
+                F.ToggleIconMenu()
+            elseif F.ToggleSettings then
+                F.ToggleSettings()
+            end
+            return
+        end
+        if button ~= "LeftButton" or dragged then
+            return
+        end
+        F.secureClicked = true
+        if InLockdown() then
+            if F.SecureClickInCombat then
+                F.SecureClickInCombat(self)
+            end
+            return
+        end
+        if F.SyncSecureToggles then
+            F.SyncSecureToggles("click")
+        end
+    end)
+    b:Hide()
+    -- Follow the icon if something else shows or hides it.
+    if btn.HookScript then
+        pcall(btn.HookScript, btn, "OnShow", function() F.PlaceMinimapSecure() end)
+        pcall(btn.HookScript, btn, "OnHide", function() F.PlaceMinimapSecure() end)
+    end
+    F.PlaceMinimapSecure()
+    -- The icon's screen position may not be known until the first layout pass.
+    if _G.C_Timer and type(_G.C_Timer.After) == "function" then
+        _G.C_Timer.After(1, function()
+            F.PlaceMinimapSecure()
+        end)
+    end
+    return b
+end
+
+function F.MinimapSecureFrame()
+    return secureBtn
 end
 
 local function Ensure()

@@ -600,7 +600,7 @@ end
 -- the help text uses the full width, so the window is 760x560 (0.4.0: 760x740;
 -- UIParent is about 768 tall at UI scale 1.0). layout_qc asserts height <= 600.
 L.SETTINGS_W = 760
-L.SETTINGS_H = 560
+L.SETTINGS_H = 586
 L.SETTINGS_H_MAX = 600
 
 function L.SettingsRects()
@@ -633,14 +633,24 @@ function L.SettingsRects()
         pinLock = { name = "pinLock", x = 188, y = 442, w = 212, h = 26, label = "Lock pinned frames" },
         -- 0.4.1: opens the Slash commands window.
         cmdChip = { name = "cmdChip", x = 408, y = 442, w = 150, h = 26, label = "Slash commands..." },
+        -- 0.5.0: Ret rotation helper (right column, free since 0.4.1).
+        retOn = { name = "retOn", x = 408, y = 366, w = 332, h = 26, label = "Ret rotation bar (click-to-cast grid)" },
+        retChip = { name = "retChip", x = 408, y = 404, w = 180, h = 26, label = "Ret rotation helper..." },
+        -- 0.6.0: boss cast flash (right column, free since 0.4.1).
+        bossOn = { name = "bossOn", x = 408, y = 296, w = 332, h = 26, label = "Boss cast flash (boss abilities)" },
+        bossChip = { name = "bossChip", x = 408, y = 328, w = 180, h = 26, label = "Boss alerts..." },
+        -- 0.5.0: Pinned only, under the help text (the window grows to 586).
+        pinnedOnly = { name = "pinnedOnly", x = 20, y = 548, w = 380, h = 26, label = "Pinned only (hide full raid)" },
         clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
     }
 end
 
 -- 0.4.1: the Slash commands window (opened by the "Slash commands..." chip in
 -- options). Two columns, one row per command: the command, then what it does.
--- Row pitch 22 (a 14 px line plus an 8 px gap) so the list is easy to read.
-L.CMD_ROW_H = 22
+-- Row pitch 20 (a 14 px line plus a 6 px gap; 0.4.1 to 0.5.0: 22). 0.6.0 adds
+-- 3 boss rows; at 20 the 26 rows keep the window at 596 (<= 600). 0.6.1 adds a
+-- 4th boss row; at 19 (gap 5) the 27 rows keep the window at 589.
+L.CMD_ROW_H = 19
 
 function L.SlashWindowRects(n)
     n = n or #L.COMMANDS
@@ -686,8 +696,16 @@ L.COMMANDS = {
     { "/frf flash", "cooldown flash and procs window" },
     { "/frf flash on, off", "all flashes on or off" },
     { "/frf alerts move, reset, test", "alert places, look, preview" },
-    { "/frf log, log on, log off", "event log" },
-    { "/frf help", "list the commands in chat" },
+    { "/frf ret", "Ret rotation helper window (all its settings)" },
+    { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
+    { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
+    { "/frf ret size 32-64, sound, log", "Ret button size, alert sound on/off, readings" },
+    { "/frf boss", "Boss alerts window (casts, debuffs on me, settings)" },
+    { "/frf boss on, off, test", "boss cast flash on or off (off by default), test it" },
+    { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
+    { "/frf boss trash, debuffs", "trash casts, debuffs on me: on or off (off by default)" },
+    { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
+    { "/frf log, log on, log off, help", "event log; list the commands in chat" },
 }
 
 -- Per-player spell button picker: player stepper, one check row per spell slot,
@@ -740,6 +758,13 @@ L.MENU_ENTRIES = {
     { key = "move", label = "Move alerts", slash = "/frf alerts move" },
     { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
     { key = "test", label = "Test alerts", slash = "/frf alerts test" },
+    -- 0.5.0: Ret rotation helper. Label shows the state.
+    { key = "ret", label = "Ret rotation bar: off", slash = "/frf ret on, off, toggle" },
+    { key = "retPanel", label = "Ret rotation helper...", slash = "/frf ret" },
+    -- 0.5.0: Pinned only. Label shows the state.
+    { key = "pinnedOnly", label = "Pinned only: off", slash = "/frf pinned, pinned on, off" },
+    -- 0.6.6: the two floating Raid / Pins buttons (hidden by default).
+    { key = "secureButtons", label = "Raid / Pins buttons: off", slash = "/frf pinned buttons" },
 }
 
 function L.MenuRects(n)

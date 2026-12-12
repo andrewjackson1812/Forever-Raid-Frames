@@ -700,10 +700,13 @@ function F.UpdateUnit(unit)
     end
     -- 0.4.0: no early return. A pinned player's unit is on a main square and
     -- on that player's pinned frame.
-    for i = 1, #buttons do
-        local btn = buttons[i]
-        if btn and btn._unit == u then
-            UpdateOne(btn)
+    -- 0.5.0: Pinned only: hidden main squares do no work (no health or aura reads).
+    if not (F.PinnedOnly and F.PinnedOnly()) then
+        for i = 1, #buttons do
+            local btn = buttons[i]
+            if btn and btn._unit == u then
+                UpdateOne(btn)
+            end
         end
     end
     if F.UpdatePinUnit then
@@ -715,9 +718,11 @@ function F.UpdateDisplays()
     if not F.IsOn() then
         return
     end
-    for i = 1, #buttons do
-        if buttons[i] then
-            UpdateOne(buttons[i])
+    if not (F.PinnedOnly and F.PinnedOnly()) then
+        for i = 1, #buttons do
+            if buttons[i] then
+                UpdateOne(buttons[i])
+            end
         end
     end
     if F.UpdatePins then
@@ -965,6 +970,9 @@ local function PlaceGroupWindow(col, key, label, rows, size, order, strip, class
         gw.handle.label:SetTextColor(0.92, 0.92, 0.88, 1)
     end
     gw:Show()
+    -- 0.5.0 review: "this group has a place in the split layout", kept apart from
+    -- the shown flag (a secure hide clears that one; SecureToggle reads this).
+    gw.frfLaid = true
     return gw
 end
 
@@ -972,6 +980,7 @@ local function HideGroupWindowsFrom(usedCols)
     for col, gw in pairs(groupWins) do
         if not usedCols[col] then
             gw:Hide()
+            gw.frfLaid = false
         end
     end
 end
@@ -1149,6 +1158,10 @@ function F.LayoutFrames()
 
     if db.shown == false then
         root:Hide()
+    elseif F.PinnedOnly and F.PinnedOnly() then
+        -- 0.5.0: Pinned only hides the full raid window and its split groups
+        -- (the groups are children of the main window).
+        root:Hide()
     else
         root:Show()
     end
@@ -1177,6 +1190,9 @@ function F.ToggleWindow(show)
     db.shown = show and true or false
     F.Save()
     if F.InLockdown() then
+        if F.SecureLatestWins then
+            F.SecureLatestWins()
+        end
         if root or db.shown then
             F.pendingSecure = true
         end
@@ -1186,6 +1202,9 @@ function F.ToggleWindow(show)
         F.Log("lockdown", "queued show " .. tostring(db.shown))
         if F.pendingSecure then
             print("Forever Raid Frames: visibility changes when you leave combat.")
+        end
+        if F.AfterToggleWindow then
+            F.AfterToggleWindow(db.shown)
         end
         return
     end
@@ -1199,11 +1218,17 @@ function F.ToggleWindow(show)
         F.ApplySecure()
         EnsureRoot()
         root:Show()
+        if F.AfterToggleWindow then
+            F.AfterToggleWindow(true)
+        end
     else
         F.pendingSecure = false
         F.HideFrames()
         if F.ApplyEventState then
             F.ApplyEventState()
+        end
+        if F.AfterToggleWindow then
+            F.AfterToggleWindow(false)
         end
     end
 end

@@ -1,9 +1,9 @@
--- ForeverRaidFrames 0.4.0 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.8 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
 local ADDON_NAME = "ForeverRaidFrames"
-local DB_VERSION = 5
+local DB_VERSION = 9
 local LOG_CAP = 80
 
 local issecretvalue = _G.issecretvalue
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.4.2"
+F.VERSION = "0.6.8"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -192,8 +192,31 @@ local function ApplyDefaults(db)
     -- 0.4.0 (db version 4 -> 5): pinned frames. Every older key above is kept
     -- as it was; only the new keys are added. Bad pin entries are dropped.
     local from = (type(db.version) == "number") and db.version or 0
-    if from < 5 then
+    if from < DB_VERSION then
         F.migratedFrom = from
+    end
+    -- 0.5.0 (db version 5 -> 6): the Ret rotation helper's own table, db.ret
+    -- (on = false by default). Every older key is kept as it was.
+    local RP = _G.ForeverRaidFrames_RetPlan
+    if RP and RP.NormalizeDB then
+        db.ret = RP.NormalizeDB(db.ret)
+    end
+    -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames). Added
+    -- off by default; every older key is kept as it was.
+    if db.pinnedOnly ~= true then
+        db.pinnedOnly = false
+    end
+    -- 0.6.0 (db version 6 -> 7): the boss cast flash's own table, db.bossAlert
+    -- (enabled = false and announce = "off" by default). Every older key is
+    -- kept as it was; a saved bossAlert keeps every valid value.
+    -- 0.6.1 (db version 7 -> 8): db.bossAlert gains trash, announceTrash,
+    -- debuffs (all false) and debuffFilter ("raid") plus pos.debuffs; every
+    -- 0.6.0 bossAlert value and every older key is kept.
+    -- 0.6.2 (db version 8 -> 9): db.bossAlert gains debuffScale (the debuff
+    -- strip's own size; starts at the saved flash scale). Nothing else changes.
+    local BP = _G.ForeverRaidFrames_BossPlan
+    if BP and BP.NormalizeDB then
+        db.bossAlert = BP.NormalizeDB(db.bossAlert)
     end
     local L = _G.ForeverRaidFrames_Layout
     local maxPins = (L and L.MAX_PINS) or 10
@@ -468,6 +491,33 @@ function F.CollectUnits()
     return mode, units
 end
 
+-- 0.5.0 (R2 open item 7): off at login (db.shown == false). Build the main window,
+-- its buttons, the split groups and the pinned frames once, hidden, out of combat,
+-- so a Raid or Pins toggle click in combat has real frames to show. Nothing is
+-- shown, no event is registered and nothing polls (F.eventsOn stays false). The
+-- layout is the roster as it was at login. Out of combat only; a no-op when on.
+function F.PrebuildHidden()
+    if F.IsOn() or F.InLockdown() or F.prebuilt then
+        return false
+    end
+    F.prebuilt = true
+    F.prebuilding = true
+    if F.LayoutFrames then
+        F.LayoutFrames()
+    end
+    if F.LayoutPins then
+        F.LayoutPins()
+    end
+    F.prebuilding = false
+    -- LayoutFrames hides the main window when off; the pins are laid out shown
+    -- and hidden here (hide only, the unit stays so the toggle can show them).
+    if F.HideFrames then
+        F.HideFrames()
+    end
+    F.Log("prebuild", "hidden at login")
+    return true
+end
+
 function F.ApplySecure()
     if not F.IsOn() then
         if F.InLockdown() then
@@ -482,6 +532,12 @@ function F.ApplySecure()
         end
         if F.ApplyEventState then
             F.ApplyEventState()
+        end
+        -- 0.6.7 (Claude's 0.6.6 review, SF1): a Raid / Pins buttons or minimap
+        -- left-click change made in combat while the frames are off is applied
+        -- here too (out of combat; the push touches only those buttons).
+        if F.PushSecureState then
+            F.PushSecureState()
         end
         return false
     end
@@ -504,6 +560,10 @@ function F.ApplySecure()
     end
     if F.UpdateDisplays then
         F.UpdateDisplays()
+    end
+    -- 0.5.0: hide the full raid in Pinned only, and sync the secure toggles.
+    if F.AfterSecureLayout then
+        F.AfterSecureLayout()
     end
     return true
 end
@@ -560,6 +620,34 @@ local function HandleSlash(msg)
     if cmd == "alerts move" or cmd == "alerts reset" or cmd == "alerts test" then
         if F.AlertsCommand then
             F.AlertsCommand((string.gsub(cmd, "^alerts ", "")))
+        end
+        return
+    end
+    -- 0.6.4: minimap left-click in combat (SecureToggle.lua).
+    if cmd == "minimap" or string.sub(cmd, 1, 8) == "minimap " then
+        if F.MinimapCommand then
+            F.MinimapCommand(string.sub(cmd, 8))
+        end
+        return
+    end
+    -- 0.5.0: Pinned only (SecureToggle.lua).
+    if cmd == "pinned" or string.sub(cmd, 1, 7) == "pinned " then
+        if F.PinnedCommand then
+            F.PinnedCommand(string.sub(cmd, 7))
+        end
+        return
+    end
+    -- 0.6.0: boss cast flash (BossAlert.lua).
+    if cmd == "boss" or string.sub(cmd, 1, 5) == "boss " then
+        if F.BossCommand then
+            F.BossCommand((string.gsub(string.sub(cmd, 5), "^%s+", "")))
+        end
+        return
+    end
+    -- 0.5.0: Ret rotation helper (RetBar.lua).
+    if cmd == "ret" or string.sub(cmd, 1, 4) == "ret " then
+        if F.RetCommand then
+            F.RetCommand((string.gsub(string.sub(cmd, 4), "^%s+", "")))
         end
         return
     end
@@ -726,7 +814,7 @@ function F.ApplyEventState()
     if F.StopProcAlerts then
         F.StopProcAlerts()
     end
-    if F.pendingSecure then
+    if F.pendingSecure or F.secureClicked then
         ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     end
 end
@@ -755,12 +843,39 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         F.ApplyEventState()
         if F.IsOn() then
             F.ApplySecure()
+        elseif F.PrebuildHidden then
+            F.PrebuildHidden()
+        end
+        -- 0.5.0: the Ret helper has its own switch and its own event frame;
+        -- off (the default) registers nothing.
+        if F.RetStart then
+            F.RetStart()
+        end
+        -- 0.6.0: the boss cast flash has its own switch and event frame; off
+        -- (the default) registers nothing. It runs with the frames off too.
+        if F.BossStart then
+            F.BossStart()
+        end
+        -- 0.5.0: secure toggle buttons (Pinned only / in-combat show and hide).
+        -- 0.6.4: also the minimap icon's secure left-click (on by default).
+        if F.SecureToggleStart then
+            F.SecureToggleStart()
+        end
+        -- 0.6.4 (Claude 0.6.3 review): make the right-click menu and its secure
+        -- Set focus button now, out of combat, never in a click in combat.
+        if F.UnitMenuPrebuild then
+            F.UnitMenuPrebuild()
         end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
         if F.ClearAuraBlock then
             F.ClearAuraBlock()
+        end
+        -- 0.5.0: the secure toggle buttons may have shown or hidden frames in
+        -- combat. Read the real state back into the saved flags first.
+        if F.SecureCombatEnd then
+            F.SecureCombatEnd()
         end
         if F.pendingSecure then
             F.ApplySecure()

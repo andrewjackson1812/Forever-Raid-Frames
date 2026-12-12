@@ -9,6 +9,9 @@ local L = _G.ForeverRaidFrames_Layout
 local win, titleBar, titleText, closeBtn
 local slashWin -- 0.4.1: the Slash commands window
 local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn, pinLockBtn
+local retBtn -- 0.5.0
+local bossBtn -- 0.6.0
+local pinnedBtn -- 0.5.0
 local built = false
 
 local function SetTextIfChanged(fs, text)
@@ -99,6 +102,27 @@ local function Refresh()
             SetTextIfChanged(pinLockBtn.check, "X")
         else
             SetTextIfChanged(pinLockBtn.check, "")
+        end
+    end
+    if pinnedBtn and pinnedBtn.check then
+        if F.PinnedOnly and F.PinnedOnly() then
+            SetTextIfChanged(pinnedBtn.check, "X")
+        else
+            SetTextIfChanged(pinnedBtn.check, "")
+        end
+    end
+    if retBtn and retBtn.check then
+        if F.RetOn and F.RetOn() then
+            SetTextIfChanged(retBtn.check, "X")
+        else
+            SetTextIfChanged(retBtn.check, "")
+        end
+    end
+    if bossBtn and bossBtn.check then
+        if F.BossOn and F.BossOn() then
+            SetTextIfChanged(bossBtn.check, "X")
+        else
+            SetTextIfChanged(bossBtn.check, "")
         end
     end
     if onlyBtn and onlyBtn.check then
@@ -437,6 +461,96 @@ local function Build()
     end)
     Place(cmdChip, r.cmdChip)
     F.settingsSlashChip = cmdChip
+
+    -- 0.5.0: Ret rotation helper: on/off here, everything else in its own window.
+    retBtn = CreateFrame("Button", "ForeverRaidFramesRetOn", win)
+    retBtn:EnableMouse(true)
+    Place(retBtn, r.retOn)
+    local rbox = retBtn:CreateTexture(nil, "ARTWORK")
+    rbox:SetSize(16, 16)
+    rbox:SetPoint("LEFT", retBtn, "LEFT", 0, 0)
+    rbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local rcheck = retBtn:CreateFontString(nil, "OVERLAY")
+    rcheck:SetFontObject(GameFontHighlight)
+    rcheck:SetPoint("CENTER", rbox, "CENTER", 0, 0)
+    retBtn.check = rcheck
+    local retLabel = retBtn:CreateFontString(nil, "OVERLAY")
+    retLabel:SetFontObject(GameFontNormal)
+    retLabel:SetPoint("LEFT", rbox, "RIGHT", 8, 0)
+    retLabel:SetWidth(r.retOn.w - 28)
+    retLabel:SetJustifyH("LEFT")
+    retLabel:SetWordWrap(false)
+    SetTextIfChanged(retLabel, r.retOn.label)
+    retBtn:SetScript("OnClick", function()
+        if F.RetCommand then
+            F.RetCommand((F.RetOn and F.RetOn()) and "off" or "on")
+        end
+        Refresh()
+    end)
+    local retChip = MakeChip(win, "ForeverRaidFramesRetOpen", r.retChip.label, function()
+        if F.ToggleRetPanel then
+            F.ToggleRetPanel()
+        end
+    end)
+    Place(retChip, r.retChip)
+
+    -- 0.6.0: boss cast flash: on/off here, everything else in its own window.
+    bossBtn = CreateFrame("Button", "ForeverRaidFramesBossOn", win)
+    bossBtn:EnableMouse(true)
+    Place(bossBtn, r.bossOn)
+    local bbox = bossBtn:CreateTexture(nil, "ARTWORK")
+    bbox:SetSize(16, 16)
+    bbox:SetPoint("LEFT", bossBtn, "LEFT", 0, 0)
+    bbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local bcheck = bossBtn:CreateFontString(nil, "OVERLAY")
+    bcheck:SetFontObject(GameFontHighlight)
+    bcheck:SetPoint("CENTER", bbox, "CENTER", 0, 0)
+    bossBtn.check = bcheck
+    local bossLabel = bossBtn:CreateFontString(nil, "OVERLAY")
+    bossLabel:SetFontObject(GameFontNormal)
+    bossLabel:SetPoint("LEFT", bbox, "RIGHT", 8, 0)
+    bossLabel:SetWidth(r.bossOn.w - 28)
+    bossLabel:SetJustifyH("LEFT")
+    bossLabel:SetWordWrap(false)
+    SetTextIfChanged(bossLabel, r.bossOn.label)
+    bossBtn:SetScript("OnClick", function()
+        if F.SetBossEnabled then
+            F.SetBossEnabled(not (F.BossOn and F.BossOn()))
+        end
+        Refresh()
+    end)
+    local bossChip = MakeChip(win, "ForeverRaidFramesBossOpen", r.bossChip.label, function()
+        if F.ToggleBossPanel then
+            F.ToggleBossPanel()
+        end
+    end)
+    Place(bossChip, r.bossChip)
+
+    -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames).
+    pinnedBtn = CreateFrame("Button", "ForeverRaidFramesPinnedOnly", win)
+    pinnedBtn:EnableMouse(true)
+    Place(pinnedBtn, r.pinnedOnly)
+    local pbox = pinnedBtn:CreateTexture(nil, "ARTWORK")
+    pbox:SetSize(16, 16)
+    pbox:SetPoint("LEFT", pinnedBtn, "LEFT", 0, 0)
+    pbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local pcheck = pinnedBtn:CreateFontString(nil, "OVERLAY")
+    pcheck:SetFontObject(GameFontHighlight)
+    pcheck:SetPoint("CENTER", pbox, "CENTER", 0, 0)
+    pinnedBtn.check = pcheck
+    local pinnedLabel = pinnedBtn:CreateFontString(nil, "OVERLAY")
+    pinnedLabel:SetFontObject(GameFontNormal)
+    pinnedLabel:SetPoint("LEFT", pbox, "RIGHT", 8, 0)
+    pinnedLabel:SetWidth(r.pinnedOnly.w - 28)
+    pinnedLabel:SetJustifyH("LEFT")
+    pinnedLabel:SetWordWrap(false)
+    SetTextIfChanged(pinnedLabel, r.pinnedOnly.label)
+    pinnedBtn:SetScript("OnClick", function()
+        if F.SetPinnedOnly then
+            F.SetPinnedOnly(not (F.PinnedOnly and F.PinnedOnly()))
+        end
+        Refresh()
+    end)
 
     F.settings = win
     built = true

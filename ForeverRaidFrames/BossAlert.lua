@@ -1,0 +1,2182 @@
+-- ForeverRaidFrames 0.6.2 — Boss cast flash (boss abilities flash alert) and
+-- Debuffs on me.
+-- Independent of the raid frames: its own event frames and its own plain
+-- (non-secure) frames on UIParent, so it shows, hides, moves and animates in
+-- combat. It works when the raid frames are off or in Pinned only.
+--
+-- Rules (lessons 10, 19, 54, 81, 82):
+--  * Off (the default) = idle: no events, no frames shown, no OnUpdate. The
+--    boss flash and Debuffs on me each have their own switch and event frame.
+--  * Cast values (spell name, icon, start and end time) and aura values (name,
+--    icon, duration, expiration time) may be secret in combat. They are passed
+--    straight to FontString:SetText, Texture:SetTexture and (under pcall)
+--    StatusBar:SetMinMaxValues and never compared, joined, indexed or saved.
+--    Only plain numbers (issecretvalue false) are used for timing math.
+--  * 0.6.1: up to BP.SLOTS (3) casts at once, one slot each, stacked. A bossN
+--    cast wins over the same cast seen on target / focus (Claude nit 1).
+--  * Trash: Target / Focus casts of enemies that are not a boss flash only
+--    when "Trash casts" is on (off by default).
+--  * Raid announce (off by default) sends only the plain saved message, never a
+--    spell or unit value, only for boss1-boss5 (Target / Focus only with
+--    "Announce trash"), only in a raid, at most once per BP.ANNOUNCE_GAP s.
+--    InChatMessagingLockdown / AreOutgoingAddonChatMessagesRestricted hold a
+--    send without counting it (Claude SF2); only a failed pcall send (or no
+--    chat API) counts, and BP.ANNOUNCE_BLOCKS in a row turn announce off.
+--  * 0.6.2 (Claude review of 0.6.1): a refused or unreadable aura read holds
+--    the debuff strip and retries every BP.AURA_RETRY (2) seconds (one
+--    OnUpdate on the debuff event frame, only while held and Debuffs is on);
+--    target / focus are dropped as "same as boss" only when that bossN is
+--    watched; the debuff strip has its own scale (db.bossAlert.debuffScale).
+--  * Nothing is written to or anchored to Blizzard frames (UIParent only).
+--  * The message box never takes focus by itself: SetAutoFocus(false), and
+--    SetFocus only from a mouse click in the box.
+
+local F = _G.ForeverRaidFrames or {}
+_G.ForeverRaidFrames = F
+
+local BP = _G.ForeverRaidFrames_BossPlan
+
+local PREFIX = "ForeverRaidFramesBoss"
+local PANEL = "ForeverRaidFramesBossPanel"
+local SOUND_GAP = 2.0
+local TEST_SECONDS = 4.0
+local FALLBACK_ICON = 134400
+
+local bossEv = CreateFrame("Frame", "ForeverRaidFramesBossEvents")
+F.bossEventFrame = bossEv
+-- 0.6.1: Debuffs on me has its own event frame (on only while it is on).
+local debuffEv = CreateFrame("Frame", "ForeverRaidFramesBossDebuffEvents")
+F.bossDebuffEventFrame = debuffEv
+
+local CAST_EVENTS = {
+    "UNIT_SPELLCAST_START",
+    "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_STOP",
+    "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_CHANNEL_STOP",
+    "PLAYER_TARGET_CHANGED",
+    "PLAYER_FOCUS_CHANGED",
+}
+local DEBUFF_EVENTS = { "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }
+
+-- Runtime state. Holds only plain values (never a cast or aura value).
+--   slots[i]   one shown cast: unit, kind, style, startedAt, barMode, endMs,
+--              test, fadeAt, glow (all plain)
+--   active     the newest shown slot (kept for 0.6.0 callers and the sim)
+local A = {
+    eventsOn = false, unlocked = false, active = nil, slots = {},
+    lastTry = nil, blocks = 0, holds = 0, sent = 0, lastResult = "none",
+    soundAt = nil, frames = {}, edge = nil, shownStyle = nil,
+}
+F.bossState = A
+
+-- Debuffs on me state (plain only): rows[i] = { mode, endAt } for shown rows.
+local D = {
+    eventsOn = false, dirty = false, blocked = false, shown = 0, lastCount = 0,
+    scans = 0, rows = {}, frame = nil, test = false, testUntil = nil,
+    retryAt = nil, retries = 0, lastResult = "none",
+}
+F.bossDebuffState = D
+
+local function Plain(v)
+    return F.Plain(v)
+end
+
+local function Say(msg)
+    print("Forever Raid Frames: " .. msg)
+end
+
+local function Now()
+    local t = GetTime and GetTime() or 0
+    local p = Plain(t)
+    return type(p) == "number" and p or 0
+end
+
+-- A plain boolean from a call, or nil when it errors or comes back secret.
+local function PlainBool(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, v = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag ~= "ok" then
+        return nil
+    end
+    return p == true
+end
+
+-- A plain value from a call (nil when it errors or comes back secret).
+local function PlainCall(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, v = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag ~= "ok" then
+        return nil
+    end
+    return p
+end
+
+-- Reads one field of a table that may be secret (an AuraData). Returns the
+-- value as is (it may itself be secret; only SetText / SetTexture get it).
+local function Field(t, k)
+    local ok, v = pcall(function()
+        return t[k]
+    end)
+    if not ok then
+        return nil, false
+    end
+    return v, true
+end
+
+function F.BossDB()
+    local db = F.db
+    if type(db) ~= "table" then
+        return BP.Defaults()
+    end
+    if type(db.bossAlert) ~= "table" then
+        db.bossAlert = BP.NormalizeDB(db.bossAlert)
+    end
+    return db.bossAlert
+end
+
+function F.BossOn()
+    local b = F.BossDB()
+    return b.enabled == true
+end
+
+function F.BossDebuffsOn()
+    local b = F.BossDB()
+    return b.debuffs == true
+end
+
+local function ParentSize()
+    local W = UIParent and UIParent.GetWidth and Plain(UIParent:GetWidth())
+    local H = UIParent and UIParent.GetHeight and Plain(UIParent:GetHeight())
+    if type(W) ~= "number" or W <= 0 then
+        W = 1920
+    end
+    if type(H) ~= "number" or H <= 0 then
+        H = 1080
+    end
+    return W, H
+end
+
+-- ---------------------------------------------------------------- frames
+local function NewText(parent, font, justify)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(font or GameFontHighlight)
+    fs:SetJustifyH(justify or "LEFT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
+local function NewBar(parent, name)
+    local bar = CreateFrame("StatusBar", name, parent)
+    if bar.SetStatusBarTexture then
+        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    end
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.05, 0.05, 0.06, 0.85)
+    bar.bg = bg
+    return bar
+end
+
+-- Places a child from a BP.INSIDE rect (x, y from the top left of rel).
+local function Inside(obj, rel, r, dy)
+    obj:SetPoint("TOPLEFT", rel, "TOPLEFT", r.x, -(r.y + (dy or 0)))
+    obj:SetSize(r.w, r.h)
+end
+
+local function Border(f, px)
+    local t = {}
+    for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local tex = f:CreateTexture(nil, "BORDER")
+        if side == "TOP" or side == "BOTTOM" then
+            tex:SetPoint(side .. "LEFT", f, side .. "LEFT", 0, 0)
+            tex:SetPoint(side .. "RIGHT", f, side .. "RIGHT", 0, 0)
+            tex:SetHeight(px)
+        else
+            tex:SetPoint("TOP" .. side, f, "TOP" .. side, 0, 0)
+            tex:SetPoint("BOTTOM" .. side, f, "BOTTOM" .. side, 0, 0)
+            tex:SetWidth(px)
+        end
+        t[i] = tex
+    end
+    return t
+end
+
+-- The frame of a place key ("banner", "compact", "edge": slot i; "debuffs").
+local function FrameOf(key, i)
+    if key == "debuffs" then
+        return D.frame
+    end
+    local list = A.frames[key]
+    return list and list[i or 1]
+end
+
+local function SavePos(key)
+    local f = FrameOf(key, 1)
+    if not f then
+        return
+    end
+    local b = F.BossDB()
+    local s = BP.ScaleFor(b, key)
+    local W, H = ParentSize()
+    local okc, cx, cy = pcall(f.GetCenter, f)
+    cx, cy = okc and Plain(cx), okc and Plain(cy)
+    if type(cx) ~= "number" or type(cy) ~= "number" then
+        return
+    end
+    local w, h = BP.Size(key, s)
+    local fx, fy = BP.FractionFromCenter(cx * s, cy * s, w, h, W, H)
+    if fx then
+        b.pos[key] = { fx = fx, fy = fy }
+    end
+end
+
+local function PlaceFrame(key, i)
+    i = i or 1
+    local f = FrameOf(key, i)
+    if not f then
+        return
+    end
+    local b = F.BossDB()
+    local s = BP.ScaleFor(b, key)
+    local W, H = ParentSize()
+    local p = b.pos[key] or BP.DEFAULT_POS[key]
+    local cx, cy
+    if key == "debuffs" then
+        local w, h = BP.Size(key, s)
+        local fx, fy = BP.ClampFraction(p.fx, p.fy, w, h, W, H)
+        cx, cy = fx * W, fy * H
+    else
+        local c = BP.SlotCenters(key, s, p.fx, p.fy, W, H)[i]
+        cx, cy = c.x, c.y
+    end
+    local base = BP.BASE[key]
+    f:SetScale(s)
+    f:SetSize(base.w, base.h)
+    f:ClearAllPoints()
+    -- Offsets are in the frame's own (scaled) units.
+    f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx / s, cy / s)
+end
+
+local function PlaceAll(key)
+    if key == "debuffs" then
+        PlaceFrame("debuffs", 1)
+        return
+    end
+    local list = A.frames[key]
+    if list then
+        for i = 1, #list do
+            PlaceFrame(key, i)
+        end
+    end
+end
+
+local function PaintColor(key)
+    local b = F.BossDB()
+    local c = b.color
+    local list = (key == "debuffs") and { D.frame } or A.frames[key] or {}
+    for _, f in ipairs(list) do
+        if f.border then
+            for i = 1, #f.border do
+                f.border[i]:SetColorTexture(c[1], c[2], c[3], 1)
+            end
+        end
+        if f.bar and f.bar.SetStatusBarColor then
+            f.bar:SetStatusBarColor(c[1], c[2], c[3], 1)
+        end
+        if f.rows then
+            for _, row in ipairs(f.rows) do
+                if row.bar.SetStatusBarColor then
+                    row.bar:SetStatusBarColor(c[1] * 0.6, c[2] * 0.6, c[3] * 0.6, 1)
+                end
+            end
+        end
+    end
+    if key == "edge" and A.edge then
+        for i = 1, #A.edge.tex do
+            local e = A.edge.tex[i]
+            e:SetColorTexture(c[1], c[2], c[3], e.frfAlpha or 1)
+        end
+    end
+end
+
+-- Resize grip: drag the corner; the new size is the dragged width.
+local function GripOnUpdate(grip)
+    local f = grip.frfOwner
+    local key = grip.frfStyle
+    local W = ParentSize()
+    local okx, x = pcall(GetCursorPosition)
+    x = okx and Plain(x)
+    local es = UIParent.GetEffectiveScale and Plain(UIParent:GetEffectiveScale())
+    if type(x) ~= "number" or type(es) ~= "number" or es <= 0 then
+        return
+    end
+    x = x / es
+    local left = grip.frfLeft
+    if type(left) ~= "number" then
+        return
+    end
+    local width = math.max(20, math.min(W, x - left))
+    local s = BP.ScaleFromWidth(key, width)
+    local b = F.BossDB()
+    local field = (key == "debuffs") and "debuffScale" or "scale"
+    if s ~= b[field] then
+        b[field] = s
+        -- keep the top left corner where it was
+        local w, h = BP.Size(key, s)
+        local W2, H2 = ParentSize()
+        local fx, fy = BP.FractionFromCenter(left + w / 2, grip.frfTop - h / 2, w, h, W2, H2)
+        if fx then
+            b.pos[key] = { fx = fx, fy = fy }
+        end
+        F.BossPlaceEverything()
+        if F.RefreshBossPanel then
+            F.RefreshBossPanel()
+        end
+    end
+    if f and f.sizeText then
+        f.sizeText:SetText(BP.ScaleText(key, b[field]))
+    end
+end
+
+local function MakeGrip(f, key)
+    local grip = CreateFrame("Button", f:GetName() .. "Grip", f)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    grip:EnableMouse(true)
+    local t = grip:CreateTexture(nil, "OVERLAY")
+    t:SetAllPoints()
+    t:SetColorTexture(0.45, 0.78, 1.0, 0.9)
+    grip.frfOwner, grip.frfStyle = f, key
+    grip:SetScript("OnMouseDown", function(self)
+        local s = BP.ScaleFor(F.BossDB(), key)
+        local l = Plain(f:GetLeft())
+        local top = Plain(f:GetTop())
+        if type(l) ~= "number" or type(top) ~= "number" then
+            return
+        end
+        self.frfLeft, self.frfTop = l * s, top * s
+        self:SetScript("OnUpdate", GripOnUpdate)
+    end)
+    grip:SetScript("OnMouseUp", function(self)
+        self:SetScript("OnUpdate", nil)
+        SavePos(key)
+    end)
+    grip:Hide()
+    f.grip = grip
+    local st = NewText(f, GameFontHighlightSmall, "LEFT")
+    st:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4)
+    st:SetSize(220, 14)
+    st:Hide()
+    f.sizeText = st
+end
+
+local function MakeUnlockBox(f)
+    local frame = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+    frame:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 6)
+    frame:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 6, -6)
+    frame:SetColorTexture(0.45, 0.78, 1.0, 0.18)
+    frame:Hide()
+    f.unlockBox = frame
+end
+
+-- Slot 1 (and the debuff strip) can be dragged and resized while unlocked;
+-- slots 2 and 3 follow slot 1.
+local function MakeMovable(f, key, slot)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(false)
+    -- Claude 0.6.0 nit 7: the client must not keep these in its layout cache
+    -- (PlaceFrame puts them back from the saved fractions).
+    if f.SetDontSavePosition then
+        f:SetDontSavePosition(true)
+    end
+    MakeUnlockBox(f)
+    if slot ~= 1 then
+        return
+    end
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self)
+        if A.unlocked then
+            self:StartMoving()
+        end
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        SavePos(key)
+        PlaceAll(key)
+    end)
+    MakeGrip(f, key)
+end
+
+local function SlotName(base, i)
+    return PREFIX .. base .. (i > 1 and tostring(i) or "")
+end
+
+local function BuildBanner(i)
+    local f = CreateFrame("Frame", SlotName("Banner", i), UIParent)
+    local R = BP.INSIDE.banner
+    f:SetFrameStrata("HIGH")
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.12, 0.06, 0.02, 0.88)
+    f.border = Border(f, 3)
+    f.unitText = NewText(f, GameFontNormal, "LEFT")
+    Inside(f.unitText, f, R.unitText)
+    f.kindText = NewText(f, GameFontNormal, "RIGHT")
+    Inside(f.kindText, f, R.kindText)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    Inside(f.icon, f, R.icon)
+    f.spellText = NewText(f, GameFontNormalLarge or GameFontNormal, "LEFT")
+    Inside(f.spellText, f, R.spellText)
+    f.bar = NewBar(f, SlotName("BannerBar", i))
+    Inside(f.bar, f, R.bar)
+    f.timeText = NewText(f.bar, GameFontHighlight, "RIGHT")
+    Inside(f.timeText, f, R.timeText)
+    MakeMovable(f, "banner", i)
+    f:Hide()
+    return f
+end
+
+local function BuildCompact(i)
+    local f = CreateFrame("Frame", SlotName("Compact", i), UIParent)
+    local R = BP.INSIDE.compact
+    f:SetFrameStrata("HIGH")
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    Inside(f.icon, f, R.icon)
+    local ib = CreateFrame("Frame", SlotName("CompactIconBorder", i), f)
+    ib:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    ib:SetSize(54, 54)
+    f.border = Border(ib, 3)
+    f.unitText = NewText(f, GameFontNormalSmall or GameFontNormal, "LEFT")
+    Inside(f.unitText, f, R.unitText)
+    f.bar = NewBar(f, SlotName("CompactBar", i))
+    Inside(f.bar, f, R.bar)
+    f.spellText = NewText(f.bar, GameFontHighlightSmall, "LEFT")
+    Inside(f.spellText, f, R.spellText)
+    f.timeText = NewText(f.bar, GameFontHighlightSmall, "RIGHT")
+    Inside(f.timeText, f, R.timeText)
+    MakeMovable(f, "compact", i)
+    f:Hide()
+    return f
+end
+
+local function BuildGlow()
+    -- The glow: plain textures on a click-through full-screen frame. 0.6.1
+    -- (Claude nit 5): the side bands start below the top band and end above
+    -- the bottom band, so the corners are not brighter squares.
+    local g = CreateFrame("Frame", PREFIX .. "EdgeGlow", UIParent)
+    g:SetFrameStrata("BACKGROUND")
+    g:SetAllPoints(UIParent)
+    g:EnableMouse(false)
+    g.tex = {}
+    local function band(horizontal, side, size, alpha)
+        local t = g:CreateTexture(nil, "ARTWORK")
+        if horizontal then
+            t:SetPoint(side .. "LEFT", g, side .. "LEFT", 0, 0)
+            t:SetPoint(side .. "RIGHT", g, side .. "RIGHT", 0, 0)
+            t:SetHeight(size)
+        else
+            t:SetPoint("TOP" .. side, g, "TOP" .. side, 0, -size)
+            t:SetPoint("BOTTOM" .. side, g, "BOTTOM" .. side, 0, size)
+            t:SetWidth(size)
+        end
+        t.frfAlpha = alpha
+        g.tex[#g.tex + 1] = t
+    end
+    -- a wide soft band and a thin bright line on each of the 4 edges
+    band(true, "TOP", 48, 0.35)
+    band(true, "BOTTOM", 48, 0.35)
+    band(false, "LEFT", 48, 0.35)
+    band(false, "RIGHT", 48, 0.35)
+    band(true, "TOP", 6, 0.95)
+    band(true, "BOTTOM", 6, 0.95)
+    band(false, "LEFT", 6, 0.95)
+    band(false, "RIGHT", 6, 0.95)
+    g:Hide()
+    A.edge = g
+end
+
+local function BuildEdge(i)
+    if not A.edge then
+        BuildGlow()
+    end
+    -- The center cast bar (slot 1 movable). 0.6.1 (Claude nit 8): the boss
+    -- name line is inside the frame, so the screen clamp keeps it on screen.
+    local f = CreateFrame("Frame", SlotName("EdgeBar", i), UIParent)
+    local R = BP.INSIDE.edge
+    f:SetFrameStrata("HIGH")
+    f.unitText = NewText(f, GameFontNormalSmall or GameFontNormal, "CENTER")
+    Inside(f.unitText, f, R.unitText)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    Inside(f.icon, f, R.icon)
+    f.bar = NewBar(f, SlotName("EdgeCastBar", i))
+    Inside(f.bar, f, R.bar)
+    f.spellText = NewText(f.bar, GameFontHighlight, "LEFT")
+    Inside(f.spellText, f, R.spellText)
+    f.timeText = NewText(f.bar, GameFontHighlight, "RIGHT")
+    Inside(f.timeText, f, R.timeText)
+    MakeMovable(f, "edge", i)
+    f:Hide()
+    return f
+end
+
+local function Frame(style, i)
+    i = i or 1
+    A.frames[style] = A.frames[style] or {}
+    local list = A.frames[style]
+    if not list[i] then
+        local f
+        if style == "banner" then
+            f = BuildBanner(i)
+        elseif style == "compact" then
+            f = BuildCompact(i)
+        else
+            f = BuildEdge(i)
+        end
+        f.frfSlot = i
+        list[i] = f
+        PlaceFrame(style, i)
+        PaintColor(style)
+    end
+    return list[i]
+end
+F.BossFrame = function(style, i)
+    return FrameOf(style, i)
+end
+
+local function ResetFrame(f)
+    f:SetScript("OnUpdate", nil)
+    f:Hide()
+    if f.grip then
+        f.grip:SetScript("OnUpdate", nil)
+        f.grip:Hide()
+    end
+    if f.sizeText then
+        f.sizeText:Hide()
+    end
+    if f.unlockBox then
+        f.unlockBox:Hide()
+    end
+    if f.spellText then
+        f.spellText:SetText("")
+    end
+    if f.unitText then
+        f.unitText:SetText("")
+    end
+    -- locked by default; BossUnlock turns the mouse back on for its frame
+    f:EnableMouse(false)
+end
+
+local function NewestSlot()
+    local best
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and (not best or s.startedAt >= best.startedAt) then
+            best = s
+        end
+    end
+    return best
+end
+
+local function HideSlot(i)
+    for _, list in pairs(A.frames) do
+        local f = list[i]
+        if f then
+            ResetFrame(f)
+        end
+    end
+    A.slots[i] = nil
+    A.active = NewestSlot()
+    if not A.active then
+        if A.edge then
+            A.edge:Hide()
+        end
+        A.shownStyle = nil
+    end
+end
+
+local function HideDebuffFrame()
+    local f = D.frame
+    if not f then
+        return
+    end
+    ResetFrame(f)
+    if f.rows then
+        for _, row in ipairs(f.rows) do
+            row.nameText:SetText("")
+            row.timeText:SetText("")
+            row:Hide()
+        end
+    end
+    D.shown = 0
+    D.rows = {}
+    D.test = false
+    D.testUntil = nil
+end
+
+local function HideAll()
+    for _, list in pairs(A.frames) do
+        for _, f in pairs(list) do
+            ResetFrame(f)
+        end
+    end
+    if A.edge then
+        A.edge:Hide()
+    end
+    A.slots = {}
+    A.active = nil
+    A.shownStyle = nil
+end
+F.BossHideAll = HideAll
+
+-- ---------------------------------------------------------------- the alert
+local function EdgeGlowAlpha()
+    local g = 0
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and s.style == "edge" and type(s.glow) == "number" and s.glow > g then
+            g = s.glow
+        end
+    end
+    return g
+end
+
+local function OnAlertUpdate(f)
+    local i = f.frfSlot or 1
+    local act = A.slots[i]
+    if not act then
+        f:SetScript("OnUpdate", nil)
+        return
+    end
+    local b = F.BossDB()
+    local now = Now()
+    local t = now - act.startedAt
+    local style = act.style
+    local op = b.opacity
+    -- fading out after a stop
+    if act.fadeAt then
+        local k = 1 - (now - act.fadeAt) / BP.FADE
+        if k <= 0 then
+            HideSlot(i)
+            return
+        end
+        f:SetAlpha(op * k)
+        act.glow = op * k
+        if style == "edge" and A.edge then
+            A.edge:SetAlpha(EdgeGlowAlpha())
+        end
+        return
+    end
+    -- pulse for the flash duration, then steady (the edge glow fades away)
+    local a, glow = op, op
+    if t < b.duration then
+        if b.pulse then
+            local p = 0.55 + 0.45 * math.abs(math.sin(t * math.pi * 2))
+            a, glow = op * p, op * p
+        end
+    else
+        glow = op * math.max(0, 1 - (t - b.duration) / BP.FADE)
+    end
+    f:SetAlpha(a)
+    act.glow = glow
+    if style == "edge" and A.edge then
+        A.edge:SetAlpha(EdgeGlowAlpha())
+    end
+    -- the bar
+    local nowMs = now * 1000
+    if act.barMode == "plain" then
+        f.bar:SetValue(nowMs)
+        local left = act.endMs / 1000 - now
+        if left < 0 then
+            left = 0
+        end
+        f.timeText:SetText(string.format("%.1fs", left))
+        if left <= 0 and t > 0 then
+            act.fadeAt = now
+        end
+    elseif act.barMode == "secret" then
+        -- the client draws the fill from the secret min/max
+        f.bar:SetValue(nowMs)
+    else
+        -- unknown times: a bar sweeping back and forth
+        local x = (t * 0.8) % 2
+        f.bar:SetValue(x <= 1 and x or 2 - x)
+    end
+    if act.barMode ~= "plain" and t > BP.CAST_MAX then
+        act.fadeAt = now
+    end
+end
+
+local function PlayFlashSound()
+    local b = F.BossDB()
+    if not b.sound then
+        return
+    end
+    local now = Now()
+    if A.soundAt and now - A.soundAt < SOUND_GAP then
+        return
+    end
+    A.soundAt = now
+    local kit = (_G.SOUNDKIT and _G.SOUNDKIT.RAID_WARNING) or 8959
+    if PlaySound then
+        pcall(PlaySound, kit, "Master")
+    end
+end
+
+-- Which slot a new cast goes to: the same unit's slot, else a free one, else
+-- one already fading, else the oldest non-boss one, else the oldest.
+local function PickSlot(unit)
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and s.unit == unit then
+            return i
+        end
+    end
+    for i = 1, BP.SLOTS do
+        if not A.slots[i] then
+            return i
+        end
+    end
+    for i = 1, BP.SLOTS do
+        if A.slots[i].fadeAt then
+            return i
+        end
+    end
+    local best, bestBoss
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if not BP.IsBossUnit(s.unit) and (not best or s.startedAt < A.slots[best].startedAt) then
+            best = i
+        end
+        if not bestBoss or s.startedAt < A.slots[bestBoss].startedAt then
+            bestBoss = i
+        end
+    end
+    return best or bestBoss
+end
+
+-- Show the alert. spell, icon, startMs, endMs, who may be secret: they are only
+-- handed to SetText / SetTexture / SetMinMaxValues.
+local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, slot)
+    local b = F.BossDB()
+    local style = b.style
+    if A.shownStyle and A.shownStyle ~= style then
+        HideAll()
+    end
+    local i = slot or PickSlot(unit)
+    local f = Frame(style, i)
+    PlaceFrame(style, i)
+    PaintColor(style)
+    f.spellText:SetText(spell)
+    -- Claude 0.6.0 nit 4: the fallback only when the icon is plainly nil (the
+    -- Plain tag never compares a secret).
+    local _, iconTag = Plain(icon)
+    if iconTag == "nil" then
+        f.icon:SetTexture(FALLBACK_ICON)
+    else
+        f.icon:SetTexture(icon)
+    end
+    if f.unitText then
+        f.unitText:SetText(who)
+    end
+    if f.kindText then
+        f.kindText:SetText(kind == "channel" and "channeling" or "casting")
+    end
+    local s, sTag = Plain(startMs)
+    local e, eTag = Plain(endMs)
+    local mode
+    if sTag == "ok" and eTag == "ok" and type(s) == "number" and type(e) == "number" and e > s then
+        mode = "plain"
+        f.bar:SetMinMaxValues(s, e)
+    elseif sTag == "secret" or eTag == "secret" then
+        local ok = pcall(f.bar.SetMinMaxValues, f.bar, startMs, endMs)
+        mode = ok and "secret" or "sweep"
+        if not ok then
+            f.bar:SetMinMaxValues(0, 1)
+        end
+    else
+        mode = "sweep"
+        f.bar:SetMinMaxValues(0, 1)
+    end
+    -- time left is shown only for plain times (set each frame in OnAlertUpdate)
+    f.timeText:SetText("")
+    A.slots[i] = {
+        unit = unit, kind = kind, style = style, startedAt = Now(), barMode = mode,
+        endMs = (mode == "plain") and e or nil, test = isTest == true, slot = i,
+    }
+    A.active = A.slots[i]
+    A.shownStyle = style
+    f:Show()
+    if style == "edge" and A.edge then
+        A.edge:Show()
+    end
+    f:SetScript("OnUpdate", OnAlertUpdate)
+    OnAlertUpdate(f)
+    PlayFlashSound()
+    return f
+end
+F.BossShowAlert = ShowAlert
+
+local function StopAlert(unit)
+    for i = 1, BP.SLOTS do
+        local act = A.slots[i]
+        if act and not act.test and act.unit == unit and not act.fadeAt then
+            act.fadeAt = Now()
+        end
+    end
+end
+
+-- Shown slots (plain copies) for the sim and /frf boss.
+function F.BossSlots()
+    local out = {}
+    for i = 1, BP.SLOTS do
+        if A.slots[i] then
+            out[#out + 1] = A.slots[i]
+        end
+    end
+    return out
+end
+
+-- ---------------------------------------------------------------- debuffs on me
+local function BuildDebuffs()
+    local f = CreateFrame("Frame", PREFIX .. "Debuffs", UIParent)
+    f:SetFrameStrata("HIGH")
+    local R = BP.DEBUFF_INSIDE
+    f.rows = {}
+    for i = 1, BP.DEBUFF_MAX do
+        local dy = (i - 1) * BP.DEBUFF_PITCH
+        local row = CreateFrame("Frame", PREFIX .. "DebuffsRow" .. i, f)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -dy)
+        row:SetSize(BP.BASE.debuffs.w, BP.DEBUFF_ROW_H)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        Inside(row.icon, row, R.icon)
+        row.bar = NewBar(row, PREFIX .. "DebuffsBar" .. i)
+        Inside(row.bar, row, R.bar)
+        row.nameText = NewText(row.bar, GameFontHighlightSmall, "LEFT")
+        Inside(row.nameText, row, R.nameText)
+        row.timeText = NewText(row.bar, GameFontHighlightSmall, "RIGHT")
+        Inside(row.timeText, row, R.timeText)
+        row:Hide()
+        f.rows[i] = row
+    end
+    MakeMovable(f, "debuffs", 1)
+    f:Hide()
+    D.frame = f
+    PlaceFrame("debuffs", 1)
+    PaintColor("debuffs")
+    return f
+end
+
+local function DebuffFrame()
+    return D.frame or BuildDebuffs()
+end
+F.BossDebuffFrame = function()
+    return D.frame
+end
+
+local function OnDebuffUpdate(f)
+    local now = Now()
+    if D.test and D.testUntil and now >= D.testUntil then
+        HideDebuffFrame()
+        if F.BossDebuffsOn() then
+            D.dirty = true
+            F.BossScanDebuffs()
+        end
+        return
+    end
+    local busy = false
+    for i, st in pairs(D.rows) do
+        local row = f.rows[i]
+        if st.mode == "plain" then
+            local left = st.endAt - now
+            if left < 0 then
+                left = 0
+            else
+                busy = true
+            end
+            row.bar:SetValue(left)
+            row.timeText:SetText(string.format("%.0fs", left))
+        elseif st.mode == "sweep" then
+            busy = true
+            local x = ((now - st.since) * 0.8) % 2
+            row.bar:SetValue(x <= 1 and x or 2 - x)
+        end
+    end
+    if not busy and not D.test then
+        f:SetScript("OnUpdate", nil)
+    end
+end
+
+-- One shown debuff. name, icon, duration and expirationTime may be secret:
+-- they only go to SetText / SetTexture; timing math only on plain numbers.
+local function ShowDebuffRow(i, aura)
+    local f = DebuffFrame()
+    local row = f.rows[i]
+    local name = Field(aura, "name")
+    local icon = Field(aura, "icon")
+    local dur = Field(aura, "duration")
+    local exp = Field(aura, "expirationTime")
+    row.nameText:SetText(name)
+    local _, iconTag = Plain(icon)
+    if iconTag == "nil" then
+        row.icon:SetTexture(FALLBACK_ICON)
+    else
+        row.icon:SetTexture(icon)
+    end
+    local d, dTag = Plain(dur)
+    local x, xTag = Plain(exp)
+    local now = Now()
+    if dTag == "ok" and xTag == "ok" and type(d) == "number" and type(x) == "number" and d > 0 and x > 0 then
+        row.bar:SetMinMaxValues(0, d)
+        local left = x - now
+        if left < 0 then
+            left = 0
+        end
+        row.bar:SetValue(left)
+        row.timeText:SetText(string.format("%.0fs", left))
+        D.rows[i] = { mode = "plain", endAt = x }
+    elseif dTag == "secret" or xTag == "secret" then
+        -- secret times: a sweeping bar, no time text
+        row.bar:SetMinMaxValues(0, 1)
+        row.bar:SetValue(0)
+        row.timeText:SetText("")
+        D.rows[i] = { mode = "sweep", since = now }
+    else
+        -- no duration (lasts until removed): a full bar
+        row.bar:SetMinMaxValues(0, 1)
+        row.bar:SetValue(1)
+        row.timeText:SetText("")
+        D.rows[i] = { mode = "none" }
+    end
+    row:Show()
+end
+
+local function ShowDebuffStrip(n)
+    local f = DebuffFrame()
+    local b = F.BossDB()
+    for i = n + 1, BP.DEBUFF_MAX do
+        local row = f.rows[i]
+        row.nameText:SetText("")
+        row.timeText:SetText("")
+        row:Hide()
+        D.rows[i] = nil
+    end
+    D.shown = n
+    if n == 0 then
+        f:SetScript("OnUpdate", nil)
+        f:Hide()
+        return
+    end
+    PlaceFrame("debuffs", 1)
+    PaintColor("debuffs")
+    f:SetAlpha(b.opacity)
+    f:Show()
+    f:SetScript("OnUpdate", OnDebuffUpdate)
+    OnDebuffUpdate(f)
+end
+
+-- 0.6.2 (Claude should-fix 1): a refused / unreadable read holds the strip and
+-- tries again every BP.AURA_RETRY seconds (not only when combat ends). The one
+-- OnUpdate lives on the debuff event frame, only while held and Debuffs is on.
+local DebuffPump
+local function HoldDebuffs(reason)
+    D.blocked = true
+    D.lastResult = reason
+    D.retryAt = Now() + BP.AURA_RETRY
+    if D.frame then
+        HideDebuffFrame()
+    end
+    if F.BossDebuffsOn() then
+        debuffEv:SetScript("OnUpdate", DebuffPump)
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return "blocked"
+end
+
+-- Reads up to BP.DEBUFF_MAX debuffs on the player with the saved filter.
+function F.BossScanDebuffs()
+    D.dirty = false
+    if not F.BossDebuffsOn() or A.unlocked or D.test or D.blocked then
+        return "skip"
+    end
+    local wasHeld = type(D.lastResult) == "string" and D.lastResult:find("^held") ~= nil
+    local CU = _G.C_UnitAuras
+    local fn = type(CU) == "table" and CU.GetUnitAuras
+    if type(fn) ~= "function" then
+        D.lastResult = "no aura API"
+        ShowDebuffStrip(0)
+        return "noapi"
+    end
+    local filter = BP.DebuffFilter(F.BossDB().debuffFilter)
+    D.scans = D.scans + 1
+    local ok, list = pcall(fn, "player", filter, BP.DEBUFF_MAX)
+    if not ok then
+        -- aura access refused (RequiresUnitAuraAccess): hold, retry in 2 s
+        return HoldDebuffs(BP.HELD_AURA)
+    end
+    local n = 0
+    local _, listTag = Plain(list)
+    if listTag == "secret" then
+        -- 0.6.2 (Claude nit): the whole list is secret; say so, retry in 2 s
+        return HoldDebuffs(BP.HELD_AURA_LIST)
+    end
+    if listTag == "ok" and type(list) == "table" then
+        for i = 1, BP.DEBUFF_MAX do
+            local aura, okf = Field(list, i)
+            local _, auraTag = Plain(aura)
+            if not okf or auraTag == "nil" then
+                break
+            end
+            n = n + 1
+            ShowDebuffRow(n, aura)
+        end
+    end
+    if n == 0 and not D.frame then
+        D.lastCount = 0
+        D.lastResult = "none"
+        if wasHeld and F.RefreshBossPanel then
+            F.RefreshBossPanel()
+        end
+        return "none"
+    end
+    ShowDebuffStrip(n)
+    if n > D.lastCount then
+        PlayFlashSound()
+    end
+    D.lastCount = n
+    D.lastResult = n .. " shown"
+    if wasHeld and F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return "ok"
+end
+
+-- One OnUpdate for both jobs: the one-shot read after a burst of UNIT_AURA
+-- (next frame) and the throttled retry while held. It removes itself when
+-- there is nothing left to do.
+DebuffPump = function(self)
+    if not F.BossDebuffsOn() then
+        self:SetScript("OnUpdate", nil)
+        return
+    end
+    if D.blocked then
+        D.dirty = false
+        if D.retryAt and Now() >= D.retryAt then
+            D.retryAt = nil
+            D.retries = D.retries + 1
+            D.blocked = false
+            F.BossScanDebuffs()
+        end
+    elseif D.dirty then
+        F.BossScanDebuffs()
+    end
+    if not D.blocked and not D.dirty then
+        self:SetScript("OnUpdate", nil)
+    end
+end
+
+debuffEv:SetScript("OnEvent", function(self, event, arg1)
+    if not F.BossDebuffsOn() then
+        F.BossApply()
+        return
+    end
+    if event == "UNIT_AURA" then
+        local unit, tag = Plain(arg1)
+        if tag == "ok" and unit ~= "player" then
+            return
+        end
+    else
+        -- combat ended / loading screen: aura reads may work again
+        D.blocked = false
+        D.retryAt = nil
+    end
+    -- many UNIT_AURA in one frame: read once, on the next frame. While held
+    -- the pump only waits for its 2 s retry.
+    if not D.blocked and not D.dirty then
+        D.dirty = true
+        self:SetScript("OnUpdate", DebuffPump)
+    end
+end)
+
+function F.BossTestDebuffs()
+    HideDebuffFrame()
+    local f = DebuffFrame()
+    local now = Now()
+    local samples = {
+        { "Test: Shadow Vulnerability", 136207, 8 },
+        { "Test: Fear", 136183, 5 },
+        { "Test: Flame Buffet", 135807, 3 },
+    }
+    for i, s in ipairs(samples) do
+        local row = f.rows[i]
+        row.nameText:SetText(s[1])
+        row.icon:SetTexture(s[2])
+        row.bar:SetMinMaxValues(0, s[3])
+        D.rows[i] = { mode = "plain", endAt = now + s[3] }
+        row:Show()
+    end
+    D.test = true
+    D.testUntil = now + TEST_SECONDS
+    D.shown = #samples
+    PlaceFrame("debuffs", 1)
+    PaintColor("debuffs")
+    f:SetAlpha(F.BossDB().opacity)
+    f:Show()
+    f:SetScript("OnUpdate", OnDebuffUpdate)
+    OnDebuffUpdate(f)
+    PlayFlashSound()
+end
+
+-- ---------------------------------------------------------------- announce
+-- A real failure (no chat API, or the send itself erroring) counts toward the
+-- auto-off.
+local function Block(reason)
+    A.blocks = A.blocks + 1
+    A.lastResult = reason
+    if A.blocks >= BP.ANNOUNCE_BLOCKS then
+        local b = F.BossDB()
+        b.announce = "off"
+        A.blocks = 0
+        Say("boss raid announce is now off: raid chat failed " .. BP.ANNOUNCE_BLOCKS .. " times in a row (" .. reason .. "). Turn it back on in /frf boss.")
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return reason
+end
+
+-- 0.6.1 (Claude SF2): chat locked or addon chat restricted: skip this send
+-- without counting it; announce stays on.
+local function Hold(reason)
+    A.holds = A.holds + 1
+    A.lastResult = reason
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return reason
+end
+
+-- Sends the saved plain message. Never a cast or unit value. unit is the plain
+-- unit token of the cast (boss1-boss5 always; target / focus only with
+-- Announce trash, Claude SF1).
+function F.BossAnnounce(unit)
+    local b = F.BossDB()
+    local mode = b.announce
+    if mode ~= "raid" and mode ~= "raid_warning" then
+        A.lastResult = "off"
+        return "off"
+    end
+    if not BP.IsBossUnit(unit) and b.announceTrash ~= true then
+        A.lastResult = "not a boss unit"
+        return "notboss"
+    end
+    if PlainBool(IsInRaid) ~= true then
+        A.lastResult = "notraid"
+        return "notraid"
+    end
+    local now = Now()
+    if A.lastTry and now - A.lastTry < BP.ANNOUNCE_GAP then
+        A.lastResult = "throttle"
+        return "throttle"
+    end
+    local CI = _G.C_ChatInfo
+    if type(CI) ~= "table" or type(CI.SendChatMessage) ~= "function" then
+        A.lastTry = now
+        return Block("no chat API")
+    end
+    if type(CI.InChatMessagingLockdown) == "function" and PlainBool(CI.InChatMessagingLockdown) ~= false then
+        return Hold(BP.HELD_CHAT)
+    end
+    local restricted = CI.AreOutgoingAddonChatMessagesRestricted or _G.AreOutgoingAddonChatMessagesRestricted
+    if type(restricted) == "function" and PlainBool(restricted) ~= false then
+        return Hold(BP.HELD_RESTRICTED)
+    end
+    local chatType = "RAID"
+    if mode == "raid_warning" then
+        if PlainBool(_G.UnitIsGroupLeader, "player") == true or PlainBool(_G.UnitIsGroupAssistant, "player") == true then
+            chatType = "RAID_WARNING"
+        end
+    end
+    A.lastTry = now
+    local text = BP.CleanText(b.announceText)
+    local ok = pcall(CI.SendChatMessage, text, chatType)
+    if not ok then
+        return Block("send error")
+    end
+    A.blocks = 0
+    A.sent = A.sent + 1
+    A.lastResult = "sent " .. chatType
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return "sent"
+end
+
+-- ---------------------------------------------------------------- events
+local function Enemy(unit)
+    -- only enemies (a friendly target's heals are not boss abilities)
+    return PlainBool(_G.UnitCanAttack, "player", unit) ~= false
+end
+
+-- target / focus that is also boss1-boss5 (the bossN event owns that cast).
+-- 0.6.2 (Claude Q2): only a WATCHED bossN counts; an unwatched boss1 never
+-- flashes, so its target copy must not be dropped. Returns the bossN name when
+-- it is plainly the same unit, and whether any answer was unknown (secret,
+-- missing or erroring UnitIsUnit): then the same-moment rule decides.
+local function SameAsBoss(unit)
+    local watch = F.BossDB().watch
+    local unknown = false
+    for n = 1, 5 do
+        local bu = "boss" .. n
+        if watch[bu] == true then
+            local same = PlainBool(_G.UnitIsUnit, unit, bu)
+            if same == true then
+                return bu, false
+            elseif same == nil then
+                unknown = true
+            end
+        end
+    end
+    return nil, unknown
+end
+
+-- target / focus that looks like a boss without a boss token: skull level
+-- (-1) or a world boss. Unknown (secret) is not a boss: trash rules apply.
+local function BossLike(unit)
+    if PlainCall(_G.UnitLevel, unit) == -1 then
+        return true
+    end
+    return PlainCall(_G.UnitClassification, unit) == "worldboss"
+end
+
+-- A bossN slot that started this very moment (the same cast seen first on
+-- boss1, then on target).
+local function BossSlotStartedNow(now)
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and not s.test and BP.IsBossUnit(s.unit) and s.startedAt == now and not s.fadeAt then
+            return true
+        end
+    end
+    return false
+end
+
+-- Drops a target / focus slot that started this very moment (the same cast
+-- seen first on target, then on bossN).
+-- 0.6.2: not when UnitIsUnit plainly says they are different units.
+local function DropTwinAt(now, bossUnit)
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and not s.test and (s.unit == "target" or s.unit == "focus") and s.startedAt == now
+            and PlainBool(_G.UnitIsUnit, s.unit, bossUnit) ~= false then
+            HideSlot(i)
+        end
+    end
+end
+
+-- Should this unit's cast flash? Returns true and whether it is a boss unit.
+local function Wanted(unit)
+    local b = F.BossDB()
+    if BP.IsBossUnit(unit) then
+        return b.watch[unit] == true, true
+    end
+    if unit ~= "target" and unit ~= "focus" then
+        return false
+    end
+    if b.watch[unit] ~= true or not Enemy(unit) then
+        return false
+    end
+    local same, unknown = SameAsBoss(unit)
+    if same then
+        return false
+    end
+    if unknown and BossSlotStartedNow(Now()) then
+        return false
+    end
+    if b.trash ~= true and not BossLike(unit) then
+        return false
+    end
+    return true, false
+end
+
+local function OnCastStart(unit, kind)
+    -- Claude 0.6.0 nit 2: no real alerts while the drag preview is shown.
+    if A.unlocked then
+        return
+    end
+    local want, isBoss = Wanted(unit)
+    if not want then
+        return
+    end
+    local fn = (kind == "channel") and _G.UnitChannelInfo or _G.UnitCastingInfo
+    if type(fn) ~= "function" then
+        return
+    end
+    local ok, spell, _, icon, startMs, endMs = pcall(fn, unit)
+    if not ok then
+        F.Log("boss", "cast info error " .. unit)
+        return
+    end
+    -- a secret name is a cast; a plain nil is no cast (Plain never compares a secret)
+    local _, nameTag = Plain(spell)
+    if nameTag == "nil" then
+        return
+    end
+    local okn, who = pcall(UnitName, unit)
+    if not okn then
+        who = nil
+    end
+    if isBoss then
+        DropTwinAt(Now(), unit)
+    end
+    ShowAlert(unit, kind, spell, icon, startMs, endMs, who, false)
+    F.BossAnnounce(unit)
+end
+
+bossEv:SetScript("OnEvent", function(_, event, arg1)
+    if not F.BossOn() then
+        F.BossApply()
+        return
+    end
+    if event == "PLAYER_TARGET_CHANGED" then
+        -- only the target's own slot; a boss1 slot stays (Claude nit 1)
+        StopAlert("target")
+        return
+    end
+    if event == "PLAYER_FOCUS_CHANGED" then
+        StopAlert("focus")
+        return
+    end
+    local unit, tag = Plain(arg1)
+    if tag ~= "ok" or type(unit) ~= "string" then
+        return
+    end
+    if event == "UNIT_SPELLCAST_START" then
+        OnCastStart(unit, "cast")
+    elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+        OnCastStart(unit, "channel")
+    else
+        StopAlert(unit)
+    end
+end)
+
+-- On: the events of what is on. Off: none, nothing shown, no OnUpdate.
+function F.BossApply()
+    if F.BossOn() then
+        if not A.eventsOn then
+            for i = 1, #CAST_EVENTS do
+                bossEv:RegisterEvent(CAST_EVENTS[i])
+            end
+            A.eventsOn = true
+        end
+    else
+        bossEv:UnregisterAllEvents()
+        A.eventsOn = false
+        local testing = false
+        for i = 1, BP.SLOTS do
+            if A.slots[i] and A.slots[i].test then
+                testing = true
+            end
+        end
+        if not A.unlocked and not testing then
+            HideAll()
+        end
+    end
+    if F.BossDebuffsOn() then
+        if not D.eventsOn then
+            if debuffEv.RegisterUnitEvent then
+                debuffEv:RegisterUnitEvent("UNIT_AURA", "player")
+            else
+                debuffEv:RegisterEvent("UNIT_AURA")
+            end
+            for i = 1, #DEBUFF_EVENTS do
+                debuffEv:RegisterEvent(DEBUFF_EVENTS[i])
+            end
+            D.eventsOn = true
+            D.blocked = false
+            D.dirty = true
+            F.BossScanDebuffs()
+        end
+    else
+        debuffEv:UnregisterAllEvents()
+        debuffEv:SetScript("OnUpdate", nil)
+        D.eventsOn = false
+        D.dirty = false
+        D.blocked = false
+        D.retryAt = nil
+        D.lastCount = 0
+        if not A.unlocked and not D.test then
+            HideDebuffFrame()
+        end
+    end
+end
+
+function F.BossStart()
+    F.BossApply()
+end
+
+function F.BossPlaceEverything()
+    for style in pairs(A.frames) do
+        PlaceAll(style)
+    end
+    if D.frame then
+        PlaceFrame("debuffs", 1)
+    end
+end
+
+-- ---------------------------------------------------------------- commands
+function F.SetBossEnabled(on)
+    F.BossDB().enabled = on and true or false
+    if not on then
+        if A.unlocked then
+            F.BossUnlock(false)
+        end
+        HideAll()
+    end
+    F.BossApply()
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+function F.SetBossDebuffs(on)
+    F.BossDB().debuffs = on and true or false
+    F.BossApply()
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+function F.SetBossDebuffFilter(key)
+    if not BP.IsDebuffFilter(key) then
+        return false
+    end
+    F.BossDB().debuffFilter = key
+    D.blocked = false
+    -- 0.6.3 (Claude 0.6.2 nit 1): clear the retry time too, as the combat-end /
+    -- loading-screen path does.
+    D.retryAt = nil
+    D.lastCount = 0
+    if F.BossDebuffsOn() then
+        F.BossScanDebuffs()
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return true
+end
+
+function F.SetBossTrash(on)
+    F.BossDB().trash = on and true or false
+    if not on then
+        StopAlert("target")
+        StopAlert("focus")
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+function F.SetBossAnnounceTrash(on)
+    F.BossDB().announceTrash = on and true or false
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+-- Test Flash: 3 stacked casts (4, 3 and 2 s), so the stack and a slot ending
+-- while the others stay can be seen. With Debuffs on me on, its preview too.
+function F.BossTest()
+    if A.unlocked then
+        F.BossUnlock(false)
+    end
+    HideAll()
+    local now = Now() * 1000
+    local tests = {
+        { "Test: Shadow Cleave", 136197, TEST_SECONDS, "Test Boss 1" },
+        { "Test: Fear", 136183, TEST_SECONDS - 1, "Test Boss 2" },
+        { "Test: Flame Breath", 135807, TEST_SECONDS - 2, "Test Boss 3" },
+    }
+    for i, t in ipairs(tests) do
+        ShowAlert("test" .. i, "cast", t[1], t[2], now, now + t[3] * 1000, t[4], true, i)
+    end
+    if F.BossDebuffsOn() then
+        F.BossTestDebuffs()
+    end
+end
+
+function F.BossUnlock(on)
+    A.unlocked = on and true or false
+    local b = F.BossDB()
+    HideAll()
+    HideDebuffFrame()
+    if not A.unlocked then
+        if F.BossDebuffsOn() then
+            F.BossScanDebuffs()
+        end
+        if F.RefreshBossPanel then
+            F.RefreshBossPanel()
+        end
+        return
+    end
+    local style = b.style
+    for i = 1, BP.SLOTS do
+        local f = Frame(style, i)
+        PlaceFrame(style, i)
+        PaintColor(style)
+        f.spellText:SetText(i == 1 and "Drag me: Shadow Cleave" or ("Stack slot " .. i))
+        f.icon:SetTexture(136197)
+        if f.unitText then
+            f.unitText:SetText("Boss name")
+        end
+        if f.kindText then
+            f.kindText:SetText("casting")
+        end
+        f.bar:SetMinMaxValues(0, 1)
+        f.bar:SetValue(0.6)
+        f.timeText:SetText("2.3s")
+        f:SetAlpha(i == 1 and b.opacity or b.opacity * 0.5)
+        f.unlockBox:Show()
+        if i == 1 then
+            f:EnableMouse(true)
+            f.grip:Show()
+            f.sizeText:SetText(BP.ScaleText(style, b.scale))
+            f.sizeText:Show()
+        end
+        f:Show()
+    end
+    if style == "edge" and A.edge then
+        A.edge:SetAlpha(b.opacity * 0.6)
+        A.edge:Show()
+    end
+    A.shownStyle = style
+    -- the debuff strip preview (its own place)
+    local d = DebuffFrame()
+    PlaceFrame("debuffs", 1)
+    PaintColor("debuffs")
+    for i = 1, BP.DEBUFF_MAX do
+        local row = d.rows[i]
+        row.nameText:SetText(i == 1 and "Drag me: Debuffs on me" or ("Debuff " .. i))
+        row.icon:SetTexture(136207)
+        row.bar:SetMinMaxValues(0, 1)
+        row.bar:SetValue(0.5)
+        row.timeText:SetText("6s")
+        row:Show()
+    end
+    d:SetAlpha(b.opacity)
+    d:EnableMouse(true)
+    d.grip:Show()
+    d.sizeText:SetText(BP.ScaleText("debuffs", b.debuffScale))
+    d.sizeText:Show()
+    d.unlockBox:Show()
+    d:Show()
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+function F.SetBossStyle(style)
+    if not BP.IsStyle(style) then
+        return false
+    end
+    local b = F.BossDB()
+    b.style = style
+    local wasUnlocked = A.unlocked
+    HideAll()
+    if wasUnlocked then
+        F.BossUnlock(true)
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    return true
+end
+
+function F.SetBossScale(v)
+    local b = F.BossDB()
+    b.scale = BP.RoundScale(v)
+    F.BossPlaceEverything()
+    for style, list in pairs(A.frames) do
+        local f = list[1]
+        if f and f.sizeText then
+            f.sizeText:SetText(BP.ScaleText(style, b.scale))
+        end
+    end
+end
+
+function F.SetBossColor(r, g, bl)
+    local b = F.BossDB()
+    local c = { BP.Clamp(r, 0, 1), BP.Clamp(g, 0, 1), BP.Clamp(bl, 0, 1) }
+    if not (c[1] and c[2] and c[3]) then
+        return
+    end
+    b.color = c
+    for style in pairs(A.frames) do
+        PaintColor(style)
+    end
+    if D.frame then
+        PaintColor("debuffs")
+    end
+end
+
+function F.SetBossAnnounce(mode)
+    if not BP.IsAnnounce(mode) then
+        return false
+    end
+    local b = F.BossDB()
+    b.announce = mode
+    A.blocks = 0
+    if mode ~= "off" then
+        Say("boss raid announce: " .. BP.ANNOUNCE_LABELS[mode] .. ". Only your message is sent (never the spell name), for boss1-boss5 casts, in a raid, at most once every " .. BP.ANNOUNCE_GAP .. " seconds.")
+    end
+    return true
+end
+
+function F.SetBossAnnounceText(s)
+    local b = F.BossDB()
+    b.announceText = BP.CleanText(s)
+    return b.announceText
+end
+
+function F.ResetBossAlert()
+    local b0 = F.BossDB()
+    local keepOn, keepDebuffs = b0.enabled == true, b0.debuffs == true
+    local d = BP.Defaults()
+    d.enabled = keepOn
+    d.debuffs = keepDebuffs
+    F.db.bossAlert = d
+    A.unlocked = false
+    HideAll()
+    HideDebuffFrame()
+    F.BossPlaceEverything()
+    for style in pairs(A.frames) do
+        PaintColor(style)
+    end
+    if D.frame then
+        PaintColor("debuffs")
+    end
+    F.BossApply()
+    if keepDebuffs then
+        F.BossScanDebuffs()
+    end
+end
+
+local function OnOff(word)
+    if word == "on" then
+        return true
+    end
+    if word == "off" then
+        return false
+    end
+    return nil
+end
+
+function F.BossCommand(rest)
+    rest = (rest or ""):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
+    if rest == "" then
+        if F.ToggleBossPanel then
+            F.ToggleBossPanel()
+        end
+        return
+    end
+    if rest == "on" then
+        F.SetBossEnabled(true)
+        Say("boss cast flash on.")
+        return
+    end
+    if rest == "off" then
+        F.SetBossEnabled(false)
+        Say("boss cast flash off. Nothing runs" .. (F.BossDebuffsOn() and " (Debuffs on me is still on)." or "."))
+        return
+    end
+    if rest == "toggle" then
+        F.BossCommand(F.BossOn() and "off" or "on")
+        return
+    end
+    if rest == "test" then
+        F.BossTest()
+        return
+    end
+    if rest == "test debuffs" or rest == "test debuff" then
+        F.BossTestDebuffs()
+        return
+    end
+    if rest == "unlock" then
+        F.BossUnlock(true)
+        Say("boss flash and debuff strip unlocked: drag them, pull a corner grip to resize. /frf boss lock when done.")
+        return
+    end
+    if rest == "lock" then
+        F.BossUnlock(false)
+        Say("boss flash locked.")
+        return
+    end
+    if rest == "reset" then
+        F.ResetBossAlert()
+        Say("boss flash settings reset (on/off kept).")
+        return
+    end
+    local word = rest:match("^trash (%a+)$")
+    if word and OnOff(word) ~= nil then
+        F.SetBossTrash(OnOff(word))
+        Say("trash casts (Target/Focus enemies that are not bosses): " .. word .. ".")
+        return
+    end
+    word = rest:match("^announce trash (%a+)$")
+    if word and OnOff(word) ~= nil then
+        F.SetBossAnnounceTrash(OnOff(word))
+        Say("announce trash (Target/Focus casts): " .. word .. ". boss1-boss5 casts are always announced when announce is on.")
+        return
+    end
+    word = rest:match("^debuffs? (%a+)$")
+    if word and OnOff(word) ~= nil then
+        F.SetBossDebuffs(OnOff(word))
+        Say("debuffs on me: " .. word .. ".")
+        return
+    end
+    if word and BP.IsDebuffFilter(word) then
+        F.SetBossDebuffFilter(word)
+        Say("debuffs on me shows: " .. BP.DEBUFF_FILTER_LABELS[word] .. ".")
+        return
+    end
+    local style = rest:match("^style (%a+)$")
+    if style then
+        if F.SetBossStyle(style) then
+            Say("boss flash style: " .. BP.STYLE_LABELS[style] .. ".")
+        else
+            Say("unknown style. Try /frf boss style edge, banner or compact.")
+        end
+        return
+    end
+    Say("unknown boss command. Try /frf boss on, off, test, unlock, lock, reset, style edge|banner|compact, trash on|off, announce trash on|off, debuffs on|off|raid|cc|all, test debuffs.")
+end
+
+-- ---------------------------------------------------------------- panel
+local panel
+local ui = { units = {}, styles = {}, swatches = {}, announce = {}, filters = {} }
+local refreshing = false
+
+local function Place(obj, rect)
+    obj:ClearAllPoints()
+    obj:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+    obj:SetSize(rect.w, rect.h)
+end
+
+local function MakeText(rect, font, justify)
+    local fs = panel:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(font or GameFontHighlightSmall)
+    fs:SetJustifyH(justify or "LEFT")
+    Place(fs, rect)
+    if rect.label then
+        fs:SetText(rect.label)
+    end
+    return fs
+end
+
+local function MakeButton(name, rect, onClick)
+    local b = CreateFrame("Button", name, panel)
+    b:EnableMouse(true)
+    if b.RegisterForClicks then
+        b:RegisterForClicks("LeftButtonUp")
+    end
+    Place(b, rect)
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.10, 0.12, 0.15, 1)
+    b.bg = bg
+    local fs = b:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(GameFontHighlightSmall)
+    fs:SetPoint("CENTER")
+    fs:SetText(rect.label or "")
+    b.label = fs
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function MakeCheck(name, rect, onClick)
+    local b = CreateFrame("Button", name, panel)
+    b:EnableMouse(true)
+    if b.RegisterForClicks then
+        b:RegisterForClicks("LeftButtonUp")
+    end
+    Place(b, rect)
+    local box = b:CreateTexture(nil, "ARTWORK")
+    box:SetSize(16, 16)
+    box:SetPoint("LEFT", b, "LEFT", 0, 0)
+    box:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local check = b:CreateFontString(nil, "OVERLAY")
+    check:SetFontObject(GameFontHighlight)
+    check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    b.check = check
+    local fs = b:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(GameFontNormal)
+    fs:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    fs:SetWidth(rect.w - 24)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    fs:SetText(rect.label or "")
+    b.label = fs
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function SetCheck(b, on)
+    if b and b.check then
+        local want = on and "X" or ""
+        if b.check:GetText() ~= want then
+            b.check:SetText(want)
+        end
+    end
+end
+
+local function Select(b, on)
+    if b and b.bg then
+        if on then
+            b.bg:SetColorTexture(0.42, 0.30, 0.08, 1)
+        else
+            b.bg:SetColorTexture(0.10, 0.12, 0.15, 1)
+        end
+    end
+end
+
+local function MakeSlider(name, rect, lo, hi, step, onChange)
+    local s = CreateFrame("Slider", name, panel)
+    Place(s, rect)
+    s:EnableMouse(true)
+    s:SetOrientation("HORIZONTAL")
+    s:SetMinMaxValues(lo, hi)
+    s:SetValueStep(step)
+    s:SetObeyStepOnDrag(true)
+    local track = s:CreateTexture(nil, "BACKGROUND")
+    track:SetPoint("LEFT", s, "LEFT", 0, 0)
+    track:SetPoint("RIGHT", s, "RIGHT", 0, 0)
+    track:SetHeight(6)
+    track:SetColorTexture(0.22, 0.22, 0.26, 1)
+    local thumb = s:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(10, 16)
+    thumb:SetColorTexture(0.94, 0.86, 0.58, 1)
+    s:SetThumbTexture(thumb)
+    s:SetScript("OnValueChanged", function(_, value)
+        if refreshing then
+            return
+        end
+        local v = Plain(value)
+        if type(v) == "number" then
+            onChange(v)
+        end
+    end)
+    return s
+end
+
+local function RefreshPanel()
+    if not panel then
+        return
+    end
+    refreshing = true
+    local b = F.BossDB()
+    SetCheck(ui.enable, b.enabled)
+    for i, u in ipairs(BP.UNITS) do
+        SetCheck(ui.units[i], b.watch[u])
+    end
+    for i, s in ipairs(BP.STYLES) do
+        Select(ui.styles[i], b.style == s)
+    end
+    for i, a in ipairs(BP.ANNOUNCE) do
+        Select(ui.announce[i], b.announce == a)
+    end
+    for i, k in ipairs(BP.DEBUFF_FILTERS) do
+        Select(ui.filters[i], b.debuffFilter == k)
+    end
+    SetCheck(ui.trash, b.trash)
+    SetCheck(ui.announceTrash, b.announceTrash)
+    SetCheck(ui.debuffsOn, b.debuffs)
+    ui.scale:SetValue(b.scale)
+    ui.scaleValue:SetText(BP.ScaleText(b.style, b.scale))
+    ui.opacity:SetValue(b.opacity)
+    ui.opacityValue:SetText(tostring(math.floor(b.opacity * 100 + 0.5)) .. "%")
+    ui.duration:SetValue(b.duration)
+    ui.durationValue:SetText(string.format("%.1f s pulse", b.duration))
+    SetCheck(ui.pulse, b.pulse)
+    SetCheck(ui.sound, b.sound)
+    ui.unlock.label:SetText(A.unlocked and "Lock" or "Unlock / Drag & Resize")
+    if ui.text and not (ui.text.HasFocus and ui.text:HasFocus()) then
+        ui.text:SetText(b.announceText)
+    end
+    -- 0.6.2: the line comes from BP.StatusText (layout_qc measures its worst
+    -- case) and wraps to 2 lines.
+    local n = 0
+    for _, u in ipairs(BP.UNITS) do
+        if b.watch[u] then
+            n = n + 1
+        end
+    end
+    local line = BP.StatusText({
+        enabled = b.enabled, units = n, trash = b.trash, announceLabel = BP.ANNOUNCE_LABELS[b.announce],
+        -- 0.6.1 (Claude SF2): a held send shows here
+        announceHeld = (b.announce ~= "off" and type(A.lastResult) == "string" and A.lastResult:find("^held")) and A.lastResult or nil,
+        debuffs = b.debuffs,
+        debuffHeld = D.blocked and (type(D.lastResult) == "string" and D.lastResult:find("^held") and D.lastResult or BP.HELD_AURA) or nil,
+    })
+    ui.status:SetText(line)
+    ui.statusLine = line
+    refreshing = false
+end
+F.RefreshBossPanel = function()
+    if panel and panel:IsShown() then
+        RefreshPanel()
+    end
+end
+
+local function OpenColorPicker()
+    local CPF = _G.ColorPickerFrame
+    if type(CPF) ~= "table" or type(CPF.SetupColorPickerAndShow) ~= "function" then
+        Say("the color picker is not available; use one of the color squares.")
+        return
+    end
+    local c = F.BossDB().color
+    local prev = { c[1], c[2], c[3] }
+    local info = {
+        r = c[1], g = c[2], b = c[3], hasOpacity = false,
+        swatchFunc = function()
+            local ok, r, g, bl = pcall(CPF.GetColorRGB, CPF)
+            if ok then
+                F.SetBossColor(Plain(r), Plain(g), Plain(bl))
+            end
+        end,
+        cancelFunc = function()
+            F.SetBossColor(prev[1], prev[2], prev[3])
+        end,
+    }
+    pcall(CPF.SetupColorPickerAndShow, CPF, info)
+end
+
+local function BuildPanel()
+    if panel then
+        return
+    end
+    local r = BP.PanelRects()
+    panel = CreateFrame("Frame", PANEL, UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetClampedToScreen(true)
+    panel:SetMovable(true)
+    panel:EnableMouse(true)
+    panel:SetSize(r.window.w, r.window.h)
+    panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    panel:Hide()
+    if type(_G.UISpecialFrames) == "table" then
+        local frames, found = _G.UISpecialFrames, false
+        for i = 1, #frames do
+            if frames[i] == PANEL then
+                found = true
+            end
+        end
+        if not found then
+            frames[#frames + 1] = PANEL
+        end
+    end
+    local bg = panel:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
+    local titleBar = CreateFrame("Frame", PANEL .. "Title", panel)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        panel:StartMoving()
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        panel:StopMovingOrSizing()
+    end)
+    Place(titleBar, r.titleBar)
+    local tbg = titleBar:CreateTexture(nil, "ARTWORK")
+    tbg:SetAllPoints()
+    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    local title = titleBar:CreateFontString(nil, "OVERLAY")
+    title:SetFontObject(GameFontNormal)
+    title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
+    title:SetText("Boss alerts (boss cast flash, debuffs on me)")
+    local closeBtn = MakeButton(PANEL .. "Close", { x = r.close.x, y = r.close.y, w = r.close.w, h = r.close.h, label = "X" }, function()
+        panel:Hide()
+    end)
+    if closeBtn.SetFrameLevel and titleBar.GetFrameLevel then
+        closeBtn:SetFrameLevel((titleBar:GetFrameLevel() or 1) + 5)
+    end
+    ui.close = closeBtn
+
+    ui.enable = MakeCheck(PANEL .. "Enable", r.enable, function()
+        F.SetBossEnabled(not F.BossOn())
+        RefreshPanel()
+    end)
+    ui.trash = MakeCheck(PANEL .. "Trash", r.trash, function()
+        F.SetBossTrash(not F.BossDB().trash)
+        RefreshPanel()
+    end)
+    MakeText(r.watchLabel, GameFontNormal)
+    for i, rect in ipairs(r.units) do
+        ui.units[i] = MakeCheck(PANEL .. "Unit" .. i, rect, function()
+            local b = F.BossDB()
+            b.watch[rect.key] = not b.watch[rect.key]
+            RefreshPanel()
+        end)
+    end
+    MakeText(r.styleLabel, GameFontNormal)
+    for i, rect in ipairs(r.styles) do
+        ui.styles[i] = MakeButton(PANEL .. "Style" .. i, rect, function()
+            F.SetBossStyle(rect.key)
+            RefreshPanel()
+        end)
+    end
+    MakeText(r.scaleLabel, GameFontNormal)
+    ui.scale = MakeSlider(PANEL .. "Scale", r.scale, BP.SCALE_MIN, BP.SCALE_MAX, BP.SCALE_STEP, function(v)
+        F.SetBossScale(v)
+        RefreshPanel()
+    end)
+    ui.scaleValue = MakeText(r.scaleValue, GameFontHighlightSmall)
+    MakeText(r.opacityLabel, GameFontNormal)
+    ui.opacity = MakeSlider(PANEL .. "Opacity", r.opacity, BP.OPACITY_MIN, BP.OPACITY_MAX, 0.05, function(v)
+        F.BossDB().opacity = BP.Clamp(v, BP.OPACITY_MIN, BP.OPACITY_MAX)
+        RefreshPanel()
+    end)
+    ui.opacityValue = MakeText(r.opacityValue, GameFontHighlightSmall)
+    MakeText(r.durationLabel, GameFontNormal)
+    ui.duration = MakeSlider(PANEL .. "Duration", r.duration, BP.DURATION_MIN, BP.DURATION_MAX, 0.1, function(v)
+        F.BossDB().duration = BP.Clamp(v, BP.DURATION_MIN, BP.DURATION_MAX)
+        RefreshPanel()
+    end)
+    ui.durationValue = MakeText(r.durationValue, GameFontHighlightSmall)
+    MakeText(r.colorLabel, GameFontNormal)
+    for i, rect in ipairs(r.swatches) do
+        local c = BP.COLORS[i]
+        local sw = CreateFrame("Button", PANEL .. "Swatch" .. i, panel)
+        sw:EnableMouse(true)
+        Place(sw, rect)
+        local t = sw:CreateTexture(nil, "ARTWORK")
+        t:SetAllPoints()
+        t:SetColorTexture(c[1], c[2], c[3], 1)
+        sw:SetScript("OnClick", function()
+            F.SetBossColor(c[1], c[2], c[3])
+            RefreshPanel()
+        end)
+        ui.swatches[i] = sw
+    end
+    ui.custom = MakeButton(PANEL .. "Custom", r.custom, OpenColorPicker)
+    ui.pulse = MakeCheck(PANEL .. "Pulse", r.pulse, function()
+        local b = F.BossDB()
+        b.pulse = not b.pulse
+        RefreshPanel()
+    end)
+    ui.sound = MakeCheck(PANEL .. "Sound", r.sound, function()
+        local b = F.BossDB()
+        b.sound = not b.sound
+        RefreshPanel()
+    end)
+    ui.unlock = MakeButton(PANEL .. "Unlock", r.unlock, function()
+        F.BossUnlock(not A.unlocked)
+        RefreshPanel()
+    end)
+    ui.test = MakeButton(PANEL .. "Test", r.test, function()
+        F.BossTest()
+    end)
+    ui.reset = MakeButton(PANEL .. "Reset", r.reset, function()
+        F.ResetBossAlert()
+        RefreshPanel()
+    end)
+    local uh = MakeText(r.unlockHelp, GameFontDisableSmall)
+    uh:SetWordWrap(false)
+    MakeText(r.announceLabel, GameFontNormal)
+    for i, rect in ipairs(r.announce) do
+        ui.announce[i] = MakeButton(PANEL .. "Announce" .. i, rect, function()
+            F.SetBossAnnounce(rect.key)
+            RefreshPanel()
+        end)
+    end
+    ui.announceTrash = MakeCheck(PANEL .. "AnnounceTrash", r.announceTrash, function()
+        F.SetBossAnnounceTrash(not F.BossDB().announceTrash)
+        RefreshPanel()
+    end)
+    MakeText(r.textLabel, GameFontNormal)
+    local box = CreateFrame("EditBox", PANEL .. "Text", panel)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(BP.TEXT_MAX)
+    box:SetFontObject(ChatFontNormal or GameFontHighlight)
+    box:EnableMouse(true)
+    Place(box, r.text)
+    local boxBg = box:CreateTexture(nil, "BACKGROUND")
+    boxBg:SetAllPoints()
+    boxBg:SetColorTexture(0.04, 0.04, 0.05, 1)
+    if box.SetTextInsets then
+        box:SetTextInsets(6, 6, 0, 0)
+    end
+    box:SetScript("OnMouseDown", function(self)
+        self:SetFocus()
+    end)
+    box:SetScript("OnEnterPressed", function(self)
+        self:SetText(F.SetBossAnnounceText(self:GetText()))
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+        self:SetText(F.BossDB().announceText)
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+        self:SetText(F.SetBossAnnounceText(self:GetText()))
+    end)
+    ui.text = box
+    ui.debuffsOn = MakeCheck(PANEL .. "Debuffs", r.debuffsOn, function()
+        F.SetBossDebuffs(not F.BossDebuffsOn())
+        RefreshPanel()
+    end)
+    for i, rect in ipairs(r.filters) do
+        ui.filters[i] = MakeButton(PANEL .. "Filter" .. i, rect, function()
+            F.SetBossDebuffFilter(rect.key)
+            RefreshPanel()
+        end)
+    end
+    ui.testDebuff = MakeButton(PANEL .. "TestDebuff", r.testDebuff, function()
+        F.BossTestDebuffs()
+    end)
+    local note = MakeText(r.note, GameFontDisableSmall)
+    note:SetWordWrap(true)
+    note:SetJustifyV("TOP")
+    local slash = MakeText(r.slash, GameFontDisableSmall)
+    slash:SetWordWrap(false)
+    ui.status = MakeText(r.status, GameFontHighlightSmall)
+    ui.status:SetWordWrap(true)
+    ui.status:SetJustifyV("TOP")
+    F.bossPanel = panel
+    F.bossUI = ui
+end
+
+function F.OpenBossPanel()
+    BuildPanel()
+    RefreshPanel()
+    panel:Show()
+    if panel.Raise then
+        panel:Raise()
+    end
+end
+
+function F.ToggleBossPanel()
+    if panel and panel:IsShown() then
+        panel:Hide()
+        return
+    end
+    F.OpenBossPanel()
+end

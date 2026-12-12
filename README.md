@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.4.2
+# Forever Raid Frames 0.6.8
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
 
@@ -14,7 +14,13 @@ Compact raid and party frames for **World of Warcraft Forever** (interface 16001
 - Spell buttons on/off for the whole strip, for Ret or Prot: `/frf spells on`, `/frf spells off`, `/frf spells toggle`, the options checkbox, or the icon menu row. Off leaves only the health squares, and the squares keep click-to-target. In combat the change is saved and applied when combat ends.
 - A colored outline on a square when that player has a debuff you can remove.
 - Split groups: each raid group (or class block) can be its own small window that you drag anywhere.
+- Main and split group windows keep their place as screen fractions across UI scale changes.
 - Cooldown flash and proc alerts (Infusion of Light) in the middle of the screen, only in combat and only in a party or raid, with size, opacity and position settings.
+- Right-click menu on each square: Pin to own frame / Unpin, Set focus, Spell buttons for this player, Pinned frames. Ctrl + right-click sets focus in combat.
+- Pinned frames: up to 10 separate pinned frames, each moved by itself, places saved as screen fractions; lock, re-place, size 50-200%, per-pin spell buttons. Pinned only hides the full raid window and keeps the pinned frames.
+- Ret rotation helper (off by default, Retribution Paladin): a 3 x 3 grid of click-to-cast buttons with a gold glow on the next spell in combat and notices for Echoes of Command, stuns and Exorcism on undead or demons. The addon never casts by itself.
+- Boss cast flash (off by default): shows boss casts with icon, name, caster and cast bar, up to 3 stacked, with styles, size, colors and sound; optional Trash casts, raid announce and a Debuffs on me strip.
+- Showing and hiding in combat: a left-click on the minimap icon shows or hides the frames in combat too, and two key bindings (Key Bindings > Forever Raid Frames) do the same. The floating "Raid" and "Pins" buttons are hidden by default and can be shown from the icon menu row "Raid / Pins buttons".
 - Minimap button: left-click shows or hides the frames, right-click opens a menu with every window and its slash command.
 - On/off switch: when off, the addon does nothing.
 - Slash commands: `/frf` and `/raidframes`. `/frf help` lists them all.

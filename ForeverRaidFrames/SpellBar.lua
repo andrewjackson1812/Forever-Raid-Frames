@@ -265,6 +265,15 @@ F.CLEANSE_GLOW_PX = 3
 local function MakeSpellButton(i, k, parent, prefix)
     local btn = CreateFrame("Button", (prefix or "ForeverRaidFramesSpell") .. i .. "_" .. k, parent or F.container, "SecureActionButtonTemplate")
     btn:RegisterForClicks("AnyUp")
+    -- 0.6.3 (Tim, Dec 11 2026: no spell button cast when clicked): the client runs
+    -- an addon secure action button on mouse-down when the ActionButtonUseKeyDown
+    -- CVar is on and on mouse-up when it is off (SecureTemplates.lua
+    -- SecureActionButton_OnClick; addon buttons never get isSecureAction). With
+    -- only up-clicks registered, key-down players got nothing. useOnKeyDown =
+    -- false makes the click run on mouse-up whatever the CVar says, the same as a
+    -- mouse click on Blizzard's own action buttons (ActionButton.lua
+    -- TriggerSecureClick passes isSecureAction = true). Set once, out of combat.
+    btn:SetAttribute("useOnKeyDown", false)
     local edge = btn:CreateTexture(nil, "BACKGROUND")
     edge:SetAllPoints()
     edge:SetColorTexture(0.05, 0.05, 0.06, 1)
