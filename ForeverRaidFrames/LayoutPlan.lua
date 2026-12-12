@@ -596,8 +596,36 @@ function L.NameBudget(frameSize, classBarW)
     return budget, m.nameSize or 11
 end
 
+-- Byte index just after one UTF-8 character starting at i. A broken byte is
+-- one character so a bad name cannot loop. Continuation bytes are not a cut.
+local function Utf8Next(s, i)
+    local b = s:byte(i)
+    if not b then
+        return nil
+    end
+    local len = 1
+    if b >= 240 and b <= 247 then
+        len = 4
+    elseif b >= 224 and b <= 239 then
+        len = 3
+    elseif b >= 192 and b <= 223 then
+        len = 2
+    end
+    if i + len - 1 > #s then
+        return i + 1
+    end
+    for j = 1, len - 1 do
+        local c = s:byte(i + j)
+        if not c or c < 128 or c >= 192 then
+            return i + 1
+        end
+    end
+    return i + len
+end
+
 -- Shorten a plain name so it stays inside budget pixels. A capital is about
--- 0.62em in the small game font. Names that fit are returned unchanged.
+-- 0.62em in the small game font. The cut is on a character, never mid-letter
+-- (an accented name is more than one byte). Names that fit are unchanged.
 function L.FitName(name, widthPx, fontPx)
     if type(name) ~= "string" or name == "" then
         return ""
@@ -612,13 +640,20 @@ function L.FitName(name, widthPx, fontPx)
     if maxChars < 1 then
         maxChars = 1
     end
-    if #name <= maxChars then
+    local stops = {}
+    local i = 1
+    while i <= #name do
+        local n = Utf8Next(name, i)
+        stops[#stops + 1] = n - 1
+        i = n
+    end
+    if #stops <= maxChars then
         return name
     end
     if maxChars == 1 then
         return "."
     end
-    return name:sub(1, maxChars - 1) .. "."
+    return name:sub(1, stops[maxChars - 1]) .. "."
 end
 
 function L.TitleBar(frameSize, windowW)

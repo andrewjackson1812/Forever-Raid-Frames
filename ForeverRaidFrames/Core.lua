@@ -127,6 +127,8 @@ end
 -- Private tooltip. Secure buttons must not drive the global GameTooltip:
 -- that taints Blizzard tooltips in combat. This frame is ours, on UIParent.
 local ownTip
+local TIP_MAX = 280
+
 local function EnsureOwnTip()
     if ownTip or type(CreateFrame) ~= "function" then
         return ownTip
@@ -141,6 +143,25 @@ local function EnsureOwnTip()
     local bg = ownTip:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.06, 0.06, 0.05, 0.96)
+    local function edgeLine(a, b, w, h)
+        local e = ownTip:CreateTexture(nil, "BORDER")
+        e:SetPoint(a)
+        e:SetPoint(b)
+        if w then
+            e:SetWidth(w)
+        end
+        if h then
+            e:SetHeight(h)
+        end
+        e:SetColorTexture(0.78, 0.70, 0.39, 1)
+        return e
+    end
+    ownTip._edges = {
+        edgeLine("TOPLEFT", "TOPRIGHT", nil, 1),
+        edgeLine("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1),
+        edgeLine("TOPLEFT", "BOTTOMLEFT", 1, nil),
+        edgeLine("TOPRIGHT", "BOTTOMRIGHT", 1, nil),
+    }
     ownTip._lines = {}
     return ownTip
 end
@@ -176,19 +197,49 @@ function F.ShowOwnTip(owner, lines)
         end
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", tip, "TOPLEFT", 8, y)
+        if fs.SetWordWrap then
+            fs:SetWordWrap(false)
+        end
+        if fs.SetWidth then
+            fs:SetWidth(0)
+        end
         fs:SetText(text)
         if fs.SetTextColor then
-            fs:SetTextColor(r or 1, g or 1, b or 1, 1)
+            local cr = (type(r) == "number") and r or 1
+            local cg = (type(g) == "number") and g or 1
+            local cb = (type(b) == "number") and b or 1
+            fs:SetTextColor(cr, cg, cb, 1)
         end
         fs:Show()
-        local w = 80
+        local measured = 80
         if fs.GetStringWidth then
-            w = PlainNumber(fs:GetStringWidth(), 80)
+            measured = PlainNumber(fs:GetStringWidth(), 80)
+        end
+        local w = measured
+        local rowH = 14
+        if w > TIP_MAX then
+            w = TIP_MAX
+            if fs.SetWordWrap then
+                fs:SetWordWrap(true)
+            end
+            if fs.SetWidth then
+                fs:SetWidth(TIP_MAX)
+            end
+            local rows = math.ceil(measured / TIP_MAX)
+            if rows < 1 then
+                rows = 1
+            end
+            rowH = 14 * rows
+        elseif fs.SetWidth and measured > 0 then
+            if fs.SetWordWrap then
+                fs:SetWordWrap(false)
+            end
+            fs:SetWidth(measured)
         end
         if w > width then
             width = w
         end
-        y = y - 14
+        y = y - rowH
     end
     tip:SetSize(width + 16, -y + 8)
     tip:ClearAllPoints()

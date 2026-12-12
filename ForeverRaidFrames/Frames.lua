@@ -13,6 +13,8 @@ local MAX = (L and L.MAX_UNITS) or 40
 local buttons = {}
 -- 0.4.0 fix: defined below (used by the drag handlers above it).
 local SavePlaceFraction
+local SaveRootDrag
+local SaveGroupDrag
 local classHeaders = {}
 local root, titleBar, titleText, optionsBtn, closeBtn, container
 
@@ -58,25 +60,15 @@ local function EnsureRoot()
     end)
     titleBar:SetScript("OnDragStop", function()
         root._frfDragging = false
-        root:StopMovingOrSizing()
+        -- Lockdown already dropped the drag in StopFrameDrags. Do not call
+        -- StopMovingOrSizing on a protected window once combat has started.
         if F.InLockdown() then
             return
         end
-        local point, _, relPoint, x, y = root:GetPoint(1)
-        local p, pTag = Plain(point)
-        local rp, rpTag = Plain(relPoint)
-        local px, xTag = Plain(x)
-        local py, yTag = Plain(y)
-        if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok" then
-            F.db.point = p
-            F.db.relPoint = rp
-            F.db.x = px
-            F.db.y = py
-            -- 0.4.0 fix: the place as a screen fraction (the way pins save it).
-            F.db.mainPos = {}
-            SavePlaceFraction(root, F.db.mainPos)
-            F.Save()
+        if root.StopMovingOrSizing then
+            root:StopMovingOrSizing()
         end
+        SaveRootDrag()
     end)
 
     titleText = titleBar:CreateFontString(nil, "OVERLAY")
@@ -810,18 +802,30 @@ F.groupWins = groupWins
 
 -- PLAYER_REGEN_DISABLED, while a drag is still allowed to stop. Matches
 -- Pins.lua StopPinDrags: do not call StopMovingOrSizing once lockdown is on.
+-- The place is saved the same way a mouse-up would, so the window does not
+-- jump back when combat ends.
 function F.StopFrameDrags()
     if root and root._frfDragging then
         root._frfDragging = false
-        if not F.InLockdown() and root.StopMovingOrSizing then
-            root:StopMovingOrSizing()
+        if not F.InLockdown() then
+            if root.StopMovingOrSizing then
+                root:StopMovingOrSizing()
+            end
+            if SaveRootDrag then
+                SaveRootDrag()
+            end
         end
     end
     for _, gw in pairs(groupWins) do
         if gw._frfDragging then
             gw._frfDragging = false
-            if not F.InLockdown() and gw.StopMovingOrSizing then
-                gw:StopMovingOrSizing()
+            if not F.InLockdown() then
+                if gw.StopMovingOrSizing then
+                    gw:StopMovingOrSizing()
+                end
+                if SaveGroupDrag then
+                    SaveGroupDrag(gw)
+                end
             end
         end
     end
@@ -882,25 +886,13 @@ local function EnsureGroupWindow(col)
     end)
     handle:SetScript("OnDragStop", function()
         gw._frfDragging = false
-        gw:StopMovingOrSizing()
-        if F.InLockdown() or not gw._key or not gw.GetPoint then
+        if F.InLockdown() then
             return
         end
-        local point, _, relPoint, x, y = gw:GetPoint(1)
-        local p, pTag = Plain(point)
-        local rp, rpTag = Plain(relPoint)
-        local px, xTag = Plain(x)
-        local py, yTag = Plain(y)
-        if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
-            and type(px) == "number" and type(py) == "number" then
-            F.db.groupPos = F.db.groupPos or {}
-            local entry = { point = p, relPoint = rp, x = px, y = py }
-            F.db.groupPos[gw._key] = entry
-            -- 0.4.0 fix: plus the place as a screen fraction.
-            SavePlaceFraction(gw, entry)
-            F.Save()
-            F.Log("group", "moved " .. gw._key)
+        if gw.StopMovingOrSizing then
+            gw:StopMovingOrSizing()
         end
+        SaveGroupDrag(gw)
     end)
     gw.handle = handle
     groupWins[col] = gw
@@ -961,6 +953,47 @@ SavePlaceFraction = function(f, entry)
         F.Log("place", string.format("fraction %.4f %.4f", fx, fy))
     else
         entry.fx, entry.fy = nil, nil
+    end
+end
+
+-- Where a drag let go. Shared by mouse-up and by combat cancelling the drag.
+SaveRootDrag = function()
+    if not root or not F.db or not root.GetPoint then
+        return
+    end
+    local point, _, relPoint, x, y = root:GetPoint(1)
+    local p, pTag = Plain(point)
+    local rp, rpTag = Plain(relPoint)
+    local px, xTag = Plain(x)
+    local py, yTag = Plain(y)
+    if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok" then
+        F.db.point = p
+        F.db.relPoint = rp
+        F.db.x = px
+        F.db.y = py
+        F.db.mainPos = {}
+        SavePlaceFraction(root, F.db.mainPos)
+        F.Save()
+    end
+end
+
+SaveGroupDrag = function(gw)
+    if not gw or not gw._key or not gw.GetPoint or not F.db then
+        return
+    end
+    local point, _, relPoint, x, y = gw:GetPoint(1)
+    local p, pTag = Plain(point)
+    local rp, rpTag = Plain(relPoint)
+    local px, xTag = Plain(x)
+    local py, yTag = Plain(y)
+    if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
+        and type(px) == "number" and type(py) == "number" then
+        F.db.groupPos = F.db.groupPos or {}
+        local entry = { point = p, relPoint = rp, x = px, y = py }
+        F.db.groupPos[gw._key] = entry
+        SavePlaceFraction(gw, entry)
+        F.Save()
+        F.Log("group", "moved " .. gw._key)
     end
 end
 

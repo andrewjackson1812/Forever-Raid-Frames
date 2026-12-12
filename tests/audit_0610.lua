@@ -139,6 +139,14 @@ local function widget(kind)
             elseif key == "SetHeight" then
                 self._h = a
                 return
+            elseif key == "SetWordWrap" then
+                self._wrap = a
+                return
+            elseif key == "SetFrameStrata" then
+                self._strata = a
+                return
+            elseif key == "GetFrameStrata" then
+                return self._strata
             elseif key == "GetWidth" then
                 return self._w
             elseif key == "GetHeight" then
@@ -566,6 +574,49 @@ run("pin catcher", function()
     _G.__guids.raid1 = "Guid-Tanky"
     F.UpdatePins()
     check(catcher:IsShown() == false, "matching guid hides the catcher")
+    check(catcher._strata == "MEDIUM", "click catcher strata is MEDIUM")
+end)
+
+-- ---------------------------------------------------------------- utf-8 names
+run("utf-8 fit name", function()
+    local L = _G.ForeverRaidFrames_Layout
+    -- Ärwendolïn: Ä and ï are two bytes each. 10 characters, 12 bytes.
+    local name = "\195\132rwendol\195\175n"
+    local function valid_utf8(s)
+        local i = 1
+        while i <= #s do
+            local b = s:byte(i)
+            local len = 1
+            if b >= 240 and b <= 247 then
+                len = 4
+            elseif b >= 224 and b <= 239 then
+                len = 3
+            elseif b >= 192 and b <= 223 then
+                len = 2
+            elseif b >= 128 then
+                return false
+            end
+            if i + len - 1 > #s then
+                return false
+            end
+            for j = 1, len - 1 do
+                local c = s:byte(i + j)
+                if not c or c < 128 or c >= 192 then
+                    return false
+                end
+            end
+            i = i + len
+        end
+        return true
+    end
+    -- Width that fits 11 characters. A byte cut would split ï (byte 11 of 12).
+    local fitted = L.FitName(name, 76, 11)
+    check(fitted == name, "Ärwendolïn is kept whole when the characters fit")
+    check(valid_utf8(fitted), "kept name is valid UTF-8")
+    local cut = L.FitName(name, 16, 11)
+    check(cut == "\195\132.", "cut keeps the whole first letter, got " .. tostring(cut))
+    check(valid_utf8(cut), "truncated Ärwendolïn is valid UTF-8")
+    check(cut ~= (name:sub(1, 1) .. "."), "cut does not keep a broken first byte")
 end)
 
 -- ---------------------------------------------------------------- drag cancel
@@ -575,13 +626,36 @@ run("drag cancel", function()
     local root = F.root
     local title = F.titleBar
     local start = title._scripts.OnDragStart
+    local stop = title._scripts.OnDragStop
     check(type(start) == "function", "title drag start exists")
+    root:SetPoint("TOPLEFT", _G.UIParent, "TOPLEFT", 15, -25)
     start()
     check(root._frfDragging == true, "main window drag flag set")
     local before = root._stopped
     F.StopFrameDrags()
     check(root._frfDragging == false, "drag flag cleared")
     check(root._stopped == before + 1, "StopMovingOrSizing called as combat starts")
+    check(F.db.x == 15 and F.db.y == -25, "drag cancel saved the window point")
+    check(F.db.point == "TOPLEFT", "drag cancel saved the anchor")
+    local gw = _G.CreateFrame("Frame", "ForeverRaidFramesGroupDragTest")
+    gw._key = "g9"
+    gw._frfDragging = true
+    gw:SetPoint("TOPLEFT", _G.UIParent, "TOPLEFT", 40, -80)
+    F.groupWins[9] = gw
+    F.StopFrameDrags()
+    check(F.db.groupPos and F.db.groupPos.g9 and F.db.groupPos.g9.x == 40, "group drag cancel saved x")
+    check(F.db.groupPos.g9.y == -80, "group drag cancel saved y")
+    _G.__lock = true
+    root._frfDragging = true
+    local stopped = root._stopped
+    stop()
+    check(root._stopped == stopped, "OnDragStop skips StopMovingOrSizing in lockdown")
+    gw._frfDragging = true
+    local gstopped = gw._stopped
+    gw._scripts = gw._scripts or {}
+    F.StopFrameDrags()
+    check(gw._stopped == gstopped, "StopFrameDrags skips StopMovingOrSizing in lockdown")
+    _G.__lock = false
 end)
 
 -- ---------------------------------------------------------------- overflow log
@@ -618,6 +692,27 @@ run("bindings xml", function()
     check(bodies == 2, "two bindings, got " .. tostring(bodies))
     check(not xml:find("\n%s*%-%- Toggle", 1) , "lua comment is not inside a binding")
     check(xml:find("<Binding ", 1, true) ~= nil, "binding elements present")
+end)
+
+-- ---------------------------------------------------------------- tooltip border and wrap
+run("own tip border and wrap", function()
+    local owner = _G.CreateFrame("Frame", "ForeverRaidFramesTipOwner")
+    local long = string.rep("Holy Shock ", 30)
+    F.ShowOwnTip(owner, { long, { "Short line", 0.6, 0.75, 1 } })
+    local tip = _G.ForeverRaidFramesOwnTip
+    check(tip ~= nil, "private tooltip exists")
+    check(type(tip._edges) == "table" and #tip._edges == 4, "tooltip has four border edges")
+    local thin = 0
+    for i = 1, #tip._edges do
+        if tip._edges[i]._w == 1 or tip._edges[i]._h == 1 then
+            thin = thin + 1
+        end
+    end
+    check(thin == 4, "each border edge is 1 px")
+    check(tip._w ~= nil and tip._w <= 296, "tooltip width is capped, got " .. tostring(tip._w))
+    check(tip._lines[1]._wrap == true, "long line word-wraps")
+    check(tip._lines[1]._w == 280, "wrapped line width is the max")
+    check(tip._lines[2]._wrap == false, "short line does not wrap")
 end)
 
 -- ---------------------------------------------------------------- tooltip not global

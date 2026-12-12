@@ -20,7 +20,7 @@
 - A target whose enemy check is secret is not treated as an enemy by the boss
   cast flash. A secret cast bar does not call SetValue again after the client
   refuses it.
-- The two key bindings no longer carry a fake default key.
+- Key binding descriptions moved to XML comments.
 - A raid group with a sixth player is reported in `/frf log` instead of
   disappearing quietly. Long names in the compact squares are shortened so
   they stay clear of the percent.

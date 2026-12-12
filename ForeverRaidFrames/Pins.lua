@@ -595,7 +595,9 @@ local function EnsureWin(slot)
     -- cannot heal whoever moved into that slot. It is not a secure frame.
     local catcher = CreateFrame("Frame", "ForeverRaidFramesPinCatch" .. slot, f)
     catcher:EnableMouse(true)
-    catcher:SetFrameStrata("HIGH")
+    -- MEDIUM, same as the pin. HIGH would paint the shade over bags and other
+    -- MEDIUM windows. The catcher still sits above the square by frame level.
+    catcher:SetFrameStrata("MEDIUM")
     local shade = catcher:CreateTexture(nil, "OVERLAY")
     shade:SetAllPoints()
     shade:SetColorTexture(0.02, 0.02, 0.02, 0.35)

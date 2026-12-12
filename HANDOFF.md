@@ -31,7 +31,16 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - Boss `Enemy` requires `UnitCanAttack == true`. Secret cast bars `pcall` `SetValue` and stop after a refusal.
 - `Bindings.xml` binding elements are empty. Descriptions are XML comments.
 - A sixth player in a raid group is logged as `layout` / `not shown`.
-- Compact names use `L.NameBudget` / `L.FitName`.
+- Compact names use `L.NameBudget` / `L.FitName`. The cut is on a UTF-8 character, so an accented letter is not split.
+- The click catcher needs a plain name or a plain GUID in combat. If both are secret, it cannot tell the occupant changed and leaves the square clickable, the same as 0.6.9.
+- `UnitCanAttack == true` is required before a target or focus cast counts as an enemy. If that check is secret in combat, Trash cast flashes for target and focus are skipped. `boss1` through `boss5` do not use that check.
+
+## Checks on 0.6.10
+- `luac5.1 -p` on all 19 Lua files: 0 errors.
+- `luacheck` 1.1.2, Lua 5.1: 0 errors, 0 unused, shadow, or unreachable warnings. Remaining warnings are WoW globals (`W113`).
+- Bytecode `SETGLOBAL`: 0 across 19 files.
+- British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.
+- `lua5.1 tests/audit_0610.lua`: 14779 checks, 0 failures (14705 per-line forbidden-pattern scans, 74 behavior checks). Covers secret health, percent, cast name, group size, and GetTime; the pin click-catcher; `UNIT_HEALTH` not scanning debuffs; `Enemy` false on nil or secret; empty binding elements; UTF-8 `"Ärwendolïn"`; drag-cancel saving the point and skipping `StopMovingOrSizing` in lockdown; click-catcher strata `MEDIUM`; tooltip border and wrap.
 
 ## Checks on 0.6.9 (historical)
 - `luac -p ForeverRaidFrames/MinimapButton.lua`: pass.
@@ -45,7 +54,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 
 ## Install rules
 - WoW must be closed. A WoW addon install needs only Tim's plain OK (no code).
-- Do not delete or replace symlinks that belong to other addons.
+- Do not delete or replace `AddOns/ForeverAHPrices/Data.lua`. After every install, confirm that file is still a symlink and that the link resolves.
 - Never overwrite WTF (SavedVariables) files.
 - Release order (Tim, Dec 11, 2026 19:45 EST): once a version is installed, update the shared Drive copy first, then push it to GitHub.
 - Review order (Tim, Dec 10, 2026 19:33 EST): send a WoW addon version to Claude for review before installing it.
