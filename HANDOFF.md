@@ -21,7 +21,10 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-See `CHANGELOG.md` for 0.5.0 through 0.6.7.
+## 0.6.9 (not installed)
+- Minimap tooltip clipping: the tooltip is clamped to the screen, opens leftward when the button is on the right half (or a rightward tip would leave the window), and opens upward when a downward tip would leave the bottom. Unreadable or secret button coordinates open leftward, for the default top-right minimap. No saved data changes. Not installed yet.
+
+See `CHANGELOG.md` for 0.5.0 through 0.6.8.
 
 ## Checks on 0.6.8 (box, changed files + install safety)
 raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS (45), raidframes_pinned PASS (136), raidframes_off_idle PASS, raidframes_lockdown PASS (9), layout_qc PASS (42), minimap_button PASS, package_safety PASS (23 files), taint PASS, global_taint PASS, luacheck PASS (0 warnings / 0 errors), toc_load_lines PASS (19), toc_interface PASS (16001), american_spelling PASS.
@@ -43,10 +46,10 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.5.0 | Ret rotation helper; Pinned only; secure in-combat toggles | installed Dec 11, 2026 02:10:54 EST |
 | 0.6.0 to 0.6.7 | Boss cast flash and later fixes (see CHANGELOG.md) | install times not recorded here |
 | 0.6.8 | Cooldown flash scan no longer restarted by the Raid / Pins buttons change in combat with the frames on | installed; box hash list saved Dec 11, 2026 15:49 EST |
+| 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not installed |
 
 ## Open items
-- **Minimap tooltip clipping (for 0.6.9):** on Dec 11, 2026 Tim reported that the minimap icon tooltip still goes off screen when the icon is on the right side of the minimap. In `MinimapButton.lua` the tooltip opens to the right (`TOPLEFT` anchored to the button's `BOTTOMLEFT`) and is not clamped to the screen. Planned fix: clamp it to the screen and open it leftward when the icon is on the right half (and upward near the bottom). Not fixed in 0.6.8.
-- Tim's in-game check of 0.6.8.
+- Tim's in-game check of 0.6.8, then of 0.6.9 (minimap tooltip) once it is installed.
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.

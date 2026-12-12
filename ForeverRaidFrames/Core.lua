@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.8 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.9 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.8"
+F.VERSION = "0.6.9"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false

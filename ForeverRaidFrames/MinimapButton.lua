@@ -211,15 +211,72 @@ local function LayoutTip()
     tip:SetSize(width + 20, -y + 10)
 end
 
+-- One geometry read. pcall so a secret value that errors the getter is
+-- skipped; Plain so a secret that comes back as a value is never compared.
+local function Axis(frame, method)
+    if not frame or type(frame[method]) ~= "function" then
+        return nil
+    end
+    local ok, a = pcall(frame[method], frame)
+    if not ok then
+        return nil
+    end
+    a = Plain(a)
+    if type(a) ~= "number" then
+        return nil
+    end
+    return a
+end
+
+-- 0.6.9: the tooltip used to grow rightward from the button and run off the
+-- right edge of the window. Open left when the button is on the right half
+-- (or a rightward tip would pass the window edge), and open upward when a
+-- downward tip would pass the bottom. Missing or secret coordinates fall
+-- back to opening left, which fits the default minimap in the top-right.
+local function AnchorTip()
+    tip:ClearAllPoints()
+    if not btn then
+        return
+    end
+    local parent = _G.UIParent
+    local cx = Axis(btn, "GetCenter")
+    local left = Axis(btn, "GetLeft")
+    local right = Axis(btn, "GetRight")
+    local bottom = Axis(btn, "GetBottom")
+    local top = Axis(btn, "GetTop")
+    local sw = Axis(parent, "GetWidth")
+    local sh = Axis(parent, "GetHeight")
+    local tw = Axis(tip, "GetWidth")
+    local th = Axis(tip, "GetHeight")
+    local known = cx ~= nil and left ~= nil and right ~= nil and bottom ~= nil
+        and top ~= nil and sw ~= nil and sw > 0 and sh ~= nil and sh > 0
+        and tw ~= nil and th ~= nil
+    local openLeft = true
+    local flipUp = false
+    if known then
+        local overflowsRight = (left + 8 + tw) > sw
+        openLeft = (cx > sw / 2) or overflowsRight
+        flipUp = (bottom - 4 - th) < 0
+    end
+    if openLeft then
+        if flipUp then
+            tip:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", -8, 4)
+        else
+            tip:SetPoint("TOPRIGHT", btn, "BOTTOMRIGHT", -8, -4)
+        end
+    elseif flipUp then
+        tip:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 8, 4)
+    else
+        tip:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 8, -4)
+    end
+end
+
 local function ShowTip()
     if not tip or dragging then
         return
     end
     LayoutTip()
-    tip:ClearAllPoints()
-    if btn then
-        tip:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 8, -4)
-    end
+    AnchorTip()
     tip:Show()
 end
 
@@ -237,6 +294,9 @@ local function BuildTip()
     tip:SetSize(240, 120)
     tip:SetFrameStrata("TOOLTIP")
     tip:EnableMouse(false)
+    if tip.SetClampedToScreen then
+        tip:SetClampedToScreen(true)
+    end
     tip:Hide()
     local bg = tip:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
