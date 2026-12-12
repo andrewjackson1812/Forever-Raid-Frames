@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.9
+# Forever Raid Frames 0.6.10
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.10
+
+Combat health updates no longer trip on secret values. A pinned frame blocks clicks when that unit is no longer the pinned player. Health ticks do not rescan debuffs. Button tooltips are the addon's own, and a drag of the main window or a split group stops as combat starts.
 
 ## 0.6.9
 

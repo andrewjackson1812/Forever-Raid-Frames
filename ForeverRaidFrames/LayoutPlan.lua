@@ -581,6 +581,81 @@ function L.CellInner(frameSize)
     }
 end
 
+-- Pixels left for the name once the percent column (and an optional class bar)
+-- is reserved. Frames.lua anchors the name's right edge innerPad+28 from the
+-- cell's right edge. name.w from CellInner is the full inner width.
+function L.NameBudget(frameSize, classBarW)
+    local inner = L.CellInner(frameSize)
+    local m = L.Metrics(frameSize)
+    local bar = (type(classBarW) == "number" and classBarW > 0) and classBarW or 0
+    local pctCol = (m.innerPad or 0) + 28
+    local budget = inner.name.w - bar - pctCol
+    if budget < 24 then
+        budget = 24
+    end
+    return budget, m.nameSize or 11
+end
+
+-- Byte index just after one UTF-8 character starting at i. A broken byte is
+-- one character so a bad name cannot loop. Continuation bytes are not a cut.
+local function Utf8Next(s, i)
+    local b = s:byte(i)
+    if not b then
+        return nil
+    end
+    local len = 1
+    if b >= 240 and b <= 247 then
+        len = 4
+    elseif b >= 224 and b <= 239 then
+        len = 3
+    elseif b >= 192 and b <= 223 then
+        len = 2
+    end
+    if i + len - 1 > #s then
+        return i + 1
+    end
+    for j = 1, len - 1 do
+        local c = s:byte(i + j)
+        if not c or c < 128 or c >= 192 then
+            return i + 1
+        end
+    end
+    return i + len
+end
+
+-- Shorten a plain name so it stays inside budget pixels. A capital is about
+-- 0.62em in the small game font. The cut is on a character, never mid-letter
+-- (an accented name is more than one byte). Names that fit are unchanged.
+function L.FitName(name, widthPx, fontPx)
+    if type(name) ~= "string" or name == "" then
+        return ""
+    end
+    if type(fontPx) ~= "number" or fontPx <= 0 then
+        fontPx = 11
+    end
+    if type(widthPx) ~= "number" or widthPx <= 0 then
+        widthPx = 48
+    end
+    local maxChars = math.floor(widthPx / (fontPx * 0.62))
+    if maxChars < 1 then
+        maxChars = 1
+    end
+    local stops = {}
+    local i = 1
+    while i <= #name do
+        local n = Utf8Next(name, i)
+        stops[#stops + 1] = n - 1
+        i = n
+    end
+    if #stops <= maxChars then
+        return name
+    end
+    if maxChars == 1 then
+        return "."
+    end
+    return name:sub(1, stops[maxChars - 1]) .. "."
+end
+
 function L.TitleBar(frameSize, windowW)
     local m = L.Metrics(frameSize)
     return {
@@ -847,6 +922,13 @@ function L.PlaceUnits(mode, units, order)
                     index = u.index,
                     classFile = L.ClassKey(u),
                 }
+            else
+                local msg = "not shown: " .. tostring(u.unit) .. " is player " .. tostring(row)
+                    .. " in group " .. tostring(col) .. " (only " .. tostring(rows) .. " fit)"
+                local FR = _G.ForeverRaidFrames
+                if FR and FR.Log then
+                    FR.Log("layout", msg)
+                end
             end
         end
     else

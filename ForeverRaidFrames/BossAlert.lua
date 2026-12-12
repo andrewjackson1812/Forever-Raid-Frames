@@ -88,9 +88,15 @@ local function Say(msg)
 end
 
 local function Now()
-    local t = GetTime and GetTime() or 0
-    local p = Plain(t)
-    return type(p) == "number" and p or 0
+    if type(GetTime) ~= "function" then
+        return 0
+    end
+    local t = GetTime()
+    local p, tag = Plain(t)
+    if tag == "ok" and type(p) == "number" then
+        return p
+    end
+    return 0
 end
 
 -- A plain boolean from a call, or nil when it errors or comes back secret.
@@ -711,8 +717,14 @@ local function OnAlertUpdate(f)
             act.fadeAt = now
         end
     elseif act.barMode == "secret" then
-        -- the client draws the fill from the secret min/max
-        f.bar:SetValue(nowMs)
+        -- Min and max are the secret cast times. A plain SetValue on top of
+        -- that range can be refused; try once, then leave the bar alone.
+        if not act.secretValueRefused then
+            local ok = pcall(f.bar.SetValue, f.bar, nowMs)
+            if not ok then
+                act.secretValueRefused = true
+            end
+        end
     else
         -- unknown times: a bar sweeping back and forth
         local x = (t * 0.8) % 2
@@ -1232,9 +1244,11 @@ end
 
 -- ---------------------------------------------------------------- events
 local function Enemy(unit)
-    -- only enemies (a friendly target's heals are not boss abilities)
-    return PlainBool(_G.UnitCanAttack, "player", unit) ~= false
+    -- only enemies (a friendly target's heals are not boss abilities).
+    -- Unknown, error, or secret is not an enemy.
+    return PlainBool(_G.UnitCanAttack, "player", unit) == true
 end
+F.BossUnitIsEnemy = Enemy
 
 -- target / focus that is also boss1-boss5 (the bossN event owns that cast).
 -- 0.6.2 (Claude Q2): only a WATCHED bossN counts; an unwatched boss1 never

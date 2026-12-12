@@ -314,30 +314,29 @@ local function MakeSpellButton(i, k, parent, prefix)
     btn._slotIndex = k
     btn:SetScript("OnEnter", function(self)
         local slot = F.resolvedSlots and F.resolvedSlots[self._slotIndex]
-        if not slot or not GameTooltip then
+        if not slot or not F.ShowOwnTip then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(slot.name or "")
+        local lines = { (type(slot.name) == "string") and slot.name or "" }
         if not slot.known then
-            GameTooltip:AddLine("Not known on this character.", 0.6, 0.6, 0.6)
+            lines[#lines + 1] = { "Not known on this character.", 0.6, 0.6, 0.6 }
         elseif slot.shiftOnly then
-            GameTooltip:AddLine("Shift + click to cast. A plain click does nothing.", 1, 0.82, 0)
+            lines[#lines + 1] = { "Shift + click to cast. A plain click does nothing.", 1, 0.82, 0 }
         elseif slot.greater then
-            GameTooltip:AddLine("Click: this player.", 0.8, 0.8, 0.8)
+            lines[#lines + 1] = { "Click: this player.", 0.8, 0.8, 0.8 }
             if slot.greater.known then
-                GameTooltip:AddLine("Shift + click: " .. tostring(slot.greater.name) .. " (whole class).", 0.6, 0.75, 1)
+                lines[#lines + 1] = { "Shift + click: " .. tostring(slot.greater.name) .. " (whole class).", 0.6, 0.75, 1 }
             else
-                GameTooltip:AddLine(tostring(slot.greater.name) .. " not known yet; Shift + click casts the regular blessing.", 0.6, 0.6, 0.6)
+                lines[#lines + 1] = { tostring(slot.greater.name) .. " not known yet; Shift + click casts the regular blessing.", 0.6, 0.6, 0.6 }
             end
         else
-            GameTooltip:AddLine("Click to cast on this player.", 0.8, 0.8, 0.8)
+            lines[#lines + 1] = { "Click to cast on this player.", 0.8, 0.8, 0.8 }
         end
-        GameTooltip:Show()
+        F.ShowOwnTip(self, lines)
     end)
     btn:SetScript("OnLeave", function()
-        if GameTooltip and GameTooltip.Hide then
-            GameTooltip:Hide()
+        if F.HideOwnTip then
+            F.HideOwnTip()
         end
     end)
     return btn

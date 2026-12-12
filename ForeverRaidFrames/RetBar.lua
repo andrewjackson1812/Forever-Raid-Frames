@@ -77,9 +77,15 @@ local function Field(t, k)
 end
 
 local function Now()
-    local t = GetTime and GetTime() or 0
-    local p = Plain(t)
-    return type(p) == "number" and p or 0
+    if type(GetTime) ~= "function" then
+        return 0
+    end
+    local t = GetTime()
+    local p, tag = Plain(t)
+    if tag == "ok" and type(p) == "number" then
+        return p
+    end
+    return 0
 end
 
 function F.RetDB()
@@ -364,10 +370,12 @@ local function QueryCast()
             return false
         end
         local first = res[2]
-        if first == nil then
+        -- Never compare first itself: a secret spell name errors on == nil.
+        -- A secret name still means a cast is happening.
+        local _, t = Plain(first)
+        if t == "nil" then
             return false
         end
-        local _, t = Plain(first)
         tag = t
         local ni, niTag = Plain(res[niIndex + 1])
         if niTag == "ok" and type(ni) == "boolean" then
@@ -468,22 +476,21 @@ local function Build()
         F.RetApplySecure()
     end)
     grip:SetScript("OnEnter", function(self)
-        if not GameTooltip then
+        if not F.ShowOwnTip then
             return
         end
         local r = F.RetDB()
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Ret rotation bar")
+        local lines = { "Ret rotation bar" }
         if r and r.lock then
-            GameTooltip:AddLine("Locked. /frf ret unlock to move it.", 0.8, 0.8, 0.8)
+            lines[#lines + 1] = { "Locked. /frf ret unlock to move it.", 0.8, 0.8, 0.8 }
         else
-            GameTooltip:AddLine("Drag here to move (out of combat). /frf ret lock", 0.8, 0.8, 0.8)
+            lines[#lines + 1] = { "Drag here to move (out of combat). /frf ret lock", 0.8, 0.8, 0.8 }
         end
-        GameTooltip:Show()
+        F.ShowOwnTip(self, lines)
     end)
     grip:SetScript("OnLeave", function()
-        if GameTooltip and GameTooltip.Hide then
-            GameTooltip:Hide()
+        if F.HideOwnTip then
+            F.HideOwnTip()
         end
     end)
     for i = 1, #RP.SPELLS do
@@ -515,17 +522,17 @@ local function Build()
         btn._key = def.key
         btn:SetScript("OnEnter", function(self)
             local r = resolved[self._key]
-            if not r or not GameTooltip then
+            if not r or not F.ShowOwnTip then
                 return
             end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(r.name or "")
-            GameTooltip:AddLine("Click to cast (highest rank you know).", 0.8, 0.8, 0.8)
-            GameTooltip:Show()
+            F.ShowOwnTip(self, {
+                (type(r.name) == "string") and r.name or "",
+                { "Click to cast (highest rank you know).", 0.8, 0.8, 0.8 },
+            })
         end)
         btn:SetScript("OnLeave", function()
-            if GameTooltip and GameTooltip.Hide then
-                GameTooltip:Hide()
+            if F.HideOwnTip then
+                F.HideOwnTip()
             end
         end)
         buttons[def.key] = btn

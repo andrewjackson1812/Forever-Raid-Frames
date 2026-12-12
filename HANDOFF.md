@@ -1,12 +1,11 @@
-# ForeverRaidFrames 0.6.8: handoff notes
+# ForeverRaidFrames 0.6.10: handoff notes
 
-Updated Dec 11, 2026 (EST, 24-hour) by Grok Bey. Key-free. Times are 24-hour EST.
+Updated Dec 12, 2026 (EST, 24-hour). Times are 24-hour EST.
 
 ## Current state
-- **Installed on Tim's Mac:** ForeverRaidFrames 0.6.8. The box copy of the installed-file hashes, saved Dec 11, 2026 15:49 EST, lists 23 files whose sha256 values are identical to the `ForeverRaidFrames/` folder in this repository.
-- **Where:** `/Volumes/WoW/World of Warcraft/_forever_/Interface/AddOns/ForeverRaidFrames` (the WoW Forever install on the external SSD).
-- **Package:** `ForeverRaidFrames-0.6.8.zip`, 140,115 bytes, sha256 `3a4fb99294d439c717c8ec98520249d52d261c7c9756ecec1634920d8b186ae7`, 23 files. TOC `## Version: 0.6.8`, `## Interface: 16001`. Saved data version 9.
-- **Key scan:** credential, key, token, password and private-path scan of all 23 addon files: 0 hits.
+- **Repo version:** ForeverRaidFrames 0.6.10. TOC `## Version: 0.6.10`, `## Interface: 16001`. Saved data version stays 9 (no migration).
+- **0.6.9** was the minimap tooltip clamp. **0.6.10** is the combat-safety and raid-update pass (secret health, pinned-frame click block, Ret cast check, health vs aura split, private tooltips, drag cancel, boss enemy check, cast bar, group size, key bindings, overflow log, short names).
+- Not installed from this handoff. Confirm in game before treating it as the live copy.
 
 ## What the addon does
 Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
@@ -21,10 +20,29 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-## 0.6.9 (not installed)
-- Minimap tooltip clipping: the tooltip is clamped to the screen, opens leftward when the button is on the right half (or a rightward tip would leave the window), and opens upward when a downward tip would leave the bottom. Button coordinates are converted into UIParent units with `GetEffectiveScale` (ratio 1 when the scale is missing, secret, or zero) before that choice. Unreadable or secret button coordinates open leftward, for the default top-right minimap. No saved data changes. Not installed yet.
+## 0.6.10 (this branch)
+- Secret `UnitHealth`, `UnitHealthMax`, `UnitHealthPercent`, `GetNumGroupMembers`, and `GetTime` results go through `Plain` before any fallback. Tag `"nil"` uses 0 or 1. Tag `"secret"` is passed through to the bar or skipped for math.
+- Pinned frames store a plain GUID at layout. A plain name or GUID mismatch shows `ForeverRaidFramesPinCatchN`, an insecure mouse-enabled frame over the square and the spell strip. It hides when the identity matches again. No `SetAttribute` in that path.
+- Ret `QueryCast` uses the `Plain` tag. `"nil"` is not casting. `"secret"` is casting.
+- `UNIT_HEALTH` / `UNIT_MAXHEALTH` call `F.UpdateUnit(unit, "health")`. Debuff scans stay on `UNIT_AURA` and on full refresh.
+- `F.Log` dedupes against the last entry before allocating.
+- Button mouseovers use `F.ShowOwnTip` (frame `ForeverRaidFramesOwnTip`). The minimap keeps its own tip.
+- `F.StopFrameDrags` runs on `PLAYER_REGEN_DISABLED`, same rule as pin drags.
+- Boss `Enemy` requires `UnitCanAttack == true`. Secret cast bars `pcall` `SetValue` and stop after a refusal.
+- `Bindings.xml` binding elements are empty. Descriptions are XML comments.
+- A sixth player in a raid group is logged as `layout` / `not shown`.
+- Compact names use `L.NameBudget` / `L.FitName`. The cut is on a UTF-8 character, so an accented letter is not split.
+- The click catcher needs a plain name or a plain GUID in combat. If both are secret, it cannot tell the occupant changed and leaves the square clickable, the same as 0.6.9.
+- `UnitCanAttack == true` is required before a target or focus cast counts as an enemy. If that check is secret in combat, Trash cast flashes for target and focus are skipped. `boss1` through `boss5` do not use that check.
 
-## Checks on 0.6.9 (this branch, Dec 12, 2026, not installed)
+## Checks on 0.6.10
+- `luac5.1 -p` on all 19 Lua files: 0 errors.
+- `luacheck` 1.1.2, Lua 5.1: 0 errors, 0 unused, shadow, or unreachable warnings. Remaining warnings are WoW globals (`W113`).
+- Bytecode `SETGLOBAL`: 0 across 19 files.
+- British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.
+- `lua5.1 tests/audit_0610.lua`: 14779 checks, 0 failures (14705 per-line forbidden-pattern scans, 74 behavior checks). Covers secret health, percent, cast name, group size, and GetTime; the pin click-catcher; `UNIT_HEALTH` not scanning debuffs; `Enemy` false on nil or secret; empty binding elements; UTF-8 `"Ärwendolïn"`; drag-cancel saving the point and skipping `StopMovingOrSizing` in lockdown; click-catcher strata `MEDIUM`; tooltip border and wrap.
+
+## Checks on 0.6.9 (historical)
 - `luac -p ForeverRaidFrames/MinimapButton.lua`: pass.
 - Placement script (not committed): 49 checks, 0 failures. Right side, left side, bottom-right, bottom-left, secret, nil, and erroring geometry, a left-half tip that would pass the right edge, minimap effective scale 1.25 against UIParent scale 1 (raw center on the left half of the window, opens left), minimap effective scale 0.8 (raw center on the right half, opens right), and a zero scale (ratio falls back to 1). `SetClampedToScreen(true)` after `BuildTip` and every `ShowTip`. Tooltip parent is `UIParent`.
 - `luacheck` 1.1.2 on `ForeverRaidFrames/MinimapButton.lua`: 0 errors, 1 pre-existing warning (`OnDragUpdate` unused argument `self`, unchanged by this fix).
@@ -36,9 +54,9 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 
 ## Install rules
 - WoW must be closed. A WoW addon install needs only Tim's plain OK (no code).
-- `AddOns/ForeverAHPrices/Data.lua` is a symlink to `/Users/tim/ForeverAHPrices/live/AddOns/ForeverAHPrices/Data.lua`. Never delete or replace it; after every install check it is still that link and resolves.
+- Do not delete or replace `AddOns/ForeverAHPrices/Data.lua`. After every install, confirm that file is still a symlink and that the link resolves.
 - Never overwrite WTF (SavedVariables) files.
-- Release order (Tim, Dec 11, 2026 19:45 EST): once a version is installed, update it in Google Drive first, then push it to GitHub.
+- Release order (Tim, Dec 11, 2026 19:45 EST): once a version is installed, update the shared Drive copy first, then push it to GitHub.
 - Review order (Tim, Dec 10, 2026 19:33 EST): send a WoW addon version to Claude for review before installing it.
 
 ## Version history
@@ -51,10 +69,11 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.5.0 | Ret rotation helper; Pinned only; secure in-combat toggles | installed Dec 11, 2026 02:10:54 EST |
 | 0.6.0 to 0.6.7 | Boss cast flash and later fixes (see CHANGELOG.md) | install times not recorded here |
 | 0.6.8 | Cooldown flash scan no longer restarted by the Raid / Pins buttons change in combat with the frames on | installed; box hash list saved Dec 11, 2026 15:49 EST |
-| 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not installed |
+| 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not recorded here |
+| 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel | not installed |
 
 ## Open items
-- Tim's in-game check of 0.6.8, then of 0.6.9 (minimap tooltip) once it is installed.
+- Tim's in-game check of 0.6.10 (combat health, a stale pinned frame, and the compact names).
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.
@@ -62,5 +81,4 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 - First number: stays 0 until Tim says the addon is finished.
 
 ## Where the copies live
-- **Drive Apps > WoW Addons > ForeverRaidFrames:** `Source/ForeverRaidFrames-0.6.8.zip` (id `1U7NT6RNu_8vQBZK5vN8H_xbPBjMpLkUv`), `versions/ForeverRaidFrames-0.6.8.zip` (id `1SrI3pcUl8UuDjBNRsqFLrlgX36ChUnWZ`), and `HANDOFF_NOTES.md` (id `1ru7HHDSQOQmxphrvElF2fGlf8Vnw1R6Q`).
-- **GitHub:** https://github.com/andrewjackson1812/Forever-Raid-Frames (public). Before this release its main branch was 0.4.2, commit `471edff0c40e2fba65d966705722d29ec429e852`.
+- **GitHub:** https://github.com/andrewjackson1812/Forever-Raid-Frames (public).

@@ -1,9 +1,7 @@
 <Bindings>
 	<!-- Secure click bindings: they press the addon's secure toggle buttons, so they work in combat. -->
-	<Binding name="CLICK ForeverRaidFramesSecureToggleRaid:LeftButton" header="FOREVERRAIDFRAMES">
-		-- Toggle raid frames
-	</Binding>
-	<Binding name="CLICK ForeverRaidFramesSecureTogglePins:LeftButton" header="FOREVERRAIDFRAMES">
-		-- Toggle pinned only
-	</Binding>
+	<!-- Toggle raid frames -->
+	<Binding name="CLICK ForeverRaidFramesSecureToggleRaid:LeftButton" header="FOREVERRAIDFRAMES"></Binding>
+	<!-- Toggle pinned only -->
+	<Binding name="CLICK ForeverRaidFramesSecureTogglePins:LeftButton"></Binding>
 </Bindings>
