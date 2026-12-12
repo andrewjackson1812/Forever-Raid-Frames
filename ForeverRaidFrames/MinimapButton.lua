@@ -211,43 +211,60 @@ local function LayoutTip()
     tip:SetSize(width + 20, -y + 10)
 end
 
--- One geometry read. pcall so a secret value that errors the getter is
--- skipped; Plain so a secret that comes back as a value is never compared.
-local function Axis(frame, method)
+-- Geometry read. pcall so a getter that errors is skipped; Plain so a secret
+-- value is never compared. PlaceMinimapSecure uses this same helper.
+local function Num(frame, method)
     if not frame or type(frame[method]) ~= "function" then
         return nil
     end
-    local ok, a = pcall(frame[method], frame)
+    local ok, a, b = pcall(frame[method], frame)
     if not ok then
         return nil
     end
-    a = Plain(a)
-    if type(a) ~= "number" then
+    a, b = Plain(a), Plain(b)
+    return a, b
+end
+
+local function ParentUnits(v, k)
+    if type(v) ~= "number" then
         return nil
     end
-    return a
+    return v * k
 end
 
 -- 0.6.9: the tooltip used to grow rightward from the button and run off the
 -- right edge of the window. Open left when the button is on the right half
 -- (or a rightward tip would pass the window edge), and open upward when a
--- downward tip would pass the bottom. Missing or secret coordinates fall
--- back to opening left, which fits the default minimap in the top-right.
+-- downward tip would pass the bottom. Button coordinates are in the button's
+-- effective scale (the minimap's); the window and the tooltip are in
+-- UIParent's. Convert with the same scale ratio PlaceMinimapSecure uses, and
+-- treat a missing, secret, or zero scale as 1. Missing or secret coordinates
+-- fall back to opening left, which fits the default minimap in the top-right.
 local function AnchorTip()
     tip:ClearAllPoints()
     if not btn then
         return
     end
     local parent = _G.UIParent
-    local cx = Axis(btn, "GetCenter")
-    local left = Axis(btn, "GetLeft")
-    local right = Axis(btn, "GetRight")
-    local bottom = Axis(btn, "GetBottom")
-    local top = Axis(btn, "GetTop")
-    local sw = Axis(parent, "GetWidth")
-    local sh = Axis(parent, "GetHeight")
-    local tw = Axis(tip, "GetWidth")
-    local th = Axis(tip, "GetHeight")
+    local bs = Num(btn, "GetEffectiveScale")
+    local us = Num(parent, "GetEffectiveScale")
+    local k = 1
+    if type(bs) == "number" and type(us) == "number" and bs > 0 and us > 0 then
+        k = bs / us
+    end
+    local cx = ParentUnits(Num(btn, "GetCenter"), k)
+    local left = ParentUnits(Num(btn, "GetLeft"), k)
+    local right = ParentUnits(Num(btn, "GetRight"), k)
+    local bottom = ParentUnits(Num(btn, "GetBottom"), k)
+    local top = ParentUnits(Num(btn, "GetTop"), k)
+    local sw = Num(parent, "GetWidth")
+    local sh = Num(parent, "GetHeight")
+    local tw = Num(tip, "GetWidth")
+    local th = Num(tip, "GetHeight")
+    if type(sw) ~= "number" then sw = nil end
+    if type(sh) ~= "number" then sh = nil end
+    if type(tw) ~= "number" then tw = nil end
+    if type(th) ~= "number" then th = nil end
     local known = cx ~= nil and left ~= nil and right ~= nil and bottom ~= nil
         and top ~= nil and sw ~= nil and sw > 0 and sh ~= nil and sh > 0
         and tw ~= nil and th ~= nil
@@ -504,18 +521,6 @@ end
 
 local function InLockdown()
     return F.InLockdown and F.InLockdown() or false
-end
-
-local function Num(frame, method)
-    if not frame or type(frame[method]) ~= "function" then
-        return nil
-    end
-    local ok, a, b = pcall(frame[method], frame)
-    if not ok then
-        return nil
-    end
-    a, b = Plain(a), Plain(b)
-    return a, b
 end
 
 -- 0.6.4: put the secure button exactly over the icon, in UIParent units, and

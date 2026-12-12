@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.8
+# Forever Raid Frames 0.6.9
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.9
+
+The minimap button tooltip is clamped to the screen. It opens to the left when the button is on the right side of the window, and upward when it is near the bottom.
 
 ## Features
 

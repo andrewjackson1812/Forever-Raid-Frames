@@ -22,7 +22,12 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
 ## 0.6.9 (not installed)
-- Minimap tooltip clipping: the tooltip is clamped to the screen, opens leftward when the button is on the right half (or a rightward tip would leave the window), and opens upward when a downward tip would leave the bottom. Unreadable or secret button coordinates open leftward, for the default top-right minimap. No saved data changes. Not installed yet.
+- Minimap tooltip clipping: the tooltip is clamped to the screen, opens leftward when the button is on the right half (or a rightward tip would leave the window), and opens upward when a downward tip would leave the bottom. Button coordinates are converted into UIParent units with `GetEffectiveScale` (ratio 1 when the scale is missing, secret, or zero) before that choice. Unreadable or secret button coordinates open leftward, for the default top-right minimap. No saved data changes. Not installed yet.
+
+## Checks on 0.6.9 (this branch, Dec 12, 2026, not installed)
+- `luac -p ForeverRaidFrames/MinimapButton.lua`: pass.
+- Placement script (not committed): 49 checks, 0 failures. Right side, left side, bottom-right, bottom-left, secret, nil, and erroring geometry, a left-half tip that would pass the right edge, minimap effective scale 1.25 against UIParent scale 1 (raw center on the left half of the window, opens left), minimap effective scale 0.8 (raw center on the right half, opens right), and a zero scale (ratio falls back to 1). `SetClampedToScreen(true)` after `BuildTip` and every `ShowTip`. Tooltip parent is `UIParent`.
+- `luacheck` 1.1.2 on `ForeverRaidFrames/MinimapButton.lua`: 0 errors, 1 pre-existing warning (`OnDragUpdate` unused argument `self`, unchanged by this fix).
 
 See `CHANGELOG.md` for 0.5.0 through 0.6.8.
 
