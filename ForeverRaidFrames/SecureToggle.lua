@@ -212,21 +212,21 @@ local function MakeToggle(kind, label, x)
         F.SaveTogglePlace()
     end)
     b:SetScript("OnEnter", function(self)
-        if not GameTooltip then
+        if not F.ShowOwnTip then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        local title = "Toggle pinned only (works in combat)"
         if kind == "raid" then
-            GameTooltip:SetText("Toggle raid frames (works in combat)")
-        else
-            GameTooltip:SetText("Toggle pinned only (works in combat)")
+            title = "Toggle raid frames (works in combat)"
         end
-        GameTooltip:AddLine("Left-click toggles. Right-drag moves both buttons.", 1, 1, 1, true)
-        GameTooltip:Show()
+        F.ShowOwnTip(self, {
+            title,
+            { "Left-click toggles. Right-drag moves both buttons.", 1, 1, 1 },
+        })
     end)
     b:SetScript("OnLeave", function()
-        if GameTooltip then
-            GameTooltip:Hide()
+        if F.HideOwnTip then
+            F.HideOwnTip()
         end
     end)
     -- After the secure click. The click is always read back (MF1: an out of

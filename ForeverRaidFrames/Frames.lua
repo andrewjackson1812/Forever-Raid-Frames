@@ -53,9 +53,11 @@ local function EnsureRoot()
         if F.InLockdown() then
             return
         end
+        root._frfDragging = true
         root:StartMoving()
     end)
     titleBar:SetScript("OnDragStop", function()
+        root._frfDragging = false
         root:StopMovingOrSizing()
         if F.InLockdown() then
             return
@@ -219,24 +221,25 @@ local function MakeButton(i, parent, frameName)
 
     btn:SetScript("OnEnter", function(self)
         local unit = self._unit
-        if not unit or not GameTooltip then
+        if not unit or not F.ShowOwnTip then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         local name, nTag = Plain(UnitName(unit))
         if nTag == "ok" and type(name) == "string" then
-            GameTooltip:AddLine(name)
-            GameTooltip:AddLine("Right-click: pin, focus", 0.6, 0.75, 1)
-            GameTooltip:AddLine("Ctrl + right-click: set focus", 0.6, 0.75, 1)
+            local lines = {
+                name,
+                { "Right-click: pin, focus", 0.6, 0.75, 1 },
+                { "Ctrl + right-click: set focus", 0.6, 0.75, 1 },
+            }
             if F.stripShown then
-                GameTooltip:AddLine("Shift + right-click: choose spell buttons", 0.6, 0.75, 1)
+                lines[#lines + 1] = { "Shift + right-click: choose spell buttons", 0.6, 0.75, 1 }
             end
-            GameTooltip:Show()
+            F.ShowOwnTip(self, lines)
         end
     end)
     btn:SetScript("OnLeave", function()
-        if GameTooltip and GameTooltip.Hide then
-            GameTooltip:Hide()
+        if F.HideOwnTip then
+            F.HideOwnTip()
         end
     end)
 
@@ -535,7 +538,47 @@ local function UpdateDebuffs(btn, unit)
     end
 end
 
-local function UpdateOne(btn)
+local function UnitCall(fn, unit)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    return fn(unit)
+end
+
+local function SetPinCatcher(btn, on)
+    local catcher = btn and btn._catcher
+    if not catcher then
+        return
+    end
+    if on then
+        if catcher.SetFrameLevel and btn.GetFrameLevel then
+            local lvl = btn:GetFrameLevel()
+            if type(lvl) == "number" then
+                catcher:SetFrameLevel(lvl + 40)
+            end
+        end
+        catcher:Show()
+    else
+        catcher:Hide()
+    end
+end
+F.SetPinCatcher = SetPinCatcher
+
+local function FittedName(name)
+    if type(name) ~= "string" then
+        return ""
+    end
+    local bar = 0
+    if L.NormalizeOrder(F.db and F.db.order) == "class" then
+        local m = L.Metrics(F.db and F.db.frameSize)
+        bar = m.classBarW or 0
+    end
+    local width, fontPx = L.NameBudget(F.db and F.db.frameSize, bar)
+    return L.FitName(name, width, fontPx)
+end
+
+-- withDebuffs: false skips the aura scan (health ticks). Nil and true scan.
+local function UpdateOne(btn, withDebuffs)
     local unit = btn._unit
     if not unit then
         SetTextIfChanged(btn.nameText, "")
@@ -552,29 +595,37 @@ local function UpdateOne(btn)
         F.Log("secret", "UnitName " .. tostring(unit))
         SetTextIfChanged(btn.nameText, "")
     elseif nTag == "ok" and type(name) == "string" then
-        SetTextIfChanged(btn.nameText, name)
+        SetTextIfChanged(btn.nameText, FittedName(name))
     else
         SetTextIfChanged(btn.nameText, "")
     end
     -- 0.4.0: a pinned frame belongs to one player. If its unit now holds someone
     -- else (the group changed in combat), gray it out and keep its name until
     -- combat ends and the pinned frame is pointed at the right unit again.
+    -- 0.6.10: a plain name or a plain GUID that does not match the pin blocks
+    -- clicks with an insecure overlay. The secure unit attribute stays put.
     if btn._pinName then
         local known = (nTag == "ok" and type(name) == "string" and name ~= "") and name or nil
-        if known and known ~= btn._pinName then
+        local guid, gTag = Plain(UnitCall(UnitGUID, unit))
+        local nameMismatch = (known ~= nil and known ~= btn._pinName)
+        local guidMismatch = (type(btn._pinGUID) == "string" and gTag == "ok" and type(guid) == "string" and guid ~= "" and guid ~= btn._pinGUID)
+        local nameMatch = (known ~= nil and known == btn._pinName)
+        local guidMatch = (type(btn._pinGUID) == "string" and gTag == "ok" and type(guid) == "string" and guid == btn._pinGUID)
+        if nameMismatch or guidMismatch then
             if not btn._stale then
                 btn._stale = true
                 F.Log("pin", "unit changed in combat: " .. tostring(btn._pinName))
                 F.pendingSecure = true
             end
-        elseif known then
+        elseif nameMatch or guidMatch then
             btn._stale = nil
         end
         if F.SetBarStale then
             F.SetBarStale(btn._index, btn._stale)
         end
+        SetPinCatcher(btn, btn._stale == true)
         if btn._stale then
-            SetTextIfChanged(btn.nameText, btn._pinName)
+            SetTextIfChanged(btn.nameText, FittedName(btn._pinName))
             SetTextIfChanged(btn.pctText, "After combat")
             SetBarValue(btn.healthBar, 0, 1)
             HideDebuffs(btn)
@@ -617,13 +668,28 @@ local function UpdateOne(btn)
     end
 
     -- Pass health values through to the status bar even when secret.
-    local health = UnitHealth and UnitHealth(unit) or 0
-    local maxH = UnitHealthMax and UnitHealthMax(unit) or 1
+    -- Call, then Plain. Never truth-test the raw return (or / ==).
+    local health = UnitCall(UnitHealth, unit)
+    local maxH = UnitCall(UnitHealthMax, unit)
     local healthPlain, hTag = Plain(health)
     local maxPlain, mTag = Plain(maxH)
+    if hTag == "nil" then
+        health, healthPlain, hTag = 0, 0, "ok"
+    end
+    if mTag == "nil" then
+        maxH, maxPlain, mTag = 1, 1, "ok"
+    end
     if hTag == "secret" or mTag == "secret" then
         F.Log("secret", "health " .. tostring(unit))
-        SetBarValue(btn.healthBar, health, maxH)
+        local barH = healthPlain
+        local barM = maxPlain
+        if hTag == "secret" then
+            barH = health
+        end
+        if mTag == "secret" then
+            barM = maxH
+        end
+        SetBarValue(btn.healthBar, barH, barM)
     else
         SetBarValue(btn.healthBar, healthPlain, maxPlain)
     end
@@ -638,11 +704,18 @@ local function UpdateOne(btn)
         if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
             btn.healthBar.fill:SetColorTexture(0.35, 0.35, 0.36, 1)
         end
-        SetBarValue(btn.healthBar, 0, maxPlain or maxH or 1)
+        local deadMax = 1
+        if mTag == "secret" then
+            deadMax = maxH
+        elseif mTag == "ok" and type(maxPlain) == "number" then
+            deadMax = maxPlain
+        end
+        SetBarValue(btn.healthBar, 0, deadMax)
     else
-        local mode = F.db and F.db.healthText or "percent"
-        if mode == "deficit" and UnitHealthMissing then
-            local miss, missTag = Plain(UnitHealthMissing(unit))
+        local mode = (F.db and F.db.healthText == "deficit") and "deficit" or "percent"
+        local pct, pTag = Plain(UnitCall(UnitHealthPercent, unit))
+        if mode == "deficit" and type(UnitHealthMissing) == "function" then
+            local miss, missTag = Plain(UnitCall(UnitHealthMissing, unit))
             if missTag == "ok" and type(miss) == "number" then
                 if miss > 0 then
                     SetTextIfChanged(btn.pctText, "-" .. tostring(math.floor(miss + 0.5)))
@@ -656,7 +729,6 @@ local function UpdateOne(btn)
                 SetTextIfChanged(btn.pctText, "")
             end
         else
-            local pct, pTag = Plain(UnitHealthPercent and UnitHealthPercent(unit) or nil)
             if pTag == "ok" and type(pct) == "number" then
                 SetTextIfChanged(btn.pctText, tostring(math.ceil(pct)) .. "%")
                 local r, g, b = HealthColor(pct)
@@ -670,19 +742,17 @@ local function UpdateOne(btn)
                 SetTextIfChanged(btn.pctText, "")
             end
         end
-        if mode == "deficit" or not (UnitHealthPercent and select(2, Plain(UnitHealthPercent(unit))) == "ok") then
-            -- Color the bar from a plain percent when we can; otherwise leave the last color.
-            local pct, pTag = Plain(UnitHealthPercent and UnitHealthPercent(unit) or nil)
-            if pTag == "ok" then
-                local r, g, b = HealthColor(pct)
-                if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
-                    btn.healthBar.fill:SetColorTexture(r, g, b, 1)
-                end
+        if pTag == "ok" and type(pct) == "number" and mode == "deficit" then
+            local r, g, b = HealthColor(pct)
+            if btn.healthBar.fill and btn.healthBar.fill.SetColorTexture then
+                btn.healthBar.fill:SetColorTexture(r, g, b, 1)
             end
         end
     end
 
-    UpdateDebuffs(btn, unit)
+    if withDebuffs ~= false then
+        UpdateDebuffs(btn, unit)
+    end
 end
 F.UpdateUnitButton = UpdateOne
 F.SetUnitButtonText = SetTextIfChanged
@@ -690,7 +760,7 @@ F.SetUnitButtonBar = SetBarValue
 F.HideUnitButtonDebuffs = HideDebuffs
 F.LayoutUnitButtonChildren = LayoutButtonChildren
 
-function F.UpdateUnit(unit)
+function F.UpdateUnit(unit, mode)
     if not F.IsOn() then
         return
     end
@@ -698,6 +768,7 @@ function F.UpdateUnit(unit)
     if uTag ~= "ok" or type(u) ~= "string" then
         return
     end
+    local debuffs = mode ~= "health"
     -- 0.4.0: no early return. A pinned player's unit is on a main square and
     -- on that player's pinned frame.
     -- 0.5.0: Pinned only: hidden main squares do no work (no health or aura reads).
@@ -705,12 +776,12 @@ function F.UpdateUnit(unit)
         for i = 1, #buttons do
             local btn = buttons[i]
             if btn and btn._unit == u then
-                UpdateOne(btn)
+                UpdateOne(btn, debuffs)
             end
         end
     end
     if F.UpdatePinUnit then
-        F.UpdatePinUnit(u)
+        F.UpdatePinUnit(u, debuffs)
     end
 end
 
@@ -736,6 +807,25 @@ end
 -- drag it. They hold secure buttons, so they move and resize only out of combat.
 local groupWins = {}
 F.groupWins = groupWins
+
+-- PLAYER_REGEN_DISABLED, while a drag is still allowed to stop. Matches
+-- Pins.lua StopPinDrags: do not call StopMovingOrSizing once lockdown is on.
+function F.StopFrameDrags()
+    if root and root._frfDragging then
+        root._frfDragging = false
+        if not F.InLockdown() and root.StopMovingOrSizing then
+            root:StopMovingOrSizing()
+        end
+    end
+    for _, gw in pairs(groupWins) do
+        if gw._frfDragging then
+            gw._frfDragging = false
+            if not F.InLockdown() and gw.StopMovingOrSizing then
+                gw:StopMovingOrSizing()
+            end
+        end
+    end
+end
 
 local function GroupKey(mode, order, col, classFile)
     if order == "class" then
@@ -787,9 +877,11 @@ local function EnsureGroupWindow(col)
         if F.InLockdown() then
             return
         end
+        gw._frfDragging = true
         gw:StartMoving()
     end)
     handle:SetScript("OnDragStop", function()
+        gw._frfDragging = false
         gw:StopMovingOrSizing()
         if F.InLockdown() or not gw._key or not gw.GetPoint then
             return

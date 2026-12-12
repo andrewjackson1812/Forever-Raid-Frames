@@ -4,7 +4,7 @@
 -- and the Cleanse glow. Up to 10 pinned frames, each moved on its own by its
 -- name bar.
 --
--- Saved on this character (ForeverRaidFramesDB, db version 5):
+-- Saved on this character (ForeverRaidFramesDB, db version 9):
 --   pins[name] = { hide = { [slotKey] = true } or nil, fx = 0..1, fy = 0..1 }
 --   pinOrder = { name, ... }   pinLock = true/false   pinScale = 0.5..2.0
 -- Place: ONE unit, the frame's top-left corner as a fraction of the screen from
@@ -570,27 +570,38 @@ local function EnsureWin(slot)
         end
     end)
     handle:SetScript("OnEnter", function(self)
-        if not GameTooltip or not win.name then
+        if not F.ShowOwnTip or not win.name then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(win.name .. " (pinned)")
+        local lines = { win.name .. " (pinned)" }
         if F.db and F.db.pinLock then
-            GameTooltip:AddLine("Locked. /frf pins unlock", 0.6, 0.6, 0.6)
+            lines[#lines + 1] = { "Locked. /frf pins unlock", 0.6, 0.6, 0.6 }
         else
-            GameTooltip:AddLine("Drag to move.", 0.6, 0.75, 1)
+            lines[#lines + 1] = { "Drag to move.", 0.6, 0.75, 1 }
         end
-        GameTooltip:AddLine("Right-click: menu", 0.6, 0.75, 1)
-        GameTooltip:Show()
+        lines[#lines + 1] = { "Right-click: menu", 0.6, 0.75, 1 }
+        F.ShowOwnTip(self, lines)
     end)
     handle:SetScript("OnLeave", function()
-        if GameTooltip and GameTooltip.Hide then
-            GameTooltip:Hide()
+        if F.HideOwnTip then
+            F.HideOwnTip()
         end
     end)
     win.handle = handle
 
     win.square = F.MakeUnitButton(win.key, f, "ForeverRaidFramesPinUnit" .. slot)
+    -- Insecure click catcher, made with the pin (out of combat). Shown only
+    -- while the unit token no longer matches the pinned player, so a click
+    -- cannot heal whoever moved into that slot. It is not a secure frame.
+    local catcher = CreateFrame("Frame", "ForeverRaidFramesPinCatch" .. slot, f)
+    catcher:EnableMouse(true)
+    catcher:SetFrameStrata("HIGH")
+    local shade = catcher:CreateTexture(nil, "OVERLAY")
+    shade:SetAllPoints()
+    shade:SetColorTexture(0.02, 0.02, 0.02, 0.35)
+    catcher:Hide()
+    win.catcher = catcher
+    win.square._catcher = catcher
     -- 0.4.1 (Claude review of 0.4.0, smaller note 2): the name bar already names
     -- the player, so the square's own name is hidden on pinned frames. The
     -- health percent, bar and debuffs stay; the text itself is still set (the
@@ -625,8 +636,12 @@ local function ClearWin(win)
     sq:SetAttribute("unit", nil)
     sq._unit = nil
     sq._pinName = nil
+    sq._pinGUID = nil
     sq._name = nil
     sq._stale = nil
+    if win.catcher then
+        win.catcher:Hide()
+    end
     sq:Hide()
     if F.HideSpellBar then
         F.HideSpellBar(win.key)
@@ -734,8 +749,29 @@ function F.LayoutPins()
             sq:SetAttribute("ctrl-type2", "focus")
             sq._unit = unit
             sq._pinName = name
+            sq._pinGUID = nil
+            if unit and type(UnitGUID) == "function" then
+                local g, gTag = Plain(UnitGUID(unit))
+                if gTag == "ok" and type(g) == "string" and g ~= "" then
+                    sq._pinGUID = g
+                end
+            end
             sq._name = name
             sq._stale = nil
+            if win.catcher and rects and rects.cell then
+                local cell = rects.cell
+                local bottom = cell.y + cell.h
+                if rects.strip then
+                    local edge = rects.strip.y + rects.strip.h
+                    if edge > bottom then
+                        bottom = edge
+                    end
+                end
+                win.catcher:ClearAllPoints()
+                win.catcher:SetPoint("TOPLEFT", f, "TOPLEFT", cell.x, -cell.y)
+                win.catcher:SetSize(cell.w, bottom - cell.y)
+                win.catcher:Hide()
+            end
             sq:Show()
             if strip and unit and F.LayoutSpellBar then
                 F.LayoutSpellBar(win.key, f, size, rects.strip, unit, { name = name, pin = name, parent = f })
@@ -800,7 +836,7 @@ local function Gray(win, text)
     end
 end
 
-local function UpdateWin(win)
+local function UpdateWin(win, debuffs)
     local sq = win.square
     local unit = sq._unit
     if not unit then
@@ -822,15 +858,21 @@ local function UpdateWin(win)
             if F.SetBarStale then
                 F.SetBarStale(win.key, true)
             end
+            if F.SetPinCatcher then
+                F.SetPinCatcher(sq, true)
+            end
             Gray(win, "After combat")
         else
+            if F.SetPinCatcher then
+                F.SetPinCatcher(sq, false)
+            end
             Gray(win, "Not in group")
         end
         win.frame:SetAlpha(0.6)
         F.pendingSecure = true
         return
     end
-    F.UpdateUnitButton(sq)
+    F.UpdateUnitButton(sq, debuffs)
     local offline = false
     if UnitIsConnected then
         local c, tag = Plain(UnitIsConnected(unit))
@@ -860,11 +902,11 @@ function F.UpdatePins()
     end
 end
 
-function F.UpdatePinUnit(unit)
+function F.UpdatePinUnit(unit, debuffs)
     for slot = 1, #wins do
         local win = wins[slot]
         if win and win.name and win.square._unit == unit then
-            UpdateWin(win)
+            UpdateWin(win, debuffs)
         end
     end
 end

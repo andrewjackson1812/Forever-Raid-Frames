@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.9 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.10 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.9"
+F.VERSION = "0.6.10"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -31,22 +31,44 @@ function F.Plain(value)
     return Plain(value)
 end
 
+local function PlainNumber(value, fallback)
+    local p, tag = Plain(value)
+    if tag == "ok" and type(p) == "number" then
+        return p
+    end
+    return fallback
+end
+
+local function NowSeconds()
+    if type(time) ~= "function" then
+        return 0
+    end
+    return PlainNumber(time(), 0)
+end
+
+-- Dedupe against the most recent line before allocating. A secret health tick
+-- used to build a fresh table on every event even when the line did not change.
 function F.Log(kind, detail)
     if F.logOn ~= true then
         return
     end
-    local e = { t = time and time() or 0, kind = kind, detail = detail or "" }
+    if type(detail) ~= "string" then
+        detail = ""
+    end
     local log = F.log
-    log.n = log.n + 1
-    local i = ((log.n - 1) % LOG_CAP) + 1
-    local prev = log.entries[i]
-    if prev and prev.kind == e.kind and prev.detail == e.detail then
-        prev.count = (prev.count or 1) + 1
-        prev.t = e.t
+    local last
+    if log.n > 0 then
+        last = log.entries[((log.n - 1) % LOG_CAP) + 1]
+    end
+    if last and last.kind == kind and last.detail == detail then
+        last.count = (last.count or 1) + 1
+        last.t = NowSeconds()
         return
     end
-    e.count = 1
-    log.entries[i] = e
+    log.n = log.n + 1
+    log.entries[((log.n - 1) % LOG_CAP) + 1] = {
+        t = NowSeconds(), kind = kind, detail = detail, count = 1,
+    }
 end
 
 local function PrintLog()
@@ -77,7 +99,107 @@ function F.IsOn()
 end
 
 function F.InLockdown()
-    return InCombatLockdown and InCombatLockdown() or false
+    if type(InCombatLockdown) ~= "function" then
+        return false
+    end
+    local locked = InCombatLockdown()
+    local p, tag = Plain(locked)
+    if tag == "secret" then
+        return true
+    end
+    return tag == "ok" and p == true
+end
+
+-- Group size without truth-testing the return. Missing (nil) is 0.
+-- A secret count is returned as nil, "secret" so the caller can skip the roster.
+local function GroupMemberCount()
+    if type(GetNumGroupMembers) ~= "function" then
+        return 0, "ok"
+    end
+    local n = GetNumGroupMembers()
+    local p, tag = Plain(n)
+    if tag == "nil" then
+        return 0, "ok"
+    end
+    return p, tag
+end
+
+-- Private tooltip. Secure buttons must not drive the global GameTooltip:
+-- that taints Blizzard tooltips in combat. This frame is ours, on UIParent.
+local ownTip
+local function EnsureOwnTip()
+    if ownTip or type(CreateFrame) ~= "function" then
+        return ownTip
+    end
+    ownTip = CreateFrame("Frame", "ForeverRaidFramesOwnTip", UIParent)
+    ownTip:SetFrameStrata("TOOLTIP")
+    if ownTip.SetClampedToScreen then
+        ownTip:SetClampedToScreen(true)
+    end
+    ownTip:EnableMouse(false)
+    ownTip:Hide()
+    local bg = ownTip:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.06, 0.06, 0.05, 0.96)
+    ownTip._lines = {}
+    return ownTip
+end
+
+function F.ShowOwnTip(owner, lines)
+    local tip = EnsureOwnTip()
+    if not tip or not owner or type(lines) ~= "table" then
+        return
+    end
+    local fonts = tip._lines
+    for i = 1, #fonts do
+        fonts[i]:Hide()
+    end
+    local y = -8
+    local width = 40
+    local shown = 0
+    for i = 1, #lines do
+        local line = lines[i]
+        local text, r, g, b
+        if type(line) == "table" then
+            text, r, g, b = line[1], line[2], line[3], line[4]
+        else
+            text = line
+        end
+        if type(text) ~= "string" then
+            text = ""
+        end
+        shown = shown + 1
+        local fs = fonts[shown]
+        if not fs then
+            fs = tip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            fonts[shown] = fs
+        end
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", tip, "TOPLEFT", 8, y)
+        fs:SetText(text)
+        if fs.SetTextColor then
+            fs:SetTextColor(r or 1, g or 1, b or 1, 1)
+        end
+        fs:Show()
+        local w = 80
+        if fs.GetStringWidth then
+            w = PlainNumber(fs:GetStringWidth(), 80)
+        end
+        if w > width then
+            width = w
+        end
+        y = y - 14
+    end
+    tip:SetSize(width + 16, -y + 8)
+    tip:ClearAllPoints()
+    tip:SetPoint("BOTTOMLEFT", owner, "TOPRIGHT", 4, 4)
+    tip:Show()
+end
+
+function F.HideOwnTip()
+    if ownTip then
+        ownTip:Hide()
+    end
 end
 
 local function DefaultDB()
@@ -433,8 +555,7 @@ function F.CollectUnits()
     local mode = "party"
     if IsInRaid and IsInRaid() then
         mode = "raid"
-        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
-        local nPlain, nTag = Plain(n)
+        local nPlain, nTag = GroupMemberCount()
         if nTag ~= "ok" or type(nPlain) ~= "number" then
             F.Log("secret", "GetNumGroupMembers")
             return mode, units
@@ -466,8 +587,7 @@ function F.CollectUnits()
         -- (mode is already "party" from the declaration above.)
         units[#units + 1] = { unit = "player", subgroup = 1, index = 1 }
         if IsInGroup and IsInGroup() then
-            local n = GetNumGroupMembers and GetNumGroupMembers() or 0
-            local nPlain, nTag = Plain(n)
+            local nPlain, nTag = GroupMemberCount()
             if nTag == "ok" and type(nPlain) == "number" and nPlain > 1 then
                 -- GetNumGroupMembers includes the player.
                 for i = 1, nPlain - 1 do
@@ -922,6 +1042,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         F.Log("regen", "disabled")
         -- 0.4.0: the right-click menu's secure Set focus row is hidden as combat
         -- starts (it can't be hidden once the lockdown is on).
+        -- Stop a title-bar or group-window drag before lockdown. Pins do this
+        -- in UnitMenuCombatStart (StopPinDrags).
+        if F.StopFrameDrags then
+            F.StopFrameDrags()
+        end
         if F.UnitMenuCombatStart then
             F.UnitMenuCombatStart()
         end
@@ -985,8 +1110,15 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         end
         return
     end
-    if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_AURA"
-        or event == "UNIT_CONNECTION" or event == "UNIT_NAME_UPDATE" then
+    if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+        -- Health only. Debuff scans stay on UNIT_AURA (a full scan per health
+        -- tick is too much work in a 40-player raid).
+        if F.UpdateUnit then
+            F.UpdateUnit(arg1, "health")
+        end
+        return
+    end
+    if event == "UNIT_AURA" or event == "UNIT_CONNECTION" or event == "UNIT_NAME_UPDATE" then
         if F.UpdateUnit then
             F.UpdateUnit(arg1)
         end

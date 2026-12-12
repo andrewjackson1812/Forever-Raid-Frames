@@ -581,6 +581,46 @@ function L.CellInner(frameSize)
     }
 end
 
+-- Pixels left for the name once the percent column (and an optional class bar)
+-- is reserved. Frames.lua anchors the name's right edge innerPad+28 from the
+-- cell's right edge. name.w from CellInner is the full inner width.
+function L.NameBudget(frameSize, classBarW)
+    local inner = L.CellInner(frameSize)
+    local m = L.Metrics(frameSize)
+    local bar = (type(classBarW) == "number" and classBarW > 0) and classBarW or 0
+    local pctCol = (m.innerPad or 0) + 28
+    local budget = inner.name.w - bar - pctCol
+    if budget < 24 then
+        budget = 24
+    end
+    return budget, m.nameSize or 11
+end
+
+-- Shorten a plain name so it stays inside budget pixels. A capital is about
+-- 0.62em in the small game font. Names that fit are returned unchanged.
+function L.FitName(name, widthPx, fontPx)
+    if type(name) ~= "string" or name == "" then
+        return ""
+    end
+    if type(fontPx) ~= "number" or fontPx <= 0 then
+        fontPx = 11
+    end
+    if type(widthPx) ~= "number" or widthPx <= 0 then
+        widthPx = 48
+    end
+    local maxChars = math.floor(widthPx / (fontPx * 0.62))
+    if maxChars < 1 then
+        maxChars = 1
+    end
+    if #name <= maxChars then
+        return name
+    end
+    if maxChars == 1 then
+        return "."
+    end
+    return name:sub(1, maxChars - 1) .. "."
+end
+
 function L.TitleBar(frameSize, windowW)
     local m = L.Metrics(frameSize)
     return {
@@ -847,6 +887,13 @@ function L.PlaceUnits(mode, units, order)
                     index = u.index,
                     classFile = L.ClassKey(u),
                 }
+            else
+                local msg = "not shown: " .. tostring(u.unit) .. " is player " .. tostring(row)
+                    .. " in group " .. tostring(col) .. " (only " .. tostring(rows) .. " fit)"
+                local FR = _G.ForeverRaidFrames
+                if FR and FR.Log then
+                    FR.Log("layout", msg)
+                end
             end
         end
     else

@@ -332,8 +332,14 @@ function F.InGroup()
             return p == true
         end
     end
-    local n = _G.GetNumGroupMembers and _G.GetNumGroupMembers() or 0
+    if type(_G.GetNumGroupMembers) ~= "function" then
+        return false
+    end
+    local n = _G.GetNumGroupMembers()
     local p, tag = Plain(n)
+    if tag == "nil" then
+        p, tag = 0, "ok"
+    end
     return tag == "ok" and type(p) == "number" and p > 0
 end
 

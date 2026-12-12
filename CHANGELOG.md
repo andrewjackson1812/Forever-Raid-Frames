@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.10 (combat safety and raid-update cost)
+
+- Health and health percent in combat no longer truth-test values the game
+  marks secret. A secret value is handed to the health bar as-is. A missing
+  value becomes 0 or 1. The same rule covers group size and GetTime.
+- A pinned frame whose unit token changes person during combat covers the
+  health square and the spell buttons with a click blocker, so a click cannot
+  target or heal the new occupant. The blocker goes away when the pinned
+  player is back on that unit. The secure unit attribute is not changed in
+  combat.
+- The Ret helper treats a secret cast name as "casting" and does not compare
+  the raw name to nil.
+- Health events update the bars only. Debuff icons are read on aura events,
+  and still on a full refresh (roster, layout, opening the frames).
+- Button mouseover text uses the addon's own tooltip, not the game's tooltip,
+  including in combat.
+- Dragging the main window or a split group stops when combat starts.
+- A target whose enemy check is secret is not treated as an enemy by the boss
+  cast flash. A secret cast bar does not call SetValue again after the client
+  refuses it.
+- The two key bindings no longer carry a fake default key.
+- A raid group with a sixth player is reported in `/frf log` instead of
+  disappearing quietly. Long names in the compact squares are shortened so
+  they stay clear of the percent.
+- No saved data changes. Saved data version stays 9.
+
 ## 0.6.9 (minimap tooltip stays on screen)
 
 - The minimap button tooltip is clamped to the screen. When the button is on
