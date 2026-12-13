@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.11 (raid boss emotes and whispers)
+
+- Boss emotes, off by default. When on, `CHAT_MSG_RAID_BOSS_EMOTE` and
+  `CHAT_MSG_RAID_BOSS_WHISPER` flash in the boss alert slots, play the alert
+  sound (same 2 second gap as a cast), and can raid-announce. When off, those
+  two events are not registered.
+- Random creature emotes are not watched. `CHAT_MSG_MONSTER_EMOTE` is not
+  registered.
+- A plain emote such as `"%s takes in a deep breath..."` from Onyxia is shown
+  as "Onyxia takes in a deep breath...". A line with no `%s` is shown as the
+  boss name, a colon, and the text. A whisper uses the same line and an urgent
+  red badge. Each one stays up for 4.5 seconds, then fades.
+- If the emote text or the sender is a secret value, the text is passed
+  straight to the alert and is not formatted, compared, or saved. The alert
+  still flashes.
+- Raid announce sends only the saved message, never the emote text or the boss
+  name. It still requires a raid, still waits 5 seconds between sends, and
+  still holds the send while chat is locked. Three real send errors turn
+  announce off. Holds do not count.
+- `/frf boss emotes on` and `/frf boss emotes off`. `/frf boss testemote`, and
+  Test Emote in the Boss alerts window, preview a breath emote and a whisper
+  without sending a raid message. The preview works while boss emotes are off.
+- Reset keeps Boss emotes on or off, the same as Debuffs on me.
+- No saved data version change. Saved data version stays 9. A save without the
+  new key stays off.
+
 ## 0.6.10 (combat safety and raid-update cost)
 
 - Health and health percent in combat no longer truth-test values the game

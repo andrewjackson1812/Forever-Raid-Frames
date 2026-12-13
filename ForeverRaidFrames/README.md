@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.10
+# Forever Raid Frames 0.6.11
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,15 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.11 (raid boss emotes and whispers)
+
+- Boss emotes are off until you turn them on (`/frf boss emotes on`, or the Boss emotes box in `/frf boss`).
+- A raid boss emote or a raid boss whisper flashes for 4.5 seconds, with a sound, in the same slots as a boss cast. A whisper is marked WHISPER in red. A breath emote such as Onyxia's is shown with the boss name filled in.
+- Creature emotes (a wolf fleeing, a random NPC) do not flash.
+- If the game hides the emote text in combat, the alert still flashes. The text is never written to chat by the addon.
+- Raid announce, if you turned it on, still sends only the message you typed. It does not send the emote or the boss name.
+- Test Emote (or `/frf boss testemote`) shows a preview and does not announce.
 
 ## 0.6.10 (combat safety and raid-update cost)
 

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.10 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.11 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.10"
+F.VERSION = "0.6.11"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -387,6 +387,8 @@ local function ApplyDefaults(db)
     -- 0.6.0 bossAlert value and every older key is kept.
     -- 0.6.2 (db version 8 -> 9): db.bossAlert gains debuffScale (the debuff
     -- strip's own size; starts at the saved flash scale). Nothing else changes.
+    -- 0.6.11: db.bossAlert.emotes (false when the key is missing). Saved data
+    -- version stays 9. Boss emotes are off until turned on.
     local BP = _G.ForeverRaidFrames_BossPlan
     if BP and BP.NormalizeDB then
         db.bossAlert = BP.NormalizeDB(db.bossAlert)

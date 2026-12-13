@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.10
+# Forever Raid Frames 0.6.11
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.11
+
+Boss emotes (off by default) flash raid boss emotes and boss whispers that never start a spell cast, such as Onyxia's deep breath. A personal whisper is marked in red. Turn them on with `/frf boss emotes on`. `/frf boss testemote` previews one without announcing. The raid message is still only the text you saved.
 
 ## 0.6.10
 
@@ -27,7 +31,7 @@ The minimap button tooltip is clamped to the screen. It opens to the left when t
 - Right-click menu on each square: Pin to own frame / Unpin, Set focus, Spell buttons for this player, Pinned frames. Ctrl + right-click sets focus in combat.
 - Pinned frames: up to 10 separate pinned frames, each moved by itself, places saved as screen fractions; lock, re-place, size 50-200%, per-pin spell buttons. Pinned only hides the full raid window and keeps the pinned frames.
 - Ret rotation helper (off by default, Retribution Paladin): a 3 x 3 grid of click-to-cast buttons with a gold glow on the next spell in combat and notices for Echoes of Command, stuns and Exorcism on undead or demons. The addon never casts by itself.
-- Boss cast flash (off by default): shows boss casts with icon, name, caster and cast bar, up to 3 stacked, with styles, size, colors and sound; optional Trash casts, raid announce and a Debuffs on me strip.
+- Boss cast flash (off by default): shows boss casts with icon, name, caster and cast bar, up to 3 stacked, with styles, size, colors and sound; optional Trash casts, raid announce, boss emotes and whispers, and a Debuffs on me strip. Boss emotes are off until turned on.
 - Showing and hiding in combat: a left-click on the minimap icon shows or hides the frames in combat too, and two key bindings (Key Bindings > Forever Raid Frames) do the same. The floating "Raid" and "Pins" buttons are hidden by default and can be shown from the icon menu row "Raid / Pins buttons".
 - Minimap button: left-click shows or hides the frames, right-click opens a menu with every window and its slash command.
 - On/off switch: when off, the addon does nothing.

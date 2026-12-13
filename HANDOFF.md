@@ -1,26 +1,35 @@
-# ForeverRaidFrames 0.6.10: handoff notes
+# ForeverRaidFrames 0.6.11: handoff notes
 
-Updated Dec 12, 2026 (EST, 24-hour). Times are 24-hour EST.
+Updated Dec 13, 2026 (UTC). Times below that were already recorded stay in EST.
 
 ## Current state
-- **Repo version:** ForeverRaidFrames 0.6.10. TOC `## Version: 0.6.10`, `## Interface: 16001`. Saved data version stays 9 (no migration).
-- **0.6.9** was the minimap tooltip clamp. **0.6.10** is the combat-safety and raid-update pass (secret health, pinned-frame click block, Ret cast check, health vs aura split, private tooltips, drag cancel, boss enemy check, cast bar, group size, key bindings, overflow log, short names).
+- **Repo version:** ForeverRaidFrames 0.6.11. TOC `## Version: 0.6.11`, `## Interface: 16001`. Saved data version stays 9 (no migration). Boss emotes are off until turned on. A save with no `emotes` key stays off.
+- **0.6.10** was the combat-safety and raid-update pass. **0.6.11** adds raid boss emote and boss whisper alerts (`CHAT_MSG_RAID_BOSS_EMOTE`, `CHAT_MSG_RAID_BOSS_WHISPER`) on their own event frame. `CHAT_MSG_MONSTER_EMOTE` is not registered.
 - Not installed from this handoff. Confirm in game before treating it as the live copy.
 
 ## What the addon does
-Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
+Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
 
 ## File layout (23 files)
 Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
 - RetBar.lua, RetPlan.lua: Ret rotation helper.
-- BossAlert.lua, BossPlan.lua: boss cast flash, stacked casts, Debuffs on me.
+- BossAlert.lua, BossPlan.lua: boss cast flash, stacked casts, boss emotes and whispers, Debuffs on me.
 - SecureToggle.lua: secure in-combat show/hide (Raid / Pins buttons, key bindings, minimap click).
 - Bindings.xml: the two key bindings under Key Bindings > Forever Raid Frames.
 
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-## 0.6.10 (this branch)
+## 0.6.11 (this branch)
+- Boss emotes default off. `F.SetBossEmotes` / `/frf boss emotes on|off`. Off calls `UnregisterAllEvents` on `ForeverRaidFramesBossEmoteEvents`, so the two chat events do no work.
+- Plain `"%s takes in a deep breath..."` plus sender `Onyxia` displays `Onyxia takes in a deep breath...`. `%` in the sender is escaped before `gsub`. A line with no `%s` displays `sender .. ": " .. text`.
+- `issecretvalue` runs before any nil, type, compare, find, gsub, or concat. A secret text is passed to `FontString:SetText` under `pcall` and is not stored on the slot table or in saved variables. The slot still shows and the sound still respects the 2 second gap.
+- Whisper alerts use the label `WHISPER` and the red `BP.WHISPER_COLOR`. Emotes use `EMOTE` and `BP.EMOTE_COLOR`. Hold time is `BP.EMOTE_HOLD` (4.5 seconds) plus the existing fade.
+- Raid announce from an emote calls the same send path as a cast, without a boss-unit check (the chat event is already a raid boss line). The payload is only `BP.CleanText(announceText)`. Raid, lockdown hold, addon-chat hold, 5 second gap, and 3 real send errors are unchanged. `/frf boss testemote` does not send.
+- The Boss alerts window is 600 x 632. Boss emotes and Test Emote sit under Debuffs on me. Reset keeps the emotes switch.
+- Saved data version stays 9.
+
+## 0.6.10 (previous)
 - Secret `UnitHealth`, `UnitHealthMax`, `UnitHealthPercent`, `GetNumGroupMembers`, and `GetTime` results go through `Plain` before any fallback. Tag `"nil"` uses 0 or 1. Tag `"secret"` is passed through to the bar or skipped for math.
 - Pinned frames store a plain GUID at layout. A plain name or GUID mismatch shows `ForeverRaidFramesPinCatchN`, an insecure mouse-enabled frame over the square and the spell strip. It hides when the identity matches again. No `SetAttribute` in that path.
 - Ret `QueryCast` uses the `Plain` tag. `"nil"` is not casting. `"secret"` is casting.
@@ -34,6 +43,13 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - Compact names use `L.NameBudget` / `L.FitName`. The cut is on a UTF-8 character, so an accented letter is not split.
 - The click catcher needs a plain name or a plain GUID in combat. If both are secret, it cannot tell the occupant changed and leaves the square clickable, the same as 0.6.9.
 - `UnitCanAttack == true` is required before a target or focus cast counts as an enemy. If that check is secret in combat, Trash cast flashes for target and focus are skipped. `boss1` through `boss5` do not use that check.
+
+## Checks on 0.6.11
+- `luac5.1 -p` on all 21 Lua files (19 addon files plus `tests/audit_0610.lua` and `tests/boss_emote_0611.lua`): 0 errors.
+- `lua5.1 tests/boss_emote_0611.lua`: 131 checks, 0 failures. Covers plain `%s` and no `%s`, a `%` in the sender, plain and secret whispers, secret text, secret sender, both secret, a SetText refusal that still shows the frame, sound gap, hold and fade, announce text only, lockdown hold, restricted hold, not-in-raid, rate limit, three send errors, test emote with no announce, off means unregistered, monster emote ignored, compact and edge badges, layout issues, saved data version 9.
+- `lua5.1 tests/audit_0610.lua`: 15228 checks, 0 failures (15154 per-line forbidden-pattern scans plus the 0.6.10 behavior checks).
+- `BP.LayoutIssues()`: 0 issues (panel overlap and clip, alert insides, stacked slots on eight screen sizes).
+- British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.
 
 ## Checks on 0.6.10
 - `luac5.1 -p` on all 19 Lua files: 0 errors.
@@ -71,8 +87,10 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.8 | Cooldown flash scan no longer restarted by the Raid / Pins buttons change in combat with the frames on | installed; box hash list saved Dec 11, 2026 15:49 EST |
 | 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not recorded here |
 | 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel | not installed |
+| 0.6.11 | Raid boss emotes and whispers (off by default); secret emote text still flashes; announce stays the saved message | not installed |
 
 ## Open items
+- Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, and Test Emote).
 - Tim's in-game check of 0.6.10 (combat health, a stale pinned frame, and the compact names).
 
 ## Version standard (Tim, Oct 29, 2026)

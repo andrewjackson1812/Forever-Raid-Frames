@@ -775,10 +775,10 @@ L.COMMANDS = {
     { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
     { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
     { "/frf ret size 32-64, sound, log", "Ret button size, alert sound on/off, readings" },
-    { "/frf boss", "Boss alerts window (casts, debuffs on me, settings)" },
-    { "/frf boss on, off, test", "boss cast flash on or off (off by default), test it" },
+    { "/frf boss", "Boss alerts window (casts, emotes, debuffs)" },
+    { "/frf boss on, off, test", "cast flash on or off (off by default); test, testemote" },
     { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
-    { "/frf boss trash, debuffs", "trash casts, debuffs on me: on or off (off by default)" },
+    { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
     { "/frf log, log on, log off, help", "event log; list the commands in chat" },
 }
