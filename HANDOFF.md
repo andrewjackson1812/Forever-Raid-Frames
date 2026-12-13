@@ -1,6 +1,6 @@
 # ForeverRaidFrames 0.6.13: handoff notes
 
-Updated Dec 13, 2026, 16:20 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 16:24 EST. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.13. TOC `## Version: 0.6.13`, `## Interface: 16001`. Saved data version stays 9 (no migration). The countdown switch is on when the key is missing.
@@ -27,17 +27,17 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - In combat, `duration` and `startTime` are secret. The countdown records `GetTime` when the spell leaves ready, and uses the last plain duration cached on `F.flashResolved[key]` out of combat. If none was seen, it uses the base cooldown on `F.FLASH_SPELLS` (Holy Shock 30, Divine Favor 120, and the other Classic bases). The slot ends when the spell reads ready. The swipe uses that same plain pair, and hides the widget's own numbers.
 - The countdown holder is anchored to the top of the ready-flash frame, 6 px under its bottom. A spell keeps its slot until it ends, and that slot's swipe is cleared so the next spell does not inherit it.
 - `db.flash.countdown == false` turns the countdown off. A missing key stays on. The master switch and the frames' shown flag are unchanged.
-- "Preview and move" (`/frf flash preview`, `/frf alerts move`, and the minimap row) opens the flash panel, then shows a sample countdown (Holy Shock 6, Divine Favor 45), a sample ready flash, and a sample proc. Each says "Preview: drag to move". Size and opacity edits stay in a draft until Save. Cancel, closing the panel, or combat starting drops the draft. Fights use the saved look only. In combat the preview is refused with "Preview and move works out of combat."
+- "Preview and move" (`/frf flash preview`, `/frf alerts move`, and the minimap row) opens the flash panel, then shows a sample countdown (Holy Shock 6, Divine Favor 45), a sample ready flash, and a sample proc. Each says "Preview: drag to move". Size and opacity edits stay in a draft until Save. Cancel, closing the panel, or combat starting drops the draft. Fights use the saved look only. In combat the preview is refused with "Forever Raid Frames: Preview and move works out of combat."
 - The flash list is two columns once there are more than 7 spells. With 13 spells the panel is 420 by 586.
 
 ## Checks on 0.6.13
 - `luac5.1 -p` on all 24 Lua files: 0 errors.
 - `luacheck` 1.1.2, Lua 5.1 plus the WoW globals, line length off, unused arguments off, `string.trim` declared: 0 warnings / 0 errors in 24 files.
-- `lua5.1 tests/cd_countdown_0613.lua`: 48 checks, 0 failures. Covers the countdown rules, a secret duration and start in combat (cached length, then the Holy Shock base of 30), the swipe staying on the spell that is still counting, and the flash panel under 700 px.
+- `lua5.1 tests/cd_countdown_0613.lua`: 50 checks, 0 failures. Covers the countdown rules, a secret duration and start in combat (cached length, then the Holy Shock base of 30), the swipe staying on the spell that is still counting, a second Test press one second later, and the flash panel under 700 px.
 - `lua5.1 tests/cd_preview_0613.lua`: 54 checks, 0 failures. Preview works solo, out of combat, and with the master switch off. Drag, size, and opacity stay in the draft until Save. Cancel and combat start put the saved look back. Slash, `/frf alerts move`, and the minimap row open the panel, and all three are refused in combat. The countdown hangs under the ready flash. The preview does not run the ticker. A flash or proc during the preview leaves the samples up.
 - `lua5.1 tests/cd_independent_0612.lua`: 64 checks, 0 failures.
 - `lua5.1 tests/boss_emote_0611.lua`: 168 checks, 0 failures.
-- `lua5.1 tests/audit_0610.lua`: 16348 checks, 0 failures (16274 source lines scanned).
+- `lua5.1 tests/audit_0610.lua`: 16363 checks, 0 failures (16289 source lines scanned).
 - `BP.LayoutIssues()`: 0. `L.FlashPanelIssues(13, 1)`: 0. Panel height 586.
 - Bytecode `SETGLOBAL`: 0 across the addon Lua files.
 - British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.

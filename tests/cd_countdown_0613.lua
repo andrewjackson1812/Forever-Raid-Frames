@@ -290,6 +290,11 @@ _G.__lock = false
 F.ShowTestCountdown()
 check(F.CountdownShown("__test") == true, "Test shows a sample countdown")
 check(_G.ForeverRaidFramesCdCount1.text:GetText() == "4", "sample countdown reads 4")
+_G.__time = (_G.__time or 0) + 1
+F.TickCountdowns()
+F.ShowTestCountdown()
+check(F.CountdownShown("__test") == true, "a second Test press keeps the sample shown")
+check(_G.ForeverRaidFramesCdCount1.text:GetText() == "4", "a second Test press one second later shows 4 again, got " .. tostring(_G.ForeverRaidFramesCdCount1.text:GetText()))
 
 -- Secret duration and start in combat still count, from the cached plain length.
 F.HideAllCountdowns()

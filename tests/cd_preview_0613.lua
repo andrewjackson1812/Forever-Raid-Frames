@@ -233,7 +233,7 @@ _G.__lock = true
 _G.__chat = {}
 check(F.OpenFlashPanel("preview") == false, "the panel refuses preview in combat")
 check(F.alertPreview ~= true, "preview stays closed in combat")
-check(_G.__chat[#_G.__chat] == "Preview and move works out of combat.", "combat chat, got " .. tostring(_G.__chat[#_G.__chat]))
+check(_G.__chat[#_G.__chat] == "Forever Raid Frames: Preview and move works out of combat.", "combat chat, got " .. tostring(_G.__chat[#_G.__chat]))
 _G.SlashCmdList.FOREVERRAIDFRAMES("flash preview")
 check(F.alertPreview ~= true, "slash preview is refused in combat")
 F.AlertsCommand("move")

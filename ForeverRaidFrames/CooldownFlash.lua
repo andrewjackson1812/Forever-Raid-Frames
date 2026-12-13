@@ -924,12 +924,27 @@ function F.ShowTestCountdown()
         return
     end
     local now = Now() or 0
+    local text = F.FormatCountdown(4)
+    local row = cdRows.__test
+    if row and row.frame and row.test then
+        row.endAt = now + 4
+        row.name = "Holy Shock"
+        row.icon = 135928
+        row.text = text
+        if row.frame.text then
+            row.frame.text:SetText(text)
+        end
+        if row.frame.cd and row.frame.cd.SetCooldown then
+            pcall(row.frame.cd.SetCooldown, row.frame.cd, now, 4)
+        end
+        return
+    end
     cdRows.__test = {
         test = true,
         endAt = now + 4,
         name = "Holy Shock",
         icon = 135928,
-        text = F.FormatCountdown(4),
+        text = text,
     }
     RelayoutCountdowns()
     local frame = cdRows.__test and cdRows.__test.frame
@@ -1433,7 +1448,7 @@ end
 -- 0.3.0: opened from the minimap icon menu and /frf alerts. Not a toggle.
 function F.OpenFlashPanel(action)
     if (action == "move" or action == "preview") and InCombat() then
-        print("Preview and move works out of combat.")
+        print("Forever Raid Frames: Preview and move works out of combat.")
         return false
     end
     if not F.FlashList() then

@@ -235,7 +235,7 @@ end
 
 function F.OpenAlertPreview()
     if F.FlashInCombat and F.FlashInCombat() then
-        print("Preview and move works out of combat.")
+        print("Forever Raid Frames: Preview and move works out of combat.")
         return
     end
     if F.alertPreview then

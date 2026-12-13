@@ -28,6 +28,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 
 - A ticked spell shows its icon and a countdown right after you cast it. The ready flash still plays when the cooldown ends. The global cooldown does not start a countdown.
 - Only in combat, and only in a party or raid. It keeps running when the raid frames are hidden. Out of combat the countdown hides, and the time left comes back if the cooldown is still going when the next fight starts.
+- If a spell was already cooling down the first time the countdown saw it, because you ticked it mid-fight, turned alerts on mid-fight, or reloaded in combat, the number starts from the full length. It still disappears when the spell is ready.
 - "Show countdown after cast" is on until you turn it off.
 - "Preview and move" (`/frf flash preview`) shows a sample countdown, a sample ready flash, and a sample proc. Drag them and set Size and Opacity, then click Save. Cancel puts the old look back. Starting a fight closes the preview and keeps the last save.
 
