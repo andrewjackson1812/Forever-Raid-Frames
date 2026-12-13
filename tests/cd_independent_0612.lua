@@ -87,7 +87,14 @@ _G.UIParent._w = 1920
 _G.UIParent._h = 1080
 _G.UISpecialFrames = {}
 _G.SlashCmdList = {}
-function _G.print()
+_G.__lines = {}
+function _G.print(...)
+    local n = select("#", ...)
+    local parts = {}
+    for i = 1, n do
+        parts[i] = tostring(select(i, ...))
+    end
+    _G.__lines[#_G.__lines + 1] = table.concat(parts, "\t")
 end
 function _G.UnitClass()
     return "Paladin", "PALADIN"
@@ -166,8 +173,9 @@ if #settingsIssues > 0 then
 end
 check(#settingsIssues == 0, "options checkbox overlaps nothing, got " .. tostring(#settingsIssues))
 local flashLabel = settings.flashOn.label
-check(flashLabel == "Cooldown and proc alerts (work with frames hidden)", "options checkbox label")
-check(#flashLabel * 6.2 + 28 <= settings.flashOn.w, "options checkbox label fits")
+check(flashLabel == "Cooldown alerts (also with frames hidden)", "options checkbox label")
+check(settings.flashOn.x == 408 and settings.flashOn.y == 264, "checkbox sits right of dispellable debuffs")
+check(#flashLabel * 7 <= (settings.flashOn.w - 28) + 0.5, "label fits at 7 px per character, width " .. tostring(settings.flashOn.w - 28))
 
 local menuHas = false
 for i = 1, #L.MENU_ENTRIES do
@@ -259,12 +267,14 @@ for i = 1, #menu.rows do
     end
 end
 check(rowText == "Cooldown alerts: on", "menu row shows Cooldown alerts: on, got " .. tostring(rowText))
+_G.__lines = {}
 for i = 1, #menu.rows do
     if menu.rows[i]._key == "flashOn" then
         menu.rows[i]:GetScript("OnClick")(menu.rows[i])
     end
 end
 check(F.db.flash.enabled == false, "the menu row turns alerts off")
+check(_G.__lines[#_G.__lines] == "Forever Raid Frames: cooldown and proc alerts off.", "menu off line is only the off sentence, got " .. tostring(_G.__lines[#_G.__lines]))
 check(F.db.shown == false, "the menu row does not show the frames")
 F.ToggleIconMenu()
 for i = 1, #menu.rows do
@@ -282,6 +292,75 @@ _G.__group = true
 _G.__lock = false
 check(F.ProcActive() == false, "procs stay quiet out of combat")
 check(F.FlashActive() == true, "the master can be on out of combat; pops wait for combat")
+
+-- /frf flash on|off through the slash handler
+_G.__lines = {}
+_G.SlashCmdList.FOREVERRAIDFRAMES("flash on")
+check(F.db.flash.enabled == true, "slash flash on turns alerts on")
+check(_G.__lines[#_G.__lines] == "Forever Raid Frames: cooldown and proc alerts on. They keep running when the frames are hidden.", "slash on mentions frames hidden")
+_G.__lines = {}
+_G.SlashCmdList.FOREVERRAIDFRAMES("flash off")
+check(F.db.flash.enabled == false, "slash flash off turns alerts off")
+check(_G.__lines[#_G.__lines] == "Forever Raid Frames: cooldown and proc alerts off.", "slash off does not add the hidden-frames sentence, got " .. tostring(_G.__lines[#_G.__lines]))
+
+-- Options checkbox click
+F.db.shown = false
+F.SetFlashEnabled(true)
+F.ToggleSettings()
+local opt = _G.ForeverRaidFramesFlashOn
+check(opt ~= nil, "options checkbox exists")
+opt:GetScript("OnClick")(opt)
+check(F.db.flash.enabled == false, "options checkbox turns alerts off")
+check(F.db.shown == false, "options checkbox does not show the frames")
+opt:GetScript("OnClick")(opt)
+check(F.db.flash.enabled == true, "options checkbox turns alerts on")
+
+-- frames off: a refused buff read clears on combat end and on a loading screen
+F.db.shown = false
+F.SetFlashEnabled(true)
+_G.__group = true
+_G.__lock = true
+F.ApplyEventState()
+check(F.IsOn() == false, "aura test keeps the frames off")
+_G.C_UnitAuras = _G.C_UnitAuras or {}
+_G.C_UnitAuras.GetBuffDataByIndex = function()
+    error("Auras cannot be accessed when secret while tainted")
+end
+F.ReadPlayerBuff(1)
+check(F.auraBlocked == true, "a raised buff read blocks further aura reads")
+local flashHandler = F.cooldownEventFrame:GetScript("OnEvent")
+_G.__lock = false
+flashHandler(F.cooldownEventFrame, "PLAYER_REGEN_ENABLED")
+check(F.auraBlocked == false, "combat end clears the aura block while the frames are off")
+F.auraBlocked = true
+flashHandler(F.cooldownEventFrame, "PLAYER_ENTERING_WORLD")
+check(F.auraBlocked == false, "a loading screen clears the aura block while the frames are off")
+
+-- next combat: Infusion of Light shows
+_G.__lock = true
+_G.__group = true
+_G.C_UnitAuras.GetBuffDataByIndex = function(_, index)
+    if index == 1 then
+        return { name = "Infusion of Light", icon = 135928 }
+    end
+    return nil
+end
+F.procShown = nil
+flashHandler(F.cooldownEventFrame, "PLAYER_REGEN_DISABLED")
+check(F.procShown == "Infusion of Light", "the next combat shows the proc, got " .. tostring(F.procShown))
+local popup = _G.ForeverRaidFramesProcAlert
+check(popup and popup:IsShown() == true, "the proc popup is shown")
+
+-- a class with no cooldown or proc list registers nothing
+_G.UnitClass = function()
+    return "Mage", "MAGE"
+end
+F.db.flash.enabled = true
+F.db.shown = false
+F.ApplyFlashEvents()
+check(F.db.flash.enabled == true, "a mage keeps the saved alert switch")
+check(events_of(F.cooldownEventFrame) == 0, "a mage with the frames hidden registers no alert events")
+check(F.FlashList() == nil and F.ProcList() == nil, "a mage has no cooldown or proc list")
 
 io.write(string.format("cd_independent_0612: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

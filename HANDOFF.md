@@ -26,7 +26,9 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - Cooldown and proc events live on `ForeverRaidFramesCooldownEvents`. They register only while Alerts on is checked, including `SPELL_UPDATE_COOLDOWN` and player `UNIT_AURA`. Alerts off unregisters them and clears the poll. Hiding the frames does not.
 - The frame event list no longer owns `SPELL_UPDATE_COOLDOWN`. With the frames off, health and raid aura events stay unregistered.
 - Still only in combat, and only in a party or raid. Turning the alert switch on in combat uses the plain alert frames and does not restart a scan just because the frames were shown or hidden.
-- Options has "Cooldown and proc alerts (work with frames hidden)". The minimap menu has "Cooldown alerts: on/off". `/frf flash` still opens the panel when the frames are hidden.
+- Options has "Cooldown alerts (also with frames hidden)", to the right of "Show only dispellable debuffs". The minimap menu has "Cooldown alerts: on/off". `/frf flash` still opens the panel when the frames are hidden.
+- `PLAYER_REGEN_ENABLED` and `PLAYER_ENTERING_WORLD` on the alert frame call `F.ClearAuraBlock` before the scans, so a refused buff read does not stick while the frames are hidden.
+- Events register only when `F.FlashList` or `F.ProcList` has an entry for this class.
 - Saved data version stays 9. `db.flash.enabled` was already the master switch (on unless saved as false).
 
 ## 0.6.11 (previous branch, pull request #4)
@@ -56,9 +58,9 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 
 ## Checks on 0.6.12
 - `luac5.1 -p` on all 22 Lua files: 0 errors.
-- `lua5.1 tests/cd_independent_0612.lua`: 45 checks, 0 failures. Frames off with alerts on is active in a group and in combat. Frames on with alerts off is idle. Toggling one switch does not change the other. Alerts off registers nothing. Proc alerts follow the same rule. The panel and the minimap menu open with the frames hidden.
+- `lua5.1 tests/cd_independent_0612.lua`: 64 checks, 0 failures. Frames off with alerts on is active in a group and in combat. Frames on with alerts off is idle. Toggling one switch does not change the other. Alerts off registers nothing. Proc alerts follow the same rule. The panel and the minimap menu open with the frames hidden. A refused buff read clears on combat end and on a loading screen, then Infusion of Light shows in the next combat. A mage registers no alert events. Slash and the Options checkbox toggle the master.
 - `lua5.1 tests/boss_emote_0611.lua`: 168 checks, 0 failures.
-- `lua5.1 tests/audit_0610.lua`: 15436 checks, 0 failures (15362 per-line forbidden-pattern scans plus the behavior checks).
+- `lua5.1 tests/audit_0610.lua`: 15484 checks, 0 failures (15410 per-line forbidden-pattern scans plus the behavior checks).
 - `BP.LayoutIssues()`: 0 issues. The new Options checkbox does not overlap another control.
 - Bytecode `SETGLOBAL`: 0 across the addon Lua files.
 - `luacheck` 1.1.2, Lua 5.1, line length off, unused arguments off: 0 errors. The unused `local line = text` in `BossPlan.lua` is gone. Remaining warnings are WoW globals (`W113`) and the pre-existing `string.trim` field notes (`W143`).
@@ -116,7 +118,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 ## Open items
 - Pull request #4 (0.6.11) is open for review and is not installed.
 - 0.6.12 is a separate pull request based on that branch. It is not installed.
-- Tim's in-game check of cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
+- Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
+- Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.

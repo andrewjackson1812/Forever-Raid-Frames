@@ -912,7 +912,9 @@ local function HandleSlash(msg)
         if F.SetFlashEnabled then
             F.SetFlashEnabled(cmd == "flash on")
         end
-        print("Forever Raid Frames: cooldown and proc alerts " .. (cmd == "flash on" and "on." or "off.") .. " They keep running when the frames are hidden.")
+        if F.SayFlashState then
+            F.SayFlashState(cmd == "flash on")
+        end
         return
     end
     if cmd == "log" then

@@ -702,8 +702,10 @@ function L.SettingsRects()
         split = { name = "split", x = 20, y = 328, w = 270, h = 26, label = "Split groups (drag each group anywhere)" },
         splitReset = { name = "splitReset", x = 296, y = 328, w = 104, h = 26, label = "Reset places" },
         flash = { name = "flash", x = 20, y = 366, w = 160, h = 26, label = "Cooldown flash..." },
-        -- 0.6.12: master switch, on the free right side of the health row.
-        flashOn = { name = "flashOn", x = 396, y = 226, w = 348, h = 26, label = "Cooldown and proc alerts (work with frames hidden)" },
+        -- 0.6.12: master switch, right of "Show only dispellable debuffs", above Boss cast flash.
+        -- Text width is w - 28. "Cooldown alerts (also with frames hidden)" is 41
+        -- characters; at 7 px each that is 287, inside 304.
+        flashOn = { name = "flashOn", x = 408, y = 264, w = 332, h = 26, label = "Cooldown alerts (also with frames hidden)" },
         picker = { name = "picker", x = 188, y = 366, w = 212, h = 26, label = "Per-player buttons..." },
         cleanseOnly = { name = "cleanseOnly", x = 20, y = 404, w = 380, h = 26, label = "Only Cleanse when a debuff it removes is on a player" },
         pins = { name = "pins", x = 20, y = 442, w = 160, h = 26, label = "Pinned frames..." },

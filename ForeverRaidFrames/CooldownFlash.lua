@@ -429,6 +429,14 @@ function F.SetFlashEnabled(on)
     F.ApplyFlashEvents()
 end
 
+function F.SayFlashState(on)
+    if on then
+        print("Forever Raid Frames: cooldown and proc alerts on. They keep running when the frames are hidden.")
+    else
+        print("Forever Raid Frames: cooldown and proc alerts off.")
+    end
+end
+
 -- Own event frame, same idea as the boss alerts. On only while the master
 -- switch is on. The raid frames being hidden does not unregister these.
 local flashEv = CreateFrame("Frame", "ForeverRaidFramesCooldownEvents")
@@ -445,9 +453,22 @@ local FLASH_EVENTS = {
     "RAID_ROSTER_UPDATE",
 }
 
+local function ClassHasAlerts()
+    local spells = F.FlashList and F.FlashList()
+    if type(spells) == "table" and spells[1] ~= nil then
+        return true
+    end
+    local procs = F.ProcList and F.ProcList()
+    if type(procs) == "table" and procs[1] ~= nil then
+        return true
+    end
+    return false
+end
+
 function F.ApplyFlashEvents()
     local fdb = F.FlashDB()
-    local on = fdb ~= nil and fdb.enabled == true
+    -- A class with no cooldown list and no proc list registers nothing, same as off.
+    local on = fdb ~= nil and fdb.enabled == true and ClassHasAlerts()
     if on then
         if not flashEventsOn then
             for i = 1, #FLASH_EVENTS do
@@ -494,7 +515,7 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         F.ScanCooldowns()
         return
     end
-    if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    if event == "PLAYER_REGEN_DISABLED" then
         -- Quiet read at the combat edge, so a cooldown that ended out of
         -- combat does not flash as the fight starts.
         F.ScanCooldowns(true)
@@ -503,8 +524,29 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         end
         return
     end
-    if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD"
-        or event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+    if event == "PLAYER_REGEN_ENABLED" then
+        -- Frames-off never hears this on the main frame, so the proc block
+        -- would otherwise stay set for the rest of the session.
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        F.ScanCooldowns(true)
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "SPELLS_CHANGED" or event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
         F.StartCooldownFlash()
         if F.ScanProcs then
             F.ScanProcs()

@@ -69,7 +69,9 @@ local ACTIONS = {
         if F.SetFlashEnabled then
             F.SetFlashEnabled(on)
         end
-        print("Forever Raid Frames: cooldown and proc alerts " .. (on and "on." or "off.") .. " They keep running when the frames are hidden.")
+        if F.SayFlashState then
+            F.SayFlashState(on)
+        end
     end,
     move = function()
         if F.AlertsCommand then

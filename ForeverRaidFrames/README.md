@@ -30,6 +30,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 - Hiding the frames does not change that switch, and turning the alerts off does not hide or show the frames.
 - They still only appear in combat, and only in a party or raid.
 - With the alerts off, they register no events and run no timer. With the frames off, the squares still do not update.
+- A refused buff read while the frames are hidden still clears when combat ends, or on a loading screen, so the proc can show in the next fight. A class with no cooldown or proc list registers nothing. The Options checkbox reads "Cooldown alerts (also with frames hidden)".
 
 ## 0.6.11 (raid boss emotes and whispers)
 
