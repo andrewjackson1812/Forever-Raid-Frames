@@ -32,6 +32,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 - If the game hides the emote text in combat, the alert still flashes. The text is never written to chat by the addon.
 - Raid announce, if you turned it on, still sends only the message you typed. It does not send the emote or the boss name.
 - Test Emote (or `/frf boss testemote`) shows a preview and does not announce.
+- Whispers are never sent to raid chat. Emotes are sent only when Announce emotes is checked (`/frf boss announceemotes on`), and then only as the message you saved.
 
 ## 0.6.10 (combat safety and raid-update cost)
 

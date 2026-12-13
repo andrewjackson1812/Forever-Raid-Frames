@@ -4,7 +4,7 @@ Compact raid and party frames for **World of Warcraft Forever** (interface 16001
 
 ## 0.6.11
 
-Boss emotes (off by default) flash raid boss emotes and boss whispers that never start a spell cast, such as Onyxia's deep breath. A personal whisper is marked in red. Turn them on with `/frf boss emotes on`. `/frf boss testemote` previews one without announcing. The raid message is still only the text you saved.
+Boss emotes (off by default) flash raid boss emotes and boss whispers that never start a spell cast, such as Onyxia's deep breath. A personal whisper is marked in red. Turn them on with `/frf boss emotes on`. `/frf boss testemote` previews one without announcing. Whispers are never sent to raid chat. Emotes are sent only when Announce emotes is also on, and then only as the text you saved.
 
 ## 0.6.10
 

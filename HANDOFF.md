@@ -1,11 +1,12 @@
 # ForeverRaidFrames 0.6.11: handoff notes
 
-Updated Dec 13, 2026 (UTC). Times below that were already recorded stay in EST.
+Updated Dec 13, 2026, 01:55 EST. Times are 24-hour EST.
 
 ## Current state
-- **Repo version:** ForeverRaidFrames 0.6.11. TOC `## Version: 0.6.11`, `## Interface: 16001`. Saved data version stays 9 (no migration). Boss emotes are off until turned on. A save with no `emotes` key stays off.
-- **0.6.10** was the combat-safety and raid-update pass. **0.6.11** adds raid boss emote and boss whisper alerts (`CHAT_MSG_RAID_BOSS_EMOTE`, `CHAT_MSG_RAID_BOSS_WHISPER`) on their own event frame. `CHAT_MSG_MONSTER_EMOTE` is not registered.
-- Not installed from this handoff. Confirm in game before treating it as the live copy.
+- **Repo version:** ForeverRaidFrames 0.6.11. TOC `## Version: 0.6.11`, `## Interface: 16001`. Saved data version stays 9 (no migration). Boss emotes and Announce emotes are each off until turned on. A save with no `emotes` or `announceEmotes` key stays off.
+- **0.6.10** was installed on Tim's Mac on Dec 12, 2026 at 12:48:26 EST.
+- **0.6.11** adds raid boss emote and boss whisper alerts (`CHAT_MSG_RAID_BOSS_EMOTE`, `CHAT_MSG_RAID_BOSS_WHISPER`) on their own event frame. `CHAT_MSG_MONSTER_EMOTE` is not registered. It is open in pull request #4 and is not installed yet.
+- Confirm in game before treating 0.6.11 as the live copy.
 
 ## What the addon does
 Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
@@ -22,11 +23,12 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 
 ## 0.6.11 (this branch)
 - Boss emotes default off. `F.SetBossEmotes` / `/frf boss emotes on|off`. Off calls `UnregisterAllEvents` on `ForeverRaidFramesBossEmoteEvents`, so the two chat events do no work.
-- Plain `"%s takes in a deep breath..."` plus sender `Onyxia` displays `Onyxia takes in a deep breath...`. `%` in the sender is escaped before `gsub`. A line with no `%s` displays `sender .. ": " .. text`.
-- `issecretvalue` runs before any nil, type, compare, find, gsub, or concat. A secret text is passed to `FontString:SetText` under `pcall` and is not stored on the slot table or in saved variables. The slot still shows and the sound still respects the 2 second gap.
-- Whisper alerts use the label `WHISPER` and the red `BP.WHISPER_COLOR`. Emotes use `EMOTE` and `BP.EMOTE_COLOR`. Hold time is `BP.EMOTE_HOLD` (4.5 seconds) plus the existing fade.
-- Raid announce from an emote calls the same send path as a cast, without a boss-unit check (the chat event is already a raid boss line). The payload is only `BP.CleanText(announceText)`. Raid, lockdown hold, addon-chat hold, 5 second gap, and 3 real send errors are unchanged. `/frf boss testemote` does not send.
-- The Boss alerts window is 600 x 632. Boss emotes and Test Emote sit under Debuffs on me. Reset keeps the emotes switch.
+- Plain `"%s takes in a deep breath..."` plus sender `Onyxia` displays `Onyxia takes in a deep breath...`. `%` in the sender is escaped before `gsub`. A line with no `%s` displays `sender .. ": " .. text`. An empty sender with `%s` displays `The boss takes in a deep breath...` (no leading space).
+- `issecretvalue` runs before any nil, type, compare, find, gsub, or concat. A secret text is passed to `FontString:SetText` under `pcall` and is not stored on the slot table or in saved variables. The sender, plain or secret, is passed to the header the same way when one is present. A plain line with a secret sender replaces `%s` with `The boss` and puts the secret sender in the header. The slot still shows and the sound still respects the 2 second gap.
+- Whisper alerts use the label `WHISPER` and the red `BP.WHISPER_COLOR`. Emotes use `EMOTE` and `BP.EMOTE_COLOR`. A later alert does not paint those slots back to the saved cast color. The Edge screen-edge glow is red while a whisper is up, gold while an emote is up and no whisper is, and the saved color for casts. Hold time is `BP.EMOTE_HOLD` (4.5 seconds) plus the existing fade.
+- `PickSlot` treats emote and whisper slots as higher priority than a boss cast, so a third boss cast replaces the oldest boss cast and leaves a live emote up.
+- Whispers never raid-announce. Emotes raid-announce only when `announce` is `raid` or `raid_warning` and `announceEmotes` is true (off by default, `/frf boss announceemotes on|off`, checkbox Announce emotes). The payload is only `BP.CleanText(announceText)`. Raid, lockdown hold, addon-chat hold, 5 second gap, and 3 real send errors are unchanged. `/frf boss testemote` does not send.
+- The Boss alerts window is 600 x 632. Boss emotes, Announce emotes, and Test Emote sit under Debuffs on me. Reset keeps the emotes switch and turns Announce emotes off.
 - Saved data version stays 9.
 
 ## 0.6.10 (previous)
@@ -46,10 +48,13 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 
 ## Checks on 0.6.11
 - `luac5.1 -p` on all 21 Lua files (19 addon files plus `tests/audit_0610.lua` and `tests/boss_emote_0611.lua`): 0 errors.
-- `lua5.1 tests/boss_emote_0611.lua`: 131 checks, 0 failures. Covers plain `%s` and no `%s`, a `%` in the sender, plain and secret whispers, secret text, secret sender, both secret, a SetText refusal that still shows the frame, sound gap, hold and fade, announce text only, lockdown hold, restricted hold, not-in-raid, rate limit, three send errors, test emote with no announce, off means unregistered, monster emote ignored, compact and edge badges, layout issues, saved data version 9.
-- `lua5.1 tests/audit_0610.lua`: 15228 checks, 0 failures (15154 per-line forbidden-pattern scans plus the 0.6.10 behavior checks).
+- `lua5.1 tests/boss_emote_0611.lua`: 168 checks, 0 failures. Covers plain `%s` and no `%s`, a `%` in the sender, empty sender `%s` becoming "The boss", plain and secret whispers, secret text with a plain or secret sender in the header, secret sender with `%s`, a SetText refusal that still shows the frame, sound gap, hold and fade, announce only when Announce emotes is on, whispers never announcing, lockdown hold, restricted hold, not-in-raid, rate limit, three send errors, test emote with no announce, off means unregistered, monster emote ignored, gold and red slots surviving a later cast, Edge glow tint, emote priority in `PickSlot`, compact and edge badges, layout issues, saved data version 9.
+- `lua5.1 tests/audit_0610.lua`: 15347 checks, 0 failures (15273 per-line forbidden-pattern scans plus the 0.6.10 behavior checks).
 - `BP.LayoutIssues()`: 0 issues (panel overlap and clip, alert insides, stacked slots on eight screen sizes).
 - British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.
+
+## Known limits
+- While the boss flash is unlocked for moving, live emotes and whispers are dropped. The drag preview replaces them. The next boss emote or whisper shows again after Lock.
 
 ## Checks on 0.6.10
 - `luac5.1 -p` on all 19 Lua files: 0 errors.
@@ -72,7 +77,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 - WoW must be closed. A WoW addon install needs only Tim's plain OK (no code).
 - Do not delete or replace `AddOns/ForeverAHPrices/Data.lua`. After every install, confirm that file is still a symlink and that the link resolves.
 - Never overwrite WTF (SavedVariables) files.
-- Release order (Tim, Dec 11, 2026 19:45 EST): once a version is installed, update the shared Drive copy first, then push it to GitHub.
+- Storage (standing rule): WoW addons live on GitHub only. Google Drive keeps only `WoW › Claude` for review files.
 - Review order (Tim, Dec 10, 2026 19:33 EST): send a WoW addon version to Claude for review before installing it.
 
 ## Version history
@@ -86,12 +91,12 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.0 to 0.6.7 | Boss cast flash and later fixes (see CHANGELOG.md) | install times not recorded here |
 | 0.6.8 | Cooldown flash scan no longer restarted by the Raid / Pins buttons change in combat with the frames on | installed; box hash list saved Dec 11, 2026 15:49 EST |
 | 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not recorded here |
-| 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel | not installed |
-| 0.6.11 | Raid boss emotes and whispers (off by default); secret emote text still flashes; announce stays the saved message | not installed |
+| 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel | installed Dec 12, 2026 12:48:26 EST |
+| 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | open in PR #4, not installed |
 
 ## Open items
-- Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, and Test Emote).
-- Tim's in-game check of 0.6.10 (combat health, a stale pinned frame, and the compact names).
+- Pull request #4 (0.6.11) is open for review and is not installed.
+- Tim's in-game check of 0.6.11 after that review (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.

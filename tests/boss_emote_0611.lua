@@ -212,6 +212,10 @@ check(slash.window.h <= 600, "slash window stays within 600, got " .. tostring(s
 -- ---------------------------------------------------------------- saved defaults
 F.InitDB()
 check(F.db.bossAlert.emotes == false, "boss emotes default off")
+check(F.db.bossAlert.announceEmotes == false, "announce emotes default off")
+check(BP.NormalizeDB({}).announceEmotes == false, "missing announceEmotes stays off")
+check(BP.NormalizeDB({ announceEmotes = true }).announceEmotes == true, "explicit announceEmotes on is kept")
+check(BP.NormalizeDB({ announceEmotes = "yes" }).announceEmotes == false, "non-boolean announceEmotes stays off")
 check(BP.NormalizeDB({ enabled = true }).emotes == false, "missing emotes key stays off")
 check(BP.NormalizeDB({ enabled = true }).enabled == true, "other saved values stay")
 check(BP.NormalizeDB({ emotes = true }).emotes == true, "explicit emotes on is kept")
@@ -363,6 +367,8 @@ frame = F.BossFrame("edge", 1)
 check(frame and frame:IsShown() == true, "edge emote is shown")
 check(frame.kindText:GetText() == "EMOTE", "edge emote badge")
 check(F.bossState.edge and F.bossState.edge:IsShown() == true, "edge glow flashes for an emote")
+local glow = F.bossState.edge.tex[1]._color
+check(glow and glow[1] == BP.EMOTE_COLOR[1] and glow[2] == BP.EMOTE_COLOR[2] and glow[3] == BP.EMOTE_COLOR[3], "edge glow is gold for an emote")
 F.SetBossStyle("banner")
 F.BossHideAll()
 
@@ -371,6 +377,17 @@ F.BossHideAll()
 handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "A roar shakes the room.", "")
 frame = F.BossFrame("banner", 1)
 check(frame.spellText:GetText() == "A roar shakes the room.", "empty sender leaves the text")
+
+-- empty or whitespace sender with %s becomes "The boss", with no leading space
+F.BossHideAll()
+handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "")
+frame = F.BossFrame("banner", 1)
+check(frame.spellText:GetText() == "The boss takes in a deep breath...", "empty sender fills percent-s with The boss")
+check(frame.spellText:GetText():sub(1, 1) ~= " ", "empty percent-s line has no leading space")
+F.BossHideAll()
+handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "  %s takes in a deep breath...  ", "   ")
+frame = F.BossFrame("banner", 1)
+check(frame.spellText:GetText() == "The boss takes in a deep breath...", "whitespace sender and padding still read The boss")
 
 -- ---------------------------------------------------------------- whisper plain and secret
 F.BossHideAll()
@@ -396,7 +413,7 @@ frame = F.BossFrame("banner", 1)
 check(frame:IsShown() == true, "secret whisper still shows")
 check(rawequal(frame.spellText:GetText(), secretText), "secret whisper text is passed straight to SetText")
 check(frame.kindText:GetText() == "WHISPER", "secret whisper still has the badge")
-check(frame.unitText:GetText() == "Boss whisper", "secret whisper header stays plain")
+check(frame.unitText:GetText() == "Onyxia", "secret whisper puts the plain sender in the header")
 assert_state_clean("secret whisper")
 
 -- ---------------------------------------------------------------- secret text, secret sender, both
@@ -408,6 +425,7 @@ frame = F.BossFrame("banner", 1)
 check(frame:IsShown() == true, "secret emote still shows")
 check(rawequal(frame.spellText:GetText(), secretLine), "secret emote text is not formatted")
 check(frame.kindText:GetText() == "EMOTE", "secret emote badge")
+check(frame.unitText:GetText() == "Onyxia", "secret text keeps the plain sender in the header")
 assert_state_clean("secret text")
 
 F.BossHideAll()
@@ -415,8 +433,18 @@ ok = pcall(handler, ev, "CHAT_MSG_RAID_BOSS_EMOTE", "The room shakes.", secretSe
 check(ok == true, "secret sender does not raise")
 frame = F.BossFrame("banner", 1)
 check(frame.spellText:GetText() == "The room shakes.", "secret sender is not joined onto the text")
+check(rawequal(frame.unitText:GetText(), secretSender), "secret sender is passed to the header")
 check(frame:IsShown() == true, "plain text with a secret sender still shows")
 assert_state_clean("secret sender")
+
+F.BossHideAll()
+ok = pcall(handler, ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", secretSender)
+check(ok == true, "percent-s with a secret sender does not raise")
+frame = F.BossFrame("banner", 1)
+check(frame.spellText:GetText() == "The boss takes in a deep breath...", "percent-s with a secret sender uses The boss")
+check(rawequal(frame.unitText:GetText(), secretSender), "secret sender still fills the header")
+check(not IsSecret(frame.spellText:GetText()), "the percent-s line stayed plain")
+assert_state_clean("percent-s secret sender")
 
 F.BossHideAll()
 local bothText = Secret("both-text")
@@ -426,6 +454,7 @@ check(ok == true, "both-secret payload does not raise")
 frame = F.BossFrame("banner", 1)
 check(frame:IsShown() == true, "both-secret emote still shows")
 check(rawequal(frame.spellText:GetText(), bothText), "both-secret passes text through")
+check(rawequal(frame.unitText:GetText(), bothSender), "both-secret passes the sender to the header")
 check(F.bossState.slots[1] ~= nil, "both-secret still takes a slot")
 assert_state_clean("both secret")
 
@@ -479,6 +508,7 @@ check(frame:IsShown() == false, "the frame hides after the fade")
 -- ---------------------------------------------------------------- raid announce safety
 reset_chat()
 F.db.bossAlert.announce = "raid"
+F.db.bossAlert.announceEmotes = false
 F.db.bossAlert.announceText = "Move now"
 F.db.bossAlert.emotes = true
 F.BossApply()
@@ -486,7 +516,19 @@ _G.__raid = true
 _G.__time = 7000
 F.BossHideAll()
 handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia")
-check(#_G.__sent == 1, "one raid message sent")
+check(#_G.__sent == 0, "emote does not announce when Announce emotes is off")
+
+F.BossCommand("announceemotes on")
+check(F.db.bossAlert.announceEmotes == true, "slash announceemotes on")
+F.bossState.lastTry = nil
+handler(ev, "CHAT_MSG_RAID_BOSS_WHISPER", "Run away, little one!", "Onyxia")
+check(#_G.__sent == 0, "a whisper never raid-announces")
+_G.__time = 7100
+handler(ev, "CHAT_MSG_RAID_BOSS_WHISPER", "Still personal.", "Onyxia")
+check(#_G.__sent == 0, "a later whisper still does not announce")
+
+handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia")
+check(#_G.__sent == 1, "emote announces when announce and Announce emotes are on")
 check(_G.__sent[1].msg == "Move now", "announce sends only the saved message")
 check(_G.__sent[1].channel == "RAID", "announce uses raid chat")
 check(_G.__sent[1].msg:find("Onyxia", 1, true) == nil, "announce does not include the boss name")
@@ -494,12 +536,12 @@ check(_G.__sent[1].msg:find("breath", 1, true) == nil, "announce does not includ
 check(type(_G.__sent[1].msg) == "string", "announce text is a plain string")
 assert_state_clean("announce")
 
-_G.__time = 7002
-handler(ev, "CHAT_MSG_RAID_BOSS_WHISPER", "Run.", "Onyxia")
-check(#_G.__sent == 1, "a second alert inside the announce gap does not send")
+_G.__time = 7102
+handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "Again.", "Onyxia")
+check(#_G.__sent == 1, "a second emote inside the announce gap does not send")
 check(F.bossState.lastResult == "throttle", "rate limit result")
 
-_G.__time = 7010
+_G.__time = 7110
 _G.__lockdown = true
 local blocks = F.bossState.blocks
 handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia")
@@ -510,14 +552,14 @@ check(F.db.bossAlert.announce == "raid", "a hold leaves announce on")
 
 _G.__lockdown = false
 _G.__restricted = true
-_G.__time = 7020
+_G.__time = 7120
 handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "Restricted.", "Onyxia")
 check(#_G.__sent == 1, "addon chat restricted does not send")
 check(F.bossState.lastResult == BP.HELD_RESTRICTED, "restricted is a hold")
 
 _G.__restricted = false
 _G.__raid = false
-_G.__time = 7030
+_G.__time = 7130
 handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "Not a raid.", "Onyxia")
 check(#_G.__sent == 1, "outside a raid nothing is sent")
 check(F.bossState.lastResult == "notraid", "no raid result")
@@ -571,7 +613,9 @@ check(events_empty(), "the preview does not register events")
 
 F.OpenBossPanel()
 check(F.bossUI.emotes and F.bossUI.emotes.label:GetText() == "Boss emotes", "panel has a Boss emotes toggle")
+check(F.bossUI.announceEmotes and F.bossUI.announceEmotes.label:GetText() == "Announce emotes", "panel has Announce emotes")
 check(F.bossUI.testEmote and F.bossUI.testEmote.label:GetText() == "Test Emote", "panel has Test Emote")
+check(#BP.LayoutIssues() == 0, "layout still has zero issues with Announce emotes")
 F.BossHideAll()
 F.bossUI.testEmote:GetScript("OnClick")()
 check(F.BossFrame("banner", 1).spellText:GetText() == "Onyxia takes in a deep breath...", "panel Test Emote shows the breath line")
@@ -587,11 +631,82 @@ F.BossApply()
 check(F.bossState.slots[1] ~= nil, "applying with cast flash off keeps the emote")
 check(ev._events.CHAT_MSG_RAID_BOSS_EMOTE == true, "emote events stay registered")
 
--- reset keeps the emotes switch, the same as Debuffs on me
+-- colors stay put when a later alert paints, and the edge glow follows the kind
+F.SetBossStyle("banner")
+F.SetBossEnabled(true)
+F.SetBossEmotes(true)
+F.db.bossAlert.announce = "off"
+F.BossHideAll()
+_G.__time = 12000
+F.BossShowEmote("CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia", true, 1)
+F.BossShowEmote("CHAT_MSG_RAID_BOSS_WHISPER", "Run away, little one!", "Onyxia", true, 2)
+_G.UnitCastingInfo = function()
+    local now = (_G.__time or 0) * 1000
+    return "Shadow Bolt", nil, 136197, now, now + 3000
+end
+_G.UnitName = function()
+    return "Onyxia"
+end
+local castEv = F.bossEventFrame
+local cast = castEv:GetScript("OnEvent")
+_G.__time = 12010
+cast(castEv, "UNIT_SPELLCAST_START", "boss1")
+local emoteFrame = F.BossFrame("banner", 1)
+local whisperFrame = F.BossFrame("banner", 2)
+local castFrame = F.BossFrame("banner", 3)
+check(emoteFrame.bar._color[1] == BP.EMOTE_COLOR[1] and emoteFrame.bar._color[2] == BP.EMOTE_COLOR[2], "slot 1 stays gold after a cast shows")
+check(emoteFrame.border[1]._color[2] == BP.EMOTE_COLOR[2], "slot 1 border stays gold")
+check(whisperFrame.bar._color[1] == BP.WHISPER_COLOR[1] and whisperFrame.bar._color[2] == BP.WHISPER_COLOR[2], "slot 2 stays red after a cast shows")
+check(whisperFrame.border[1]._color[1] == BP.WHISPER_COLOR[1], "slot 2 border stays red")
+check(castFrame and castFrame.bar._color[2] == F.db.bossAlert.color[2], "slot 3 uses the saved cast color")
+check(F.bossState.slots[1].kind == "emote", "the emote slot is still an emote")
+check(F.bossState.slots[2].kind == "whisper", "the whisper slot is still a whisper")
+check(F.bossState.slots[3].kind == "cast", "the cast took the free slot")
+
+F.SetBossStyle("edge")
+F.BossHideAll()
+_G.__time = 13000
+F.BossShowEmote("CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia", true, 1)
+glow = F.bossState.edge.tex[1]._color
+check(glow[1] == BP.EMOTE_COLOR[1] and glow[2] == BP.EMOTE_COLOR[2], "edge glow turns gold for an emote")
+F.BossShowEmote("CHAT_MSG_RAID_BOSS_WHISPER", "Run.", "Onyxia", true, 2)
+glow = F.bossState.edge.tex[1]._color
+check(glow[1] == BP.WHISPER_COLOR[1] and glow[2] == BP.WHISPER_COLOR[2], "edge glow turns red when a whisper is up")
+F.BossHideAll()
+_G.__time = 13100
+cast(castEv, "UNIT_SPELLCAST_START", "boss1")
+glow = F.bossState.edge.tex[1]._color
+check(glow[1] == F.db.bossAlert.color[1] and glow[2] == F.db.bossAlert.color[2], "edge glow returns to the saved color for a cast")
+
+-- a third boss cast must not evict a live emote
+F.SetBossStyle("banner")
+F.BossHideAll()
+_G.__time = 14000
+handler(ev, "CHAT_MSG_RAID_BOSS_EMOTE", "%s takes in a deep breath...", "Onyxia")
+_G.__time = 14001
+cast(castEv, "UNIT_SPELLCAST_START", "boss1")
+_G.__time = 14002
+cast(castEv, "UNIT_SPELLCAST_START", "boss2")
+_G.__time = 14003
+cast(castEv, "UNIT_SPELLCAST_START", "boss3")
+local emoteStill = false
+for i = 1, BP.SLOTS do
+    local s = F.bossState.slots[i]
+    if s and s.kind == "emote" then
+        emoteStill = true
+        check(F.BossFrame("banner", i).spellText:GetText() == "Onyxia takes in a deep breath...", "the live emote text stayed")
+    end
+end
+check(emoteStill, "a third boss cast leaves the live emote up")
+check(slot_count() == 3, "three slots stay filled")
+
+-- reset keeps the emotes switch and clears Announce emotes
 F.db.bossAlert.emotes = true
+F.db.bossAlert.announceEmotes = true
 F.db.bossAlert.enabled = false
 F.ResetBossAlert()
 check(F.db.bossAlert.emotes == true, "reset keeps boss emotes on")
+check(F.db.bossAlert.announceEmotes == false, "reset turns Announce emotes off")
 check(F.db.bossAlert.enabled == false, "reset keeps cast flash off")
 
 io.write(string.format("boss_emote_0611: %d checks, %d failures\n", checks, fails))

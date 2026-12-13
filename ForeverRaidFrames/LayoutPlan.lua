@@ -776,7 +776,7 @@ L.COMMANDS = {
     { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
     { "/frf ret size 32-64, sound, log", "Ret button size, alert sound on/off, readings" },
     { "/frf boss", "Boss alerts window (casts, emotes, debuffs)" },
-    { "/frf boss on, off, test", "cast flash on or off (off by default); test, testemote" },
+    { "/frf boss on, off, test", "cast flash on or off; testemote; announceemotes on|off" },
     { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },

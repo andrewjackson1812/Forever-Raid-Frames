@@ -185,42 +185,78 @@ function BP.KindLabel(kind)
 end
 
 -- issecretvalue before any nil, type, compare, find, gsub, or concat.
--- Returns the line to show and a mode: "plain" (a normal string), "raw"
--- (hand straight to SetText; it may be secret), or "skip".
+-- Returns line, mode, header, useHeader.
+-- mode is "plain" (a normal string), "raw" (hand straight to SetText; it may
+-- be secret), or "skip". useHeader is a plain boolean. When it is true, header
+-- is the sender (plain or secret) and must only be passed to SetText.
 -- A secret is never written here. The caller must not save the result.
-function BP.EmoteDisplay(text, sender)
+local function EmoteSecret(v)
     local fn = rawget(_G, "issecretvalue")
-    local textSecret, senderSecret = false, false
-    if type(fn) == "function" then
-        local okT, flagT = pcall(fn, text)
-        textSecret = okT and flagT == true
-        if not textSecret then
-            local okS, flagS = pcall(fn, sender)
-            senderSecret = okS and flagS == true
-        end
+    if type(fn) ~= "function" then
+        return false
     end
+    local ok, flag = pcall(fn, v)
+    return ok and flag == true
+end
+
+local function TrimPlain(s)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- repl is a plain string. % in it is escaped so gsub does not treat it as a capture.
+local function ReplacePlaceholder(text, repl)
+    local safe = repl:gsub("%%", "%%%%")
+    return TrimPlain((text:gsub("%%s", safe)))
+end
+
+function BP.EmoteDisplay(text, sender)
+    local textSecret = EmoteSecret(text)
+    local senderSecret = EmoteSecret(sender)
     if textSecret then
-        return text, "raw"
+        -- The line stays the secret text. The header is the sender when we
+        -- have one, so the name still shows. No string work on the text.
+        if senderSecret then
+            return text, "raw", sender, true
+        end
+        if type(sender) == "string" and TrimPlain(sender) ~= "" then
+            return text, "raw", TrimPlain(sender), true
+        end
+        return text, "raw", nil, false
+    end
+    if type(text) ~= "string" or TrimPlain(text) == "" then
+        return nil, "skip", nil, false
     end
     if senderSecret then
-        if type(text) ~= "string" or text == "" then
-            return nil, "skip"
-        end
-        return text, "raw"
-    end
-    if type(text) ~= "string" or text == "" then
-        return nil, "skip"
-    end
-    if type(sender) == "string" then
+        local line = text
         if text:find("%s", 1, true) then
-            local repl = sender:gsub("%%", "%%%%")
-            return (text:gsub("%%s", repl)), "plain"
+            line = ReplacePlaceholder(text, "The boss")
+        else
+            line = TrimPlain(text)
         end
-        if sender ~= "" then
-            return sender .. ": " .. text, "plain"
+        if line == "" then
+            return nil, "skip", nil, false
         end
+        return line, "plain", sender, true
     end
-    return text, "plain"
+    local name = ""
+    if type(sender) == "string" then
+        name = TrimPlain(sender)
+    end
+    if text:find("%s", 1, true) then
+        local repl = "The boss"
+        if name ~= "" then
+            repl = name
+        end
+        local line = ReplacePlaceholder(text, repl)
+        if line == "" then
+            return nil, "skip", nil, false
+        end
+        return line, "plain", nil, false
+    end
+    if name ~= "" then
+        return name .. ": " .. TrimPlain(text), "plain", nil, false
+    end
+    return TrimPlain(text), "plain", nil, false
 end
 
 function BP.Defaults()
@@ -252,6 +288,7 @@ function BP.Defaults()
         debuffs = false,        -- Debuffs on me
         debuffFilter = "raid",  -- HARMFUL|RAID_IN_COMBAT
         emotes = false,         -- 0.6.11: raid boss emotes and whispers (off by default)
+        announceEmotes = false, -- 0.6.11: emotes raid-announce only when this is also on
     }
 end
 
@@ -306,8 +343,11 @@ function BP.NormalizeDB(t)
     out.announceTrash = t.announceTrash == true
     out.debuffs = t.debuffs == true
     out.debuffFilter = BP.IsDebuffFilter(t.debuffFilter) and t.debuffFilter or d.debuffFilter
-    -- 0.6.11: missing key stays off. No saved-data version change.
+    -- 0.6.11: missing keys stay off. No saved-data version change.
+    -- Only an explicit true is kept. Reset builds from Defaults, so both go back off
+    -- except the emotes switch, which Reset copies on purpose.
     out.emotes = t.emotes == true
+    out.announceEmotes = t.announceEmotes == true
     return out
 end
 
@@ -426,10 +466,10 @@ end
 
 BP.NOTE = "Spell names, icons, cast times, debuffs and boss emotes can be secret in combat on Forever 1.60.1: "
     .. "they show on your screen only, never in chat. Raid announce sends only your saved message, "
-    .. "for boss casts and boss emotes, once per 5 seconds, in a raid. "
-    .. "While chat is locked a send is held, not counted; 3 real send errors in a row turn announce off. "
-    .. "Boss emotes (off by default) flash raid boss emotes and whispers, not random creature emotes. "
-    .. "If a dungeon boss has no boss1-boss5 unit and is not skull level, turn Trash on. "
+    .. "once per 5 seconds, in a raid. Whispers never raid-announce. Emotes raid-announce only when "
+    .. "Announce emotes is checked. While chat is locked a send is held, not counted; 3 real send errors "
+    .. "turn announce off. Boss emotes (off by default) flash raid boss emotes and whispers, not random "
+    .. "creature emotes. If a dungeon boss has no boss1-boss5 unit and is not skull level, turn Trash on. "
     .. "Blizzard Private Auras cannot be read by addons."
 BP.UNLOCK_HELP = "Unlock: drag the flash or the debuff strip; pull a corner grip to resize. Click Lock when done."
 
@@ -513,10 +553,11 @@ function BP.PanelRects()
         text = { name = "text", x = 96, y = 362, w = 488, h = 24 },
         debuffsOn = { name = "debuffsOn", x = 16, y = 396, w = 146, h = 24, label = "Debuffs on me" },
         testDebuff = { name = "testDebuff", x = 476, y = 395, w = 108, h = 26, label = "Test Debuff" },
-        emotes = { name = "emotes", x = 16, y = 430, w = 280, h = 24, label = "Boss emotes" },
+        emotes = { name = "emotes", x = 16, y = 430, w = 160, h = 24, label = "Boss emotes" },
+        announceEmotes = { name = "announceEmotes", x = 184, y = 430, w = 260, h = 24, label = "Announce emotes" },
         testEmote = { name = "testEmote", x = 456, y = 429, w = 128, h = 26, label = "Test Emote" },
         note = { name = "note", x = 16, y = 464, w = 568, h = 100, label = BP.NOTE },
-        slash = { name = "slash", x = 16, y = 572, w = 568, h = 16, label = "/frf boss: on, off, test, testemote, emotes on|off, unlock, lock, reset, style, trash, debuffs" },
+        slash = { name = "slash", x = 16, y = 572, w = 568, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
         status = { name = "status", x = 16, y = 596, w = 568, h = 28 },
         units = {}, styles = {}, swatches = {}, announce = {}, filters = {},
     }
@@ -547,7 +588,7 @@ function BP.PanelList(r)
     for _, k in ipairs({ "enable", "watchLabel", "styleLabel", "scaleLabel", "scale", "scaleValue", "opacityLabel",
         "opacity", "opacityValue", "durationLabel", "duration", "durationValue", "colorLabel", "custom", "pulse",
         "sound", "unlock", "test", "reset", "unlockHelp", "announceLabel", "textLabel", "text", "note", "slash",
-        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "testEmote" }) do
+        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote" }) do
         list[#list + 1] = r[k]
     end
     for _, group in ipairs({ r.units, r.styles, r.swatches, r.announce, r.filters }) do
@@ -582,7 +623,7 @@ end
 
 local PANEL_CHECKS = {
     enable = true, trash = true, pulse = true, sound = true,
-    announceTrash = true, debuffsOn = true, emotes = true,
+    announceTrash = true, debuffsOn = true, emotes = true, announceEmotes = true,
 }
 
 local function RectOutside(a, w, h)

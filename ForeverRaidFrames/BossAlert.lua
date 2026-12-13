@@ -311,11 +311,56 @@ local function PlaceAll(key)
     end
 end
 
+-- A live emote stays gold and a live whisper stays red. Casts use the saved color.
+local function KindColor(kind)
+    if kind == "whisper" then
+        return BP.WHISPER_COLOR
+    end
+    if kind == "emote" then
+        return BP.EMOTE_COLOR
+    end
+    return nil
+end
+
+-- Screen-edge glow: red if any whisper is up, else gold if any emote is up,
+-- else the saved cast color.
+local function ApplyEdgeGlow()
+    if not A.edge then
+        return
+    end
+    local whisper, emote = false, false
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and s.kind == "whisper" then
+            whisper = true
+        elseif s and s.kind == "emote" then
+            emote = true
+        end
+    end
+    local c = F.BossDB().color
+    if whisper then
+        c = BP.WHISPER_COLOR
+    elseif emote then
+        c = BP.EMOTE_COLOR
+    end
+    for i = 1, #A.edge.tex do
+        local e = A.edge.tex[i]
+        e:SetColorTexture(c[1], c[2], c[3], e.frfAlpha or 1)
+    end
+end
+
 local function PaintColor(key)
     local b = F.BossDB()
-    local c = b.color
     local list = (key == "debuffs") and { D.frame } or A.frames[key] or {}
-    for _, f in ipairs(list) do
+    for idx, f in ipairs(list) do
+        local c = b.color
+        if key ~= "debuffs" then
+            local s = A.slots[f.frfSlot or idx]
+            local kc = s and KindColor(s.kind)
+            if kc then
+                c = kc
+            end
+        end
         if f.border then
             for i = 1, #f.border do
                 f.border[i]:SetColorTexture(c[1], c[2], c[3], 1)
@@ -332,11 +377,8 @@ local function PaintColor(key)
             end
         end
     end
-    if key == "edge" and A.edge then
-        for i = 1, #A.edge.tex do
-            local e = A.edge.tex[i]
-            e:SetColorTexture(c[1], c[2], c[3], e.frfAlpha or 1)
-        end
+    if key == "edge" then
+        ApplyEdgeGlow()
     end
 end
 
@@ -640,6 +682,8 @@ local function HideSlot(i)
             A.edge:Hide()
         end
         A.shownStyle = nil
+    else
+        ApplyEdgeGlow()
     end
 end
 
@@ -778,7 +822,9 @@ local function PlayFlashSound()
 end
 
 -- Which slot a new cast goes to: the same unit's slot, else a free one, else
--- one already fading, else the oldest non-boss one, else the oldest.
+-- one already fading, else the oldest target or focus cast, else the oldest
+-- boss cast, else the oldest emote or whisper. A live emote or whisper is not
+-- dropped while a boss cast can take another slot.
 local function PickSlot(unit)
     for i = 1, BP.SLOTS do
         local s = A.slots[i]
@@ -796,17 +842,25 @@ local function PickSlot(unit)
             return i
         end
     end
-    local best, bestBoss
+    local function Older(s, idx)
+        return (not idx) or s.startedAt < A.slots[idx].startedAt
+    end
+    local bestTrash, bestCast, bestEmote
     for i = 1, BP.SLOTS do
         local s = A.slots[i]
-        if not BP.IsBossUnit(s.unit) and (not best or s.startedAt < A.slots[best].startedAt) then
-            best = i
-        end
-        if not bestBoss or s.startedAt < A.slots[bestBoss].startedAt then
-            bestBoss = i
+        if s.kind == "emote" or s.kind == "whisper" then
+            if Older(s, bestEmote) then
+                bestEmote = i
+            end
+        elseif BP.IsBossUnit(s.unit) then
+            if Older(s, bestCast) then
+                bestCast = i
+            end
+        elseif Older(s, bestTrash) then
+            bestTrash = i
         end
     end
-    return best or bestBoss
+    return bestTrash or bestCast or bestEmote
 end
 
 -- issecretvalue before any nil or type check. A secret is never compared.
@@ -831,24 +885,21 @@ local function SafeSetText(fs, value)
     fs:SetText(value)
 end
 
--- Emote and whisper use their own badge and color. Casts keep the saved color.
+-- Emote and whisper use their own badge and color. Casts use the saved color.
+-- This runs after PaintColor, so the frame just shown is correct even when it
+-- replaced a different kind. Other live slots were painted from their own kind.
 local function ApplyKindLook(f, kind)
+    local c = KindColor(kind) or F.BossDB().color
+    local kr, kg, kb = 1, 0.92, 0.70
+    if kind == "whisper" or kind == "emote" then
+        kr, kg, kb = c[1], c[2], c[3]
+    end
     if f.kindText then
         f.kindText:SetText(BP.KindLabel(kind))
         if f.kindText.SetTextColor then
-            if kind == "whisper" then
-                f.kindText:SetTextColor(BP.WHISPER_COLOR[1], BP.WHISPER_COLOR[2], BP.WHISPER_COLOR[3])
-            elseif kind == "emote" then
-                f.kindText:SetTextColor(BP.EMOTE_COLOR[1], BP.EMOTE_COLOR[2], BP.EMOTE_COLOR[3])
-            else
-                f.kindText:SetTextColor(1, 0.92, 0.70)
-            end
+            f.kindText:SetTextColor(kr, kg, kb)
         end
     end
-    if kind ~= "whisper" and kind ~= "emote" then
-        return
-    end
-    local c = (kind == "whisper") and BP.WHISPER_COLOR or BP.EMOTE_COLOR
     if f.border then
         for i = 1, #f.border do
             f.border[i]:SetColorTexture(c[1], c[2], c[3], 1)
@@ -916,6 +967,7 @@ local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, s
     if style == "edge" and A.edge then
         A.edge:Show()
     end
+    ApplyEdgeGlow()
     f:SetScript("OnUpdate", OnAlertUpdate)
     OnAlertUpdate(f)
     PlayFlashSound()
@@ -1339,17 +1391,22 @@ function F.BossShowEmote(event, text, sender, isTest, slot)
     if event == "CHAT_MSG_RAID_BOSS_WHISPER" then
         kind = "whisper"
     end
-    local line, mode = BP.EmoteDisplay(text, sender)
+    local line, mode, who, useWho = BP.EmoteDisplay(text, sender)
     if mode ~= "plain" and mode ~= "raw" then
         return
     end
-    local header = "Boss emote"
-    if kind == "whisper" then
-        header = "Boss whisper"
+    if useWho ~= true then
+        who = "Boss emote"
+        if kind == "whisper" then
+            who = "Boss whisper"
+        end
     end
     local nowMs = Now() * 1000
-    ShowAlert(kind, kind, line, nil, nowMs, nowMs + BP.EMOTE_HOLD * 1000, header, isTest == true, slot)
-    if isTest ~= true then
+    ShowAlert(kind, kind, line, nil, nowMs, nowMs + BP.EMOTE_HOLD * 1000, who, isTest == true, slot)
+    -- Whispers are personal and never raid-announce. Emotes announce only when
+    -- raid announce is on and Announce emotes is checked. The send is still
+    -- only the saved message.
+    if isTest ~= true and kind == "emote" and F.BossDB().announceEmotes == true then
         F.BossAnnouncePlain()
     end
 end
@@ -1840,9 +1897,16 @@ function F.SetBossAnnounce(mode)
     b.announce = mode
     A.blocks = 0
     if mode ~= "off" then
-        Say("boss raid announce: " .. BP.ANNOUNCE_LABELS[mode] .. ". Only your message is sent (never the spell name), for boss1-boss5 casts, in a raid, at most once every " .. BP.ANNOUNCE_GAP .. " seconds.")
+        Say("boss raid announce: " .. BP.ANNOUNCE_LABELS[mode] .. ". Only your message is sent (never a spell name, emote, or boss name), for boss1-boss5 casts, in a raid, at most once every " .. BP.ANNOUNCE_GAP .. " seconds. Boss emotes use it only when Announce emotes is on. Whispers are never announced.")
     end
     return true
+end
+
+function F.SetBossAnnounceEmotes(on)
+    F.BossDB().announceEmotes = on and true or false
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
 end
 
 function F.SetBossAnnounceText(s)
@@ -1947,6 +2011,15 @@ function F.BossCommand(rest)
         Say("announce trash (Target/Focus casts): " .. word .. ". boss1-boss5 casts are always announced when announce is on.")
         return
     end
+    word = rest:match("^announceemotes (%a+)$")
+    if not word then
+        word = rest:match("^announce emotes (%a+)$")
+    end
+    if word and OnOff(word) ~= nil then
+        F.SetBossAnnounceEmotes(OnOff(word))
+        Say("announce emotes: " .. word .. ". Boss emotes send your saved message only when raid announce is also on. Whispers are never announced.")
+        return
+    end
     word = rest:match("^emotes? (%a+)$")
     if word and OnOff(word) ~= nil then
         F.SetBossEmotes(OnOff(word))
@@ -1977,7 +2050,7 @@ function F.BossCommand(rest)
         end
         return
     end
-    Say("unknown boss command. Try /frf boss on, off, test, testemote, emotes on|off, unlock, lock, reset, style edge|banner|compact, trash on|off, announce trash on|off, debuffs on|off|raid|cc|all, test debuffs.")
+    Say("unknown boss command. Try /frf boss on, off, test, testemote, emotes on|off, announceemotes on|off, unlock, lock, reset, style edge|banner|compact, trash on|off, announce trash on|off, debuffs on|off|raid|cc|all, test debuffs.")
 end
 
 -- ---------------------------------------------------------------- panel
@@ -2120,6 +2193,7 @@ local function RefreshPanel()
     SetCheck(ui.announceTrash, b.announceTrash)
     SetCheck(ui.debuffsOn, b.debuffs)
     SetCheck(ui.emotes, b.emotes)
+    SetCheck(ui.announceEmotes, b.announceEmotes)
     ui.scale:SetValue(b.scale)
     ui.scaleValue:SetText(BP.ScaleText(b.style, b.scale))
     ui.opacity:SetValue(b.opacity)
@@ -2366,6 +2440,10 @@ local function BuildPanel()
     end)
     ui.emotes = MakeCheck(PANEL .. "Emotes", r.emotes, function()
         F.SetBossEmotes(not F.BossEmotesOn())
+        RefreshPanel()
+    end)
+    ui.announceEmotes = MakeCheck(PANEL .. "AnnounceEmotes", r.announceEmotes, function()
+        F.SetBossAnnounceEmotes(F.BossDB().announceEmotes ~= true)
         RefreshPanel()
     end)
     ui.testEmote = MakeButton(PANEL .. "TestEmote", r.testEmote, function()

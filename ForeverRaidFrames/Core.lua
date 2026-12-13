@@ -387,8 +387,8 @@ local function ApplyDefaults(db)
     -- 0.6.0 bossAlert value and every older key is kept.
     -- 0.6.2 (db version 8 -> 9): db.bossAlert gains debuffScale (the debuff
     -- strip's own size; starts at the saved flash scale). Nothing else changes.
-    -- 0.6.11: db.bossAlert.emotes (false when the key is missing). Saved data
-    -- version stays 9. Boss emotes are off until turned on.
+    -- 0.6.11: db.bossAlert.emotes and db.bossAlert.announceEmotes (each false
+    -- when the key is missing). Saved data version stays 9.
     local BP = _G.ForeverRaidFrames_BossPlan
     if BP and BP.NormalizeDB then
         db.bossAlert = BP.NormalizeDB(db.bossAlert)
