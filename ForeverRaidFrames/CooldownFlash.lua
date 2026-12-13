@@ -1031,7 +1031,97 @@ local function PlaceCountdownHolder()
     end
 end
 
+-- ---------------------------------------------------------------- live cooldown numbers (0.6.14)
+-- In combat startTime and duration are secret, so the plain clock can be off.
+-- Forever 1.60.1 (Gethe/wow-ui-source, branch forever, 1.60.1.71346) has
+-- C_Spell.GetSpellCooldownDuration(spellID, ignoreGCD), which returns a
+-- LuaDurationObject and is not marked secret, and
+-- Cooldown:SetCooldownFromDurationObject(duration, clearIfZero). The Cooldown
+-- widget then draws its own countdown numbers, so the addon never reads the
+-- time. ElvUI's Forever build (Interface 16001, tukui-org/ElvUI) sets action
+-- button cooldowns this way (LibActionButton-1.0). The addon passes the
+-- duration object straight to the widget and never compares it or does math
+-- on it. Every call is in pcall. When the API is missing or a call fails, the
+-- plain clock text stays.
+local function LiveCooldownAPI()
+    local S = _G.C_Spell
+    return type(S) == "table" and type(S.GetSpellCooldownDuration) == "function"
+end
+
+local function EnsureLiveCooldown(frame)
+    if not frame then
+        return nil
+    end
+    if frame.live then
+        return frame.live
+    end
+    local ok, live = pcall(CreateFrame, "Cooldown", nil, frame)
+    if not ok or not live or type(live.SetCooldownFromDurationObject) ~= "function" then
+        return nil
+    end
+    pcall(live.SetSize, live, CD_ICON, CD_TEXT + 4)
+    pcall(live.SetPoint, live, "TOP", frame.icon or frame, "BOTTOM", 0, -1)
+    if live.SetDrawSwipe then
+        pcall(live.SetDrawSwipe, live, false)
+    end
+    if live.SetDrawEdge then
+        pcall(live.SetDrawEdge, live, false)
+    end
+    if live.SetDrawBling then
+        pcall(live.SetDrawBling, live, false)
+    end
+    if live.SetHideCountdownNumbers then
+        pcall(live.SetHideCountdownNumbers, live, false)
+    end
+    pcall(live.Hide, live)
+    frame.live = live
+    return live
+end
+
+local function StopLive(frame)
+    if frame and frame.live then
+        if frame.live.Clear then
+            pcall(frame.live.Clear, frame.live)
+        end
+        pcall(frame.live.Hide, frame.live)
+    end
+    if frame and frame.text then
+        pcall(frame.text.Show, frame.text)
+    end
+end
+
+-- Put the spell's real cooldown on the row's live widget. True when it is shown.
+local function ApplyLive(frame, id)
+    if not frame or id == nil or not LiveCooldownAPI() then
+        StopLive(frame)
+        return false
+    end
+    local live = EnsureLiveCooldown(frame)
+    if not live then
+        StopLive(frame)
+        return false
+    end
+    local ok, dur = pcall(_G.C_Spell.GetSpellCooldownDuration, id, true)
+    local dt = ok and type(dur) or nil
+    if not ok or dur == nil or (dt ~= "table" and dt ~= "userdata") then
+        StopLive(frame)
+        return false
+    end
+    local okSet = pcall(live.SetCooldownFromDurationObject, live, dur, true)
+    if not okSet then
+        StopLive(frame)
+        return false
+    end
+    pcall(live.Show, live)
+    if frame.text then
+        pcall(frame.text.Hide, frame.text)
+    end
+    return true
+end
+F.ApplyLiveCountdown = ApplyLive
+
 local function ClearSwipe(frame)
+    StopLive(frame)
     local cd = frame and frame.cd
     if cd and cd.SetCooldown then
         pcall(cd.SetCooldown, cd, 0, 0)
@@ -1133,6 +1223,12 @@ local function RelayoutCountdowns()
         f.text:SetText(row.text or "")
         f:Show()
         row.frame = f
+        if row.live then
+            local resolved = F.flashResolved and F.flashResolved[keys[i]]
+            row.live = ApplyLive(f, resolved and resolved.id)
+        else
+            StopLive(f)
+        end
     end
     for i = 1, #slotFrames do
         if not used[i] then
@@ -1166,7 +1262,12 @@ function F.TickCountdowns()
     for key, row in pairs(cdRows) do
         if type(row.endAt) == "number" then
             local left = row.endAt - now
-            if left <= 0 or (not row.preview and not row.test and ReadsReady(key)) then
+            local liveRow = row.live and not row.preview and not row.test
+            -- A live row ends only when the spell reads ready: the live widget
+            -- draws the real time, and the plain clock can run out early or late.
+            if liveRow and ReadsReady(key) then
+                drop[#drop + 1] = key
+            elseif not liveRow and (left <= 0 or (not row.preview and not row.test and ReadsReady(key))) then
                 drop[#drop + 1] = key
             elseif row.frame and row.frame.text then
                 row.frame.text:SetText(F.FormatCountdown(left))
@@ -1298,12 +1399,14 @@ function F.ShowSpellCountdown(key, resolved, state)
             row.frame.text:SetText(text)
         end
         ApplySwipe(row.frame, startAt, length, info)
+        row.live = ApplyLive(row.frame, resolved.id)
         return
     end
     cdRows[key] = { endAt = startAt + length, name = resolved.name, icon = resolved.icon, text = text }
     RelayoutCountdowns()
     if cdRows[key] and cdRows[key].frame then
         ApplySwipe(cdRows[key].frame, startAt, length, info)
+        cdRows[key].live = ApplyLive(cdRows[key].frame, resolved.id)
     end
 end
 

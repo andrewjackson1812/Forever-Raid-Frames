@@ -1,6 +1,6 @@
 # ForeverRaidFrames 0.6.14: handoff notes
 
-Updated Dec 13, 2026, 18:57 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 18:59 EST. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
@@ -45,6 +45,18 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - **N3:** `F.ShowSpellCountdown(key, resolved, state)` uses the scan's state instead of calling `GetSpellCooldown` again.
 - **N4:** `F.RefreshFlashSpells` drops the in-memory learned length when the resolved id changed, then loads the saved length for the new rank.
 - **N5:** see the research note below.
+
+### 0.6.14 live cooldown numbers (Tim, 18:42 EST: "there is no way you can read in game the cd remaining?")
+- Sources checked Dec 13, 2026:
+  - Gethe/wow-ui-source, branch `forever`, commit 733304d (version.txt 1.60.1.71346): `Blizzard_APIDocumentationGenerated/SpellDocumentation.lua` `C_Spell.GetSpellCooldownDuration(spellIdentifier, ignoreGCD=false)` returns a `LuaDurationObject`, `SecretArguments = "AllowedWhenTainted"`, and is not marked `SecretWhenCooldownsRestricted` (unlike `C_Spell.GetSpellCooldown`). `FrameAPICooldownDocumentation.lua`: `SetCooldownFromDurationObject(duration, clearIfZero=true)`, `SecretArguments = "AllowedWhenUntainted"`; `SetCooldown` is `AllowedWhenUntainted` and adds the Cooldown secret aspect.
+  - warcraft.wiki.gg/wiki/Secret_Values: "AllowedWhenUntainted" means a function accepts secret values only when execution is not tainted. Duration objects "allow addons to perform calculations natively on potentially secret data". https://warcraft.wiki.gg/wiki/API:Cooldown_SetCooldownFromDurationObject lists game types "standard forever mists tbc vanilla".
+  - Nakuromi/WoWAddonDevGuide `12a_Secret_Safe_APIs.md` and `13_Cooldown_Viewer_Guide.md`: "SetCooldownFromDurationObject ... is the only method usable from tainted code"; pattern `local duration = C_Spell.GetSpellCooldownDuration(spellID); cooldown:SetCooldownFromDurationObject(duration)`; `isActive` and `isOnGCD` are NeverSecret and are for logic, duration objects for display.
+  - tukui-org/ElvUI commit 25db548 (Dec 13, 2026), TOC Interface includes 16001 with a Forever (camelot) title: `LibActionButton-1.0.lua` line 33 `Feat_CooldownDurationObject = WoWModern`, line 27 `WoWModern = WoWMainline or WoWForever`, and line 2556 `cooldown:SetCooldownFromDurationObject(durationObject)`.
+  - tullamods/OmniCC `core/cooldown.lua`: for Midnight, "Cooldowns are secret in combat, but cooldown text is not", and it reads a proxy Cooldown widget's countdown text. Not used here, because reading the widget text is not needed when the widget draws the numbers itself.
+  - Blizzard's own action buttons (`Blizzard_ActionBar/Shared/ActionButton.lua` line 910) call `SetCooldown(startTime, duration)` from untainted code, so that path is not open to addons.
+- Code: `ApplyLive(frame, id)` in `CooldownFlash.lua` creates `frame.live`, a Cooldown frame under the icon with swipe, edge and bling off and countdown numbers on. It calls `GetSpellCooldownDuration(id, true)` and passes the result to `SetCooldownFromDurationObject(dur, true)`, hides `frame.text`, and shows the widget. Any missing API, nil result or error falls back to the plain clock text. `F.ShowSpellCountdown` calls it; `RelayoutCountdowns` reapplies it when a slot is assigned; `ClearSwipe` stops it. In `F.TickCountdowns` a live row ends only when `ReadsReady(key)`.
+- Not checked in game. The sources show the APIs exist in Forever and that ElvUI uses them on Forever, but only a game test shows the numbers on this row.
+- Tests: `lua5.1 tests/cd_live_0614.lua` (new).
 
 ### 0.6.14 talent cooldowns (Tim, 18:39 EST: "divine sheild is off by a min as well")
 - Cause: Divine Shield and Divine Protection are 300 s in Forever, but Sacred Duty (Protection row 2, 2 ranks) cuts them by 30 s / 60 s. With Sacred Duty 2 Divine Shield is 240 s, one minute less.

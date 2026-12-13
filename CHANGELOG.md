@@ -8,6 +8,12 @@
   cooldowns matched Forever and are unchanged.
 - Holy Shock lists the Forever rank 1 spell id 1311606, in the cooldown list
   and on the Holy Shock spell button. The Classic ids stay.
+- Live cooldown numbers in combat: the countdown row passes
+  C_Spell.GetSpellCooldownDuration(spellID, true) straight to a Cooldown
+  widget with SetCooldownFromDurationObject, which draws the real time left.
+  The addon never reads, compares or does math on the secret time. Every call
+  is in pcall. Without the API, or if a call fails, the plain clock is used.
+  A live row ends when the spell reads ready, not when the plain clock ends.
 - Talent cooldowns: talent ranks are read out of combat (trait API, with the
   classic GetTalentInfo as fallback) on login, SPELLS_CHANGED and
   PLAYER_TALENT_UPDATE, and the base cooldown is adjusted: Sacred Duty 1/2
