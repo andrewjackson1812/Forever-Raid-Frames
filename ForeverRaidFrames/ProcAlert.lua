@@ -120,8 +120,8 @@ end
 F.EnsureProcFrame = EnsurePopup
 
 local function HidePopup()
-    if F.alertsUnlocked then
-        return -- "Move alerts" is showing it
+    if F.alertPreview then
+        return -- the preview is showing this frame
     end
     if popup then
         popup:SetScript("OnUpdate", nil)
@@ -131,8 +131,8 @@ local function HidePopup()
 end
 
 local function ShowPopup(name, icon)
-    if F.alertsUnlocked then
-        return -- "Move alerts" is open: leave the preview alone
+    if F.alertPreview then
+        return -- the preview is open: leave the sample alone
     end
     local p = EnsurePopup()
     if F.procShown == name and p:IsShown() then

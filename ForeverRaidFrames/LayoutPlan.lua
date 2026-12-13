@@ -482,7 +482,13 @@ end
 
 -- 0.2.0 cooldown-flash panel: master toggle, one row per spell, a Test button.
 function L.FlashPanelRects(count, procCount)
-    local w = 300
+    local spellCount = count or 0
+    -- 13 paladin spells in one column make the window taller than 700.
+    -- Two columns keep it shorter. "Blessing of Protection" is 23 characters;
+    -- at 7 px plus the checkbox that needs about 185 px, so the wide window
+    -- is 420.
+    local cols = spellCount > 7 and 2 or 1
+    local w = cols == 2 and 420 or 300
     local rowH = 24
     local y = 40
     local master = { name = "master", x = 16, y = y, w = w - 32, h = rowH }
@@ -494,10 +500,21 @@ function L.FlashPanelRects(count, procCount)
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local rows = {}
-    for i = 1, (count or 0) do
-        rows[i] = { name = "row-" .. i, x = 28, y = y + (i - 1) * rowH, w = w - 44, h = rowH }
+    local spellRows = cols == 2 and math.ceil(spellCount / 2) or spellCount
+    local gutter = 12
+    local colW = cols == 2 and math.floor((w - 32 - gutter) / 2) or (w - 44)
+    for i = 1, spellCount do
+        local col, row
+        if cols == 2 then
+            col = math.floor((i - 1) / spellRows)
+            row = (i - 1) % spellRows
+        else
+            col, row = 0, i - 1
+        end
+        local x = cols == 2 and (16 + col * (colW + gutter)) or 28
+        rows[i] = { name = "row-" .. i, x = x, y = y + row * rowH, w = colW, h = rowH }
     end
-    y = y + (count or 0) * rowH + 8
+    y = y + spellRows * rowH + 8
     local procHeader = { name = "procHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local procRows = {}
@@ -639,6 +656,9 @@ function L.FlashPanelIssues(count, procCount)
     end
     if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
         issues[#issues + 1] = "clip preview"
+    end
+    if r.window.h > 700 then
+        issues[#issues + 1] = "tall " .. tostring(r.window.h)
     end
     return issues
 end

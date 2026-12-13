@@ -909,8 +909,8 @@ local function HandleSlash(msg)
         return
     end
     if cmd == "flash preview" then
-        if F.OpenAlertPreview then
-            F.OpenAlertPreview()
+        if F.OpenFlashPanel then
+            F.OpenFlashPanel("preview")
         end
         return
     end

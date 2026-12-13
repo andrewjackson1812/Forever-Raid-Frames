@@ -78,7 +78,10 @@ end
 _G.UIParent = _G.CreateFrame("Frame", "UIParent")
 _G.UISpecialFrames = {}
 _G.SlashCmdList = {}
-function _G.print() end
+_G.__chat = {}
+function _G.print(msg)
+    _G.__chat[#_G.__chat + 1] = tostring(msg)
+end
 function _G.UnitClass()
     return "Paladin", "PALADIN"
 end
@@ -97,7 +100,7 @@ end
 
 local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua",
-    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua",
+    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "IconMenu.lua",
 }
 for i = 1, #order do
     local path = ADDON .. "/" .. order[i]
@@ -143,6 +146,14 @@ check(proc.text:GetText() == "Infusion of Light", "sample proc name")
 check(proc.previewTag and proc.previewTag:GetText() == "Preview: drag to move", "proc says drag to move")
 check(counts and counts:IsShown() == true, "sample countdowns are shown")
 check(counts.previewTag and counts.previewTag:GetText() == "Preview: drag to move", "countdown row says drag to move")
+check(counts:GetScript("OnUpdate") == nil, "the preview does not run the countdown ticker")
+local anchorPoint, anchorFrame, anchorRel, anchorX, anchorY = counts:GetPoint()
+check(anchorPoint == "TOP" and anchorFrame == flash and anchorRel == "BOTTOM", "the countdown hangs under the ready flash")
+check(anchorX == 0 and anchorY == -6, "the countdown gap is 6, got " .. tostring(anchorX) .. "," .. tostring(anchorY))
+F.ShowFlash("Exorcism", nil)
+check(flash.text:GetText() == "Holy Shock ready" and flash:IsShown() == true, "a ready flash during preview leaves the sample up")
+F.TestProcPopup()
+check(proc.text:GetText() == "Infusion of Light" and proc:IsShown() == true, "a proc during preview leaves the sample up")
 check(_G.ForeverRaidFramesCdCount1.text:GetText() == "6", "Holy Shock sample reads 6")
 check(_G.ForeverRaidFramesCdCount2.text:GetText() == "45", "Divine Favor sample reads 45")
 check(F.db.flash.look == nil or F.db.flash.look.flash == nil or F.db.flash.look.flash.scale == 1, "opening preview does not change the saved size")
@@ -189,13 +200,47 @@ check(F.SavedAlertLook("flash").scale == keep, "combat start keeps the last save
 
 -- /frf flash preview still works, and /frf alerts move opens the same preview
 F.CancelAlertPreview()
+_G.__lock = false
 _G.SlashCmdList.FOREVERRAIDFRAMES("flash preview")
 check(F.alertPreview == true, "slash flash preview opens the mock")
+local panel = _G.ForeverRaidFramesFlashPanel
+check(panel and panel:IsShown() == true, "slash preview opens the flash panel")
 F.CancelAlertPreview()
 F.AlertsCommand("move")
 check(F.alertPreview == true, "the old move command opens the preview")
+check(panel:IsShown() == true, "the move command opens the flash panel")
+F.CancelAlertPreview()
+F.ToggleIconMenu()
+local menu = F.iconMenu
+local moveRow
+for i = 1, #(menu.rows or {}) do
+    if menu.rows[i]._key == "move" then
+        moveRow = menu.rows[i]
+    end
+end
+check(moveRow ~= nil, "the icon menu has Preview and move")
+moveRow:GetScript("OnClick")(moveRow)
+check(F.alertPreview == true, "the icon menu opens the preview")
+check(panel:IsShown() == true, "the icon menu opens the flash panel")
+F.CancelAlertPreview()
+F.flashCount = 0
 F.AlertsCommand("test")
-check(flash.text:GetText() == "Holy Shock ready" or F.CountdownShown("__test") == true, "the old test command still shows a sample")
+check((F.flashCount or 0) >= 1, "the old test command still shows a sample")
+check(F.CountdownShown("__test") == true, "the old test command shows a sample countdown")
+
+F.CancelAlertPreview()
+_G.__lock = true
+_G.__chat = {}
+check(F.OpenFlashPanel("preview") == false, "the panel refuses preview in combat")
+check(F.alertPreview ~= true, "preview stays closed in combat")
+check(_G.__chat[#_G.__chat] == "Preview and move works out of combat.", "combat chat, got " .. tostring(_G.__chat[#_G.__chat]))
+_G.SlashCmdList.FOREVERRAIDFRAMES("flash preview")
+check(F.alertPreview ~= true, "slash preview is refused in combat")
+F.AlertsCommand("move")
+check(F.alertPreview ~= true, "the move command is refused in combat")
+F.ToggleIconMenu()
+moveRow:GetScript("OnClick")(moveRow)
+check(F.alertPreview ~= true, "the icon menu is refused in combat")
 
 io.write(string.format("cd_preview_0613: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

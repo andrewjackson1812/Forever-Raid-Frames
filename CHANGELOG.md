@@ -12,11 +12,17 @@
   the next fight starts, the time left comes back.
 - "Show countdown after cast" is on until you turn it off. That choice is
   saved on this character. With it off, the ready flash still works.
-- "Preview and move" (`/frf flash preview`) puts a sample countdown, a sample
+- "Preview and move" (`/frf flash preview`, `/frf alerts move`, and the
+  minimap row) opens the flash panel and puts a sample countdown, a sample
   ready flash, and a sample proc on screen. Drag them, and change Size and
   Opacity, before you click Save. Cancel, or closing the panel, puts the old
   look back. Starting a fight also closes the preview and keeps the last save,
-  so an unsaved look never goes live in combat.
+  so an unsaved look never goes live in combat. Preview and move works out
+  of combat.
+- In a fight the cooldown's duration and start are secret, so the countdown
+  uses the time you cast it and the last plain length it saw out of combat,
+  or that spell's base cooldown. It ends when the spell reads ready. The
+  countdown row hangs under the ready flash.
 
 ## 0.6.12 (cooldown alerts work with the frames hidden)
 

@@ -22,7 +22,7 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
-Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
 
 ## 0.6.13 (cooldown countdown after you cast)
 
@@ -350,7 +350,7 @@ Per-player buttons: Shift + right-click a square (or `/frf buttons [name]`, or t
 
 Button size: fewer buttons means bigger ones (one button fills the strip). The hard minimum is 14 px compact / 18 px normal; a full set (7 spells over 3 blessings) is 15 px compact / 20 px normal. Sizes change out of combat only.
 
-Icon menu: right-click the minimap icon. Rows: Show or hide frames, Options, Per-player spell buttons, Cooldown flash, procs and alert look, Move alerts, Reset alert look, Test alerts (0.3.1: one row for the flash panel). The slash command for each is shown on its row and in the matching window. `/frf help` lists them all.
+Icon menu: right-click the minimap icon. Rows: Show or hide frames, Options, Per-player spell buttons, Cooldown flash, procs and alert look, Preview and move, Reset alert look, Test alerts (0.3.1: one row for the flash panel). The slash command for each is shown on its row and in the matching window. `/frf help` lists them all.
 
 ## 0.3.2 (fix-only, after Claude's review of 0.3.1)
 

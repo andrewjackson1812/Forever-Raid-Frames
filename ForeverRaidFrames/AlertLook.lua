@@ -1,9 +1,9 @@
 -- ForeverRaidFrames 0.2.0 — size, opacity and place of the two alerts
 -- (the cooldown flash and the proc popup). Saved per character in
 -- flash.look = { flash = {...}, proc = {...} }.
--- "Move alerts" shows both alerts as previews you can drag; closing it (or the
--- panel) locks them again. They are plain frames on UIParent, so moving them
--- is allowed any time, in or out of combat.
+-- "Preview and move" shows a mock you can drag. Save writes the look.
+-- Cancel, closing the panel, or combat starting drops the draft. The frames
+-- are plain frames on UIParent. Preview is refused while you are in combat.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -16,8 +16,6 @@ F.ALERT_DEFAULTS = {
 F.ALERT_LABELS = { flash = "Cooldown flash", proc = "Proc popup" }
 F.ALERT_SCALE_MIN, F.ALERT_SCALE_MAX, F.ALERT_SCALE_STEP = 0.5, 2.0, 0.1
 F.ALERT_ALPHA_MIN, F.ALERT_ALPHA_MAX, F.ALERT_ALPHA_STEP = 0.2, 1.0, 0.1
-
-F.alertsUnlocked = false
 
 local function Round1(v)
     return math.floor(v * 10 + 0.5) / 10
@@ -99,7 +97,7 @@ end
 local function RefreshPreview(kind)
     local frame = FrameFor(kind)
     local a = F.ApplyAlertLook(kind, frame)
-    if frame and (F.alertPreview or F.alertsUnlocked) then
+    if frame and F.alertPreview then
         frame:SetAlpha(a)
         frame:Show()
     end
@@ -124,9 +122,8 @@ function F.StepAlertLook(kind, field, dir)
     end
     F.Save()
     local frame = FrameFor(kind)
-    local a = F.ApplyAlertLook(kind, frame)
-    if F.alertsUnlocked and frame then
-        frame:SetAlpha(a)
+    if frame then
+        F.ApplyAlertLook(kind, frame)
     end
 end
 
@@ -145,9 +142,8 @@ function F.ResetAlertLook()
     end
     for _, kind in ipairs(F.ALERT_KINDS) do
         local frame = FrameFor(kind)
-        local a = F.ApplyAlertLook(kind, frame)
-        if F.alertsUnlocked and frame then
-            frame:SetAlpha(a)
+        if frame then
+            F.ApplyAlertLook(kind, frame)
         end
     end
 end
@@ -180,72 +176,6 @@ function F.NotePreviewDrag(kind, frame, yAdd)
     t.point, t.relPoint, t.x, t.y = p, rp, px, py + (yAdd or 0)
     RefreshPreview(kind)
     return true
-end
-
-local function SaveSpot(kind, frame)
-    if F.alertPreview then
-        F.NotePreviewDrag(kind, frame, 0)
-        return
-    end
-    local p, rp, px, py = ReadPoint(frame)
-    if p then
-        local t = F.SavedAlertLook(kind)
-        t.point, t.relPoint, t.x, t.y = p, rp, px, py
-        F.Save()
-        F.Log("alert", "moved " .. kind)
-    end
-end
-
--- Preview both alerts and let them be dragged; off locks and hides them.
-function F.SetAlertsUnlocked(on)
-    on = on and true or false
-    for _, kind in ipairs(F.ALERT_KINDS) do
-        local frame = FrameFor(kind)
-        if frame then
-            if on then
-                frame:SetScript("OnUpdate", nil)
-                local a = F.ApplyAlertLook(kind, frame)
-                if frame.text then
-                    frame.text:SetText(F.ALERT_LABELS[kind] .. " - drag me")
-                end
-                if frame.icon then
-                    frame.icon:Show()
-                end
-                frame:SetAlpha(a)
-                frame:SetMovable(true)
-                frame:SetClampedToScreen(true)
-                frame:EnableMouse(true)
-                frame:RegisterForDrag("LeftButton")
-                frame:SetScript("OnDragStart", function(self)
-                    self:StartMoving()
-                end)
-                frame:SetScript("OnDragStop", function(self)
-                    self:StopMovingOrSizing()
-                    SaveSpot(kind, self)
-                end)
-                frame:Show()
-            else
-                frame:SetScript("OnDragStart", nil)
-                frame:SetScript("OnDragStop", nil)
-                frame:EnableMouse(false)
-                frame:Hide()
-            end
-        end
-    end
-    F.alertsUnlocked = on
-    if on then
-        if F.HideAllCountdowns then
-            F.HideAllCountdowns()
-        end
-    else
-        F.procShown = nil
-        if F.ScanProcs then
-            F.ScanProcs()
-        end
-        if F.ScanCooldowns then
-            F.ScanCooldowns(true)
-        end
-    end
 end
 
 local previewWatch = CreateFrame("Frame", "ForeverRaidFramesAlertPreviewWatch", UIParent)
@@ -304,6 +234,10 @@ local function Disarm(frame)
 end
 
 function F.OpenAlertPreview()
+    if F.FlashInCombat and F.FlashInCombat() then
+        print("Preview and move works out of combat.")
+        return
+    end
     if F.alertPreview then
         return
     end
@@ -369,7 +303,6 @@ local function ClosePreviewFrames()
     end
     F.alertPreview = false
     F.previewDraft = nil
-    F.alertsUnlocked = false
     F.procShown = nil
     if F.RefreshFlashPanel then
         F.RefreshFlashPanel()
