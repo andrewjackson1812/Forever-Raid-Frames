@@ -11,8 +11,21 @@
 - A plain cooldown length seen out of combat is saved per character
   (db.flash.learned, with the spell id it was learned for) and loaded after a
   /reload. Secret values are never saved.
-- The countdown row clears as soon as the spell reads ready, even if the
-  clock still shows time left (Light's Vigil).
+- The countdown row also ends whenever the spell reads ready, even if the
+  clock still shows time left. A Holy Shock cast on a Light's Vigil target
+  triggers no cooldown, so no countdown starts.
+- Review fixes (Claude R1, PR #7):
+  - In combat, isActive true with isOnGCD true ("gcd") no longer counts as
+    ready for a spell already on cooldown, so another cast's global cooldown
+    does not clear a running countdown or fire a false ready flash. The GCD
+    alone still never starts a countdown.
+  - If the first read after a cast is the GCD, the countdown starts from the
+    time isActive first went true, when the cooldown read follows within
+    1.6 s.
+  - PLAYER_TALENT_UPDATE clears the saved learned lengths (a respec can
+    change cooldowns).
+  - A rank change mid-session drops the old in-memory length and loads the
+    saved length for the new rank.
 
 ## 0.6.13 (cooldown countdown after you cast)
 

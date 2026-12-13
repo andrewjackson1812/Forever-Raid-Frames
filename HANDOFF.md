@@ -1,11 +1,11 @@
 # ForeverRaidFrames 0.6.14: handoff notes
 
-Updated Dec 13, 2026, 18:22 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 18:45 EST. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
 - **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
-- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, goes to Claude for review, and is not installed.
+- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), which is fixed in the R1 fix commit. It is not installed.
 - 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
 
 ## What the addon does
@@ -27,11 +27,24 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
   - Holy Shock: 30 -> 10. https://theforeverera.com/en/spells/paladin/holy-shock/ and https://www.wowhead.com/forever/spell=1311606/holy-shock
   - Lay on Hands: 3600 -> 1200 (20 min). https://theforeverera.com/en/spells/paladin/lay-on-hands/
   - Blessing of Freedom: 25 -> 20. https://theforeverera.com/en/spells/paladin/blessing-of-freedom/
+    - N5: Blessing of Freedom was also 20 s in Classic (classicdb spell 1044, cited by Claude R1); 25 s is the later TBC value, so the old 25 was wrong for Classic too.
   - Unchanged, matching Forever: Divine Favor 120, Blessing of Protection 300, Divine Shield 300, Divine Protection 300, Hammer of Justice 60, Hammer of Wrath 6, Consecration 8, Exorcism 15, Holy Wrath 60, Divine Intervention 3600.
 - Holy Shock ids: added Forever rank 1 `1311606` (level 30) after the Classic `20930, 20929, 20473`, in `F.FLASH_SPELLS` and in the SpellBar Holy Shock button. A paladin who knows only rank 1 is now found by id.
 - Learned length saved per character: `F.SaveLearnedLength(key, id, len)` stores `db.flash.learned[key] = { len = <seconds>, id = <spell id> }` when a plain duration above 1.51 s is read (only plain numbers; the saver runs the value through `F.Plain` and refuses anything else, and ignores values over 4 hours). `F.LoadLearnedLength(key, id)` seeds `plainDuration` in `F.RefreshFlashSpells` when nothing was learned this session, and only if the saved id matches the resolved rank. `ClockLength` also skips a learned length whose id is a different rank. SavedVariables are per character (`SavedVariablesPerCharacter`).
-- Clear on ready: `ReadsReady(key)` re-reads the spell with `ReadState` (plain duration out of combat, else the NeverSecret `isActive` / `isOnGCD`). `F.ShowSpellCountdown` does not show, and `F.TickCountdowns` drops, a live row whose spell reads ready, even if the clock still has time left. Preview and Test samples are not checked.
+- Clear on ready: `ReadsReady(key)` re-reads the spell with `ReadState` (plain duration out of combat, else the NeverSecret `isActive` / `isOnGCD`). `F.TickCountdowns` drops a live row whose spell reads ready, even if the clock still has time left. `F.ShowSpellCountdown` uses the state the scan already read (N3). Preview and Test samples are not checked.
 - Tests: `lua5.1 tests/cd_fix_0614.lua` (new). `tests/cd_countdown_0613.lua` now expects version 0.6.14 and the Holy Shock base of 10; `tests/cd_preview_0613.lua` expects 0.6.14.
+
+### 0.6.14 review fixes (Claude R1, PR #7, REVIEW_FRF_0.6.14_PR7_R1_FROM_CLAUDE.md)
+- **M1:** in combat `ReadState` returns `"gcd"` when `isActive == true and isOnGCD == true`, and `"ready"` only for `isActive == false` (or a plain duration at or under 1.51 s). `SettleState(raw, before)` turns `"gcd"` into `"cooldown"` when the spell was already on cooldown, else `"ready"`, so the GCD never starts a countdown. `ReadsReady` counts only `"ready"`. Trade-off named by Claude: if a spell's own cooldown ends inside a GCD, its ready flash can come up to 1.5 s later; the row still ends when its clock runs out.
+- **S1:** `NoteSpellClock` keeps `activeSince`, the time a `"gcd"` read first saw `isActive` true while the spell was not on cooldown. When the spell then reads cooldown within 1.6 s, `cdStart` is that time (unless a plain start is available).
+- **S2:** `PLAYER_TALENT_UPDATE` is registered with the other cooldown events (only while alerts are on). It calls `F.ClearLearnedLengths()`, which clears `db.flash.learned` and the in-memory learned lengths, after the refresh.
+- **S3:** `tests/cd_independent_0612.lua`, `tests/boss_emote_0611.lua` and `tests/audit_0610.lua` no longer pin 0.6.13; they check that `F.VERSION` is a three-part version and that the TOC `## Version:` matches `F.VERSION`.
+- **S4:** README (both), CHANGELOG, this file and the `ReadsReady` comment no longer say Light's Vigil makes Holy Shock ready while its clock runs. They say the row also ends whenever the spell reads ready, and that a Light's Vigil Holy Shock cast triggers no cooldown, so no countdown starts.
+- **N1:** Open items and the version table now say 0.6.11 and 0.6.12 were merged.
+- **N2:** `row.plainFromSave` removed.
+- **N3:** `F.ShowSpellCountdown(key, resolved, state)` uses the scan's state instead of calling `GetSpellCooldown` again.
+- **N4:** `F.RefreshFlashSpells` drops the in-memory learned length when the resolved id changed, then loads the saved length for the new rank.
+- **N5:** see the research note below.
 
 ### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
 Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.
@@ -168,14 +181,14 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.8 | Cooldown flash scan no longer restarted by the Raid / Pins buttons change in combat with the frames on | installed; box hash list saved Dec 11, 2026 15:49 EST |
 | 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | installed Dec 12, 2026 10:17:25 EST |
 | 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel; Claude's S1 to S4 and N1 to N5 | installed Dec 12, 2026 12:48:26 EST (23/23 files matched) |
-| 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | open in PR #4, not installed |
-| 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | open in PR #5, not installed |
+| 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | merged to main in PR #4 (Dec 13, 2026) |
+| 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | merged to main in PR #5 (Dec 13, 2026) |
 | 0.6.13 | Countdown after you cast a ticked spell; preview to move and resize before save | installed Dec 13, 2026 16:31:04 EST |
 | 0.6.14 | Holy Shock and other base cooldowns fixed to Forever values; learned length saved per character; countdown clears when ready | not installed |
 
 ## Open items
-- Pull request #4 (0.6.11) is open for review and is not installed.
-- 0.6.12 is a separate pull request based on that branch. It is not installed.
+- 0.6.11, 0.6.12 and 0.6.13 are merged to main (PRs #4, #5 and #6); main is the installed 0.6.13.
+- 0.6.14 is in pull request #7, with Claude's R1 fixes applied. It is not installed.
 - Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 - Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 - Tim's in-game check of 0.6.13: cast a ticked spell in a fight and watch the countdown, then use Preview and move, Save, and Cancel.

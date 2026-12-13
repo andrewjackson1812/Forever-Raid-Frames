@@ -230,15 +230,19 @@ function F.RefreshFlashSpells()
         local key = list[i].key
         local row = Resolve(list[i])
         local old = prev[key]
+        -- N4 (Claude R1): a new rank mid-session drops the old in-memory
+        -- length, so the saved length for the new rank can be loaded below.
+        local rankChanged = type(old) == "table" and old.id ~= nil and row.id ~= nil and old.id ~= row.id
         if type(old) == "table" then
-            if type(old.plainDuration) == "number" then
+            if type(old.plainDuration) == "number" and not rankChanged then
                 row.plainDuration = old.plainDuration
-            end
-            if old.plainId ~= nil then
                 row.plainId = old.plainId
             end
             if type(old.cdStart) == "number" then
                 row.cdStart = old.cdStart
+            end
+            if type(old.activeSince) == "number" then
+                row.activeSince = old.activeSince
             end
         end
         if row.plainDuration == nil then
@@ -248,14 +252,16 @@ function F.RefreshFlashSpells()
             if saved then
                 row.plainDuration = saved
                 row.plainId = row.id
-                row.plainFromSave = true
             end
         end
         F.flashResolved[key] = row
     end
 end
 
--- "ready" | "cooldown" | nil (cannot tell).
+-- "ready" | "cooldown" | "gcd" | nil (cannot tell).
+-- "gcd" (0.6.14 R1, Claude M1): in combat, isActive == true and isOnGCD ==
+-- true. The spell may be on its own cooldown while the global cooldown from
+-- another cast runs, so this is not treated as ready by itself.
 local function ReadState(id)
     local S = _G.C_Spell
     if type(S) ~= "table" or type(S.GetSpellCooldown) ~= "function" then
@@ -277,13 +283,31 @@ local function ReadState(id)
     -- In combat: NeverSecret fields only.
     local active = Field(info, "isActive")
     local onGCD = Field(info, "isOnGCD")
-    if active == false or onGCD == true then
+    if active == false then
+        return "ready"
+    end
+    if active == true and onGCD == true then
+        return "gcd"
+    end
+    if onGCD == true then
         return "ready"
     end
     if active == true then
         return "cooldown"
     end
     return nil
+end
+
+-- M1: "gcd" counts as the spell's own cooldown only when it was already on
+-- cooldown; otherwise it is just the global cooldown (never starts a countdown).
+local function SettleState(raw, before)
+    if raw ~= "gcd" then
+        return raw
+    end
+    if before == "cooldown" then
+        return "cooldown"
+    end
+    return "ready"
 end
 
 -- ---------------------------------------------------------------- flash frame
@@ -446,9 +470,10 @@ function F.ScanCooldowns(silent)
         local r = F.flashResolved[def.key]
         if r and r.known and F.FlashSpellOn(def.key) then
             local before = state[def.key]
-            local now = ReadState(r.id)
+            local raw = ReadState(r.id)
+            local now = SettleState(raw, before)
             if F.NoteSpellClock then
-                F.NoteSpellClock(def.key, r.id, before, now)
+                F.NoteSpellClock(def.key, r.id, before, now, raw)
             end
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
@@ -459,7 +484,7 @@ function F.ScanCooldowns(silent)
             if state[def.key] == "cooldown" then
                 anyCooldown = true
                 if inCombat and F.FlashCountdownOn() and not F.alertPreview then
-                    F.ShowSpellCountdown(def.key, r)
+                    F.ShowSpellCountdown(def.key, r, now)
                 else
                     F.HideSpellCountdown(def.key)
                 end
@@ -571,6 +596,23 @@ local function BaseCooldown(key)
     return nil
 end
 
+-- S2 (Claude R1): drop every saved and in-memory learned length.
+function F.ClearLearnedLengths()
+    local fdb = F.FlashDB and F.FlashDB()
+    if fdb then
+        fdb.learned = nil
+        if F.Save then
+            F.Save()
+        end
+    end
+    for _, row in pairs(F.flashResolved or {}) do
+        if type(row) == "table" then
+            row.plainDuration = nil
+            row.plainId = nil
+        end
+    end
+end
+
 -- 0.6.14: learned plain lengths, saved per character (SavedVariablesPerCharacter).
 -- Only a plain number read through Field() ever reaches here, so a secret
 -- duration in combat is never stored. Each entry keeps the spell id it was
@@ -630,25 +672,45 @@ end
 
 -- Remember a plain length, and the moment a cooldown starts, without reading
 -- a secret duration or start. Combat uses this plain pair.
-function F.NoteSpellClock(key, id, before, nowState)
+local GCD_BACKDATE = 1.6 -- S1: a GCD seen first can delay the cooldown read by at most this
+
+function F.NoteSpellClock(key, id, before, nowState, rawState)
     local resolved = F.flashResolved and F.flashResolved[key]
     if not resolved then
         return
+    end
+    -- S1 (Claude R1): remember when isActive first went true on the GCD, so a
+    -- cooldown read that comes one GCD later starts from the cast.
+    if rawState == "gcd" and nowState ~= "cooldown" then
+        if type(resolved.activeSince) ~= "number" then
+            resolved.activeSince = Now()
+        end
     end
     local duration, start = PlainCooldown(CooldownInfo(id))
     local plain = type(duration) == "number" and duration > GCD_MAX and type(start) == "number"
     if type(duration) == "number" and duration > GCD_MAX then
         resolved.plainDuration = duration
         resolved.plainId = id
-        resolved.plainFromSave = nil
         if F.SaveLearnedLength then
             F.SaveLearnedLength(key, id, duration)
         end
     end
     if nowState == "ready" then
         resolved.cdStart = nil
+        if rawState ~= "gcd" then
+            resolved.activeSince = nil
+        end
     elseif nowState == "cooldown" and before ~= "cooldown" then
-        resolved.cdStart = plain and start or Now()
+        local t = Now()
+        local since = resolved.activeSince
+        if plain then
+            resolved.cdStart = start
+        elseif type(since) == "number" and type(t) == "number" and t >= since and t - since <= GCD_BACKDATE then
+            resolved.cdStart = since
+        else
+            resolved.cdStart = t
+        end
+        resolved.activeSince = nil
     elseif plain then
         resolved.cdStart = start
     end
@@ -664,9 +726,9 @@ local function ClockLength(key, resolved)
     return BaseCooldown(key)
 end
 
--- 0.6.14: the NeverSecret ready state wins over the clock. Light's Vigil (and
--- any other reset) can make Holy Shock ready while the plain clock still shows
--- time left; the row then clears at once.
+-- 0.6.14: the row also ends whenever the spell reads ready, even if the plain
+-- clock still shows time left. Only "ready" counts: "gcd" (isActive true and
+-- isOnGCD true) does not end a running row (Claude R1, M1).
 local function ReadsReady(key)
     local resolved = F.flashResolved and F.flashResolved[key]
     if not resolved or not resolved.known or resolved.id == nil then
@@ -973,7 +1035,8 @@ function F.ShowPreviewCountdowns()
     end)
 end
 
-function F.ShowSpellCountdown(key, resolved)
+-- state: the state ScanCooldowns just read (N3: no second GetSpellCooldown).
+function F.ShowSpellCountdown(key, resolved, state)
     if F.alertPreview or not resolved then
         return
     end
@@ -989,7 +1052,7 @@ function F.ShowSpellCountdown(key, resolved)
         return
     end
     local left = startAt + length - now
-    if left <= 0 or ReadsReady(key) then
+    if left <= 0 or state == "ready" then
         F.HideSpellCountdown(key)
         return
     end
@@ -1048,6 +1111,12 @@ function F.ShowTestCountdown()
     end
 end
 
+-- The frame showing one spell's countdown row, or nil (used by the tests).
+function F.CountdownRowFrame(key)
+    local row = cdRows[key]
+    return row and row.frame or nil
+end
+
 function F.CountdownShown(key)
     local row = cdRows[key]
     return row and row.frame and row.frame:IsShown()
@@ -1099,6 +1168,7 @@ local FLASH_EVENTS = {
     "PLAYER_ENTERING_WORLD",
     "GROUP_ROSTER_UPDATE",
     "RAID_ROSTER_UPDATE",
+    "PLAYER_TALENT_UPDATE", -- S2: a respec can change cooldowns
 }
 
 local function ClassHasAlerts()
@@ -1194,6 +1264,16 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         F.StartCooldownFlash()
         if F.ScanProcs then
             F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_TALENT_UPDATE" then
+        -- S2: talents can change cooldowns (Purifying Power, Guardian's Favor),
+        -- so the saved lengths are dropped and learned again.
+        F.StartCooldownFlash()
+        -- After the refresh, which carries in-memory lengths over.
+        if F.ClearLearnedLengths then
+            F.ClearLearnedLengths()
         end
         return
     end

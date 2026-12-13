@@ -247,6 +247,13 @@ _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnG
 _G.__cd[10310] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
 _G.__cd[1044] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
 F.ScanCooldowns()
+local function hsText()
+    -- Holy Shock keeps its slot for the session; find the slot showing its row by
+    -- matching among shown slots is ambiguous, so read the row frame directly.
+    local row = F.CountdownRowFrame and F.CountdownRowFrame("holyshock")
+    return row and row.text:GetText()
+end
+
 local function cur()
     return _G.ForeverRaidFramesCdCount1
 end
@@ -359,8 +366,8 @@ _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnG
 F.ScanCooldowns()
 check(F.CountdownShown("holyshock") == true, "Holy Shock countdown is running")
 check(cur().text:GetText() == "10", "it starts at 10, got " .. tostring(cur().text:GetText()))
--- Light's Vigil: the next Holy Shock has no cooldown, so the spell reads ready
--- after 3 sec while the clock would still show 7.
+-- The spell reads ready (isActive false) after 3 sec while the clock would
+-- still show 7: the row also ends whenever the spell reads ready.
 _G.__time = 8003
 _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
 F.TickCountdowns()
@@ -371,9 +378,32 @@ _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnG
 F.ScanCooldowns()
 check(F.CountdownShown("holyshock") == true, "a new cooldown shows again")
 _G.__time = 8005
+local flashesBeforeGCD = F.flashCount or 0
 _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
 F.ScanCooldowns()
-check(F.CountdownShown("holyshock") ~= true, "isOnGCD true (ready, NeverSecret) clears the row on the scan")
+check(F.CountdownShown("holyshock") == true, "M1: isActive true with isOnGCD true keeps a running row on the scan")
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") == true, "M1: the ticker keeps a running row while isActive true and isOnGCD true")
+check((F.flashCount or 0) == flashesBeforeGCD, "M1: no false ready flash during that GCD")
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") == true, "M1: the row is still there after the GCD")
+check(cur().text:GetText() == "5", "M1: and it keeps its original clock and reads 5, got " .. tostring(cur().text:GetText()))
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = true }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") ~= true, "isActive false clears the row, even during a GCD")
+
+-- M1: the GCD alone never starts a row.
+_G.__time = 8500
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
+F.ScanCooldowns(true)
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") ~= true, "M1: the GCD alone (isActive true, isOnGCD true, not on cooldown before) starts no row")
+_G.__time = 8501.5
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") ~= true, "M1: and none appears when that GCD ends")
 
 -- A spell still on cooldown keeps its row through ticks.
 _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
@@ -392,6 +422,73 @@ F.HideAllCountdowns()
 F.ShowTestCountdown()
 F.TickCountdowns()
 check(F.CountdownShown("__test") == true, "the Test sample stays through a tick")
+
+
+-- ---------------------------------------------------------------- S1: the first read after the cast is the GCD
+_G.__group = true
+_G.__lock = true
+_G.__time = 10000
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
+F.ScanCooldowns(true)
+F.flashResolved.holyshock.plainDuration = nil
+F.flashResolved.holyshock.plainId = nil
+F.FlashDB().learned = nil
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") ~= true, "S1: the GCD read right after the cast starts no row")
+_G.__time = 10001.2
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") == true, "S1: the row appears when the cooldown read comes")
+check(hsText() == "9", "S1: it counts from the cast (10 - 1.2 s), so it reads 9, got " .. tostring(hsText()))
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
+F.ScanCooldowns()
+
+-- S1: a GCD seen long before (more than 1.6 s) is not used as the start.
+_G.__time = 11000
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
+F.ScanCooldowns()
+_G.__time = 11003
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.ScanCooldowns()
+check(hsText() == "10", "S1: a GCD 3 s earlier is not used as the start, reads 10, got " .. tostring(hsText()))
+_G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = false, isOnGCD = false }
+F.ScanCooldowns()
+
+-- ---------------------------------------------------------------- S2: talents change clears saved lengths
+_G.__lock = false
+F.FlashDB().learned = { holyshock = { len = 9, id = 20930 } }
+F.RefreshFlashSpells()
+check(F.flashResolved.holyshock.plainDuration == 9, "S2: a saved 9 is loaded before the talent change")
+local ev = F.cooldownEventFrame
+check(ev._events.PLAYER_TALENT_UPDATE == true, "S2: PLAYER_TALENT_UPDATE is registered while alerts are on")
+local onEvent = ev:GetScript("OnEvent")
+check(type(onEvent) == "function", "S2: the cooldown event frame has an OnEvent script")
+if type(onEvent) == "function" then
+    onEvent(ev, "PLAYER_TALENT_UPDATE")
+end
+check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE clears db.flash.learned")
+check(F.flashResolved.holyshock.plainDuration == nil, "S2: and drops the in-memory learned length")
+F.SetFlashEnabled(false)
+check(ev._events.PLAYER_TALENT_UPDATE == nil, "S2: alerts off unregisters PLAYER_TALENT_UPDATE")
+F.SetFlashEnabled(true)
+
+-- ---------------------------------------------------------------- N4: the resolved rank changes mid-session
+_G.__known = { [1311606] = true, [20216] = true }
+F.FlashDB().learned = { holyshock = { len = 8, id = 20930 } }
+F.RefreshFlashSpells()
+check(F.flashResolved.holyshock.id == 1311606, "N4: only rank 1 is known now")
+F.flashResolved.holyshock.plainDuration = 9
+F.flashResolved.holyshock.plainId = 1311606
+F.FlashDB().learned = { holyshock = { len = 7, id = 20930 } }
+_G.__known = { [20930] = true, [20216] = true }
+F.RefreshFlashSpells()
+check(F.flashResolved.holyshock.id == 20930, "N4: rank 4 is resolved again")
+check(F.flashResolved.holyshock.plainDuration == 7, "N4: the rank change drops the old in-memory length and loads the saved 7 for the new rank, got " .. tostring(F.flashResolved.holyshock.plainDuration))
+F.flashResolved.holyshock.plainDuration = 7
+F.RefreshFlashSpells()
+check(F.flashResolved.holyshock.plainDuration == 7, "N4: the same rank keeps its in-memory length")
+F.FlashDB().learned = nil
 
 io.write(string.format("cd_fix_0614: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

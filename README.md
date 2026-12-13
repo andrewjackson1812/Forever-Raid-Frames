@@ -4,7 +4,7 @@ Compact raid and party frames for **World of Warcraft Forever** (interface 16001
 
 ## 0.6.14 (cooldown countdown fixes)
 
-Holy Shock's countdown now starts from 10 seconds, the WoW Forever cooldown, instead of the Classic 30. Lay on Hands starts from 20 minutes (was 60) and Blessing of Freedom from 20 seconds (was 25). The Forever Holy Shock rank 1 (spell 1311606) is now recognized. The real cooldown length the addon sees out of combat is saved on your character, so after a /reload the countdown still uses it. If Holy Shock becomes ready early, for example after Light's Vigil, its countdown goes away right away.
+Holy Shock's countdown now starts from 10 seconds, the WoW Forever cooldown, instead of the Classic 30. Lay on Hands starts from 20 minutes (was 60) and Blessing of Freedom from 20 seconds (was 25). The Forever Holy Shock rank 1 (spell 1311606) is now recognized. The real cooldown length the addon sees out of combat is saved on your character, so after a /reload the countdown still uses it. The countdown row also ends whenever the spell reads ready, even if the clock still shows time left. A Holy Shock cast on a Light's Vigil target triggers no cooldown, so no countdown starts. In combat, the global cooldown from another cast does not end a running countdown. After you change talents, the saved cooldown lengths are cleared and learned again.
 
 ## 0.6.13 (cooldown countdown after you cast)
 
