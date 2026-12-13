@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.12
+# Forever Raid Frames 0.6.13
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -22,7 +22,15 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
-Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.13 (cooldown countdown after you cast)
+
+- A ticked spell shows its icon and a countdown right after you cast it. The ready flash still plays when the cooldown ends. The global cooldown does not start a countdown.
+- Only in combat, and only in a party or raid. It keeps running when the raid frames are hidden. Out of combat the countdown hides, and the time left comes back if the cooldown is still going when the next fight starts.
+- If a spell was already cooling down the first time the countdown saw it, because you ticked it mid-fight, turned alerts on mid-fight, or reloaded in combat, the number starts from the full length. It still disappears when the spell is ready.
+- "Show countdown after cast" is on until you turn it off.
+- "Preview and move" (`/frf flash preview`) shows a sample countdown, a sample ready flash, and a sample proc. Drag them and set Size and Opacity, then click Save. Cancel puts the old look back. Starting a fight closes the preview and keeps the last save.
 
 ## 0.6.12 (cooldown alerts work with the frames hidden)
 
@@ -343,7 +351,7 @@ Per-player buttons: Shift + right-click a square (or `/frf buttons [name]`, or t
 
 Button size: fewer buttons means bigger ones (one button fills the strip). The hard minimum is 14 px compact / 18 px normal; a full set (7 spells over 3 blessings) is 15 px compact / 20 px normal. Sizes change out of combat only.
 
-Icon menu: right-click the minimap icon. Rows: Show or hide frames, Options, Per-player spell buttons, Cooldown flash, procs and alert look, Move alerts, Reset alert look, Test alerts (0.3.1: one row for the flash panel). The slash command for each is shown on its row and in the matching window. `/frf help` lists them all.
+Icon menu: right-click the minimap icon. Rows: Show or hide frames, Options, Per-player spell buttons, Cooldown flash, procs and alert look, Preview and move, Reset alert look, Test alerts (0.3.1: one row for the flash panel). The slash command for each is shown on its row and in the matching window. `/frf help` lists them all.
 
 ## 0.3.2 (fix-only, after Claude's review of 0.3.1)
 

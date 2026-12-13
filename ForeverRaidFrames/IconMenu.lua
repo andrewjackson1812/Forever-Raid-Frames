@@ -74,7 +74,9 @@ local ACTIONS = {
         end
     end,
     move = function()
-        if F.AlertsCommand then
+        if F.OpenFlashPanel then
+            F.OpenFlashPanel("preview")
+        elseif F.AlertsCommand then
             F.AlertsCommand("move")
         end
     end,

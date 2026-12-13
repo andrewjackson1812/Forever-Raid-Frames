@@ -175,11 +175,11 @@ end
 
 local F = _G.ForeverRaidFrames
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F and F.VERSION == "0.6.12", "version is 0.6.12")
+check(F and F.VERSION == "0.6.13", "version is 0.6.13")
 check(BP and BP.EMOTE_HOLD == 4.5, "emote hold is 4.5 seconds")
 
 local toc = assert(io.open(ADDON .. "/ForeverRaidFrames.toc", "r")):read("*a")
-check(toc:find("## Version: 0.6.12", 1, true) ~= nil, "toc version is 0.6.12")
+check(toc:find("## Version: 0.6.13", 1, true) ~= nil, "toc version is 0.6.13")
 
 -- Monster emotes are never registered from executable lines.
 local function code_has_monster(path)
@@ -292,10 +292,7 @@ local handler = ev:GetScript("OnEvent")
 check(type(handler) == "function", "emote event handler installed")
 
 local function events_empty()
-    for _ in pairs(ev._events) do
-        return false
-    end
-    return true
+    return next(ev._events) == nil
 end
 
 -- ---------------------------------------------------------------- off = idle

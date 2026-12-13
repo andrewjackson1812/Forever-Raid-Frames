@@ -10,6 +10,12 @@
 -- combat never flashes a cooldown that came back earlier.
 -- 0.6.12: independent of the raid frames. Hiding the frames does not stop
 -- this. Off (the Alerts on switch) means nothing runs: no event, no poll.
+-- 0.6.13: a ticked spell shows a countdown as soon as you cast it. The global
+-- cooldown does not. In combat, duration and startTime are secret, so the
+-- countdown keeps a plain start (GetTime when it left ready) and the last
+-- plain length seen out of combat, or the spell's base cooldown. The row
+-- sits under the ready flash. It hides out of combat and comes back with
+-- the time still left.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -17,21 +23,23 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 -- Paladin cooldowns. ids: every rank, highest first. on: default toggle.
+-- cd: base cooldown in seconds on WoW Forever / Classic, used when combat
+-- hides the real duration. A plain duration seen out of combat replaces it.
 F.FLASH_SPELLS = {
     PALADIN = {
-        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473 }, on = true },
-        { key = "divinefavor", name = "Divine Favor", ids = { 20216 }, on = true },
-        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false },
-        { key = "bop", name = "Blessing of Protection", ids = { 10278, 5599, 1022 }, on = false },
-        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false },
-        { key = "divineshield", name = "Divine Shield", ids = { 1020, 642 }, on = false },
-        { key = "divineprotection", name = "Divine Protection", ids = { 5573, 498 }, on = false },
-        { key = "hammerofjustice", name = "Hammer of Justice", ids = { 10308, 5589, 5588, 853 }, on = false },
-        { key = "hammerofwrath", name = "Hammer of Wrath", ids = { 24239, 24274, 24275 }, on = false },
-        { key = "consecration", name = "Consecration", ids = { 20924, 20923, 20922, 20116, 26573 }, on = false },
-        { key = "exorcism", name = "Exorcism", ids = { 10314, 10313, 10312, 5615, 5614, 879 }, on = false },
-        { key = "holywrath", name = "Holy Wrath", ids = { 10318, 2812 }, on = false },
-        { key = "divineintervention", name = "Divine Intervention", ids = { 19752 }, on = false },
+        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473 }, on = true, cd = 30 },
+        { key = "divinefavor", name = "Divine Favor", ids = { 20216 }, on = true, cd = 120 },
+        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false, cd = 3600 },
+        { key = "bop", name = "Blessing of Protection", ids = { 10278, 5599, 1022 }, on = false, cd = 300 },
+        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false, cd = 25 },
+        { key = "divineshield", name = "Divine Shield", ids = { 1020, 642 }, on = false, cd = 300 },
+        { key = "divineprotection", name = "Divine Protection", ids = { 5573, 498 }, on = false, cd = 300 },
+        { key = "hammerofjustice", name = "Hammer of Justice", ids = { 10308, 5589, 5588, 853 }, on = false, cd = 60 },
+        { key = "hammerofwrath", name = "Hammer of Wrath", ids = { 24239, 24274, 24275 }, on = false, cd = 6 },
+        { key = "consecration", name = "Consecration", ids = { 20924, 20923, 20922, 20116, 26573 }, on = false, cd = 8 },
+        { key = "exorcism", name = "Exorcism", ids = { 10314, 10313, 10312, 5615, 5614, 879 }, on = false, cd = 15 },
+        { key = "holywrath", name = "Holy Wrath", ids = { 10318, 2812 }, on = false, cd = 60 },
+        { key = "divineintervention", name = "Divine Intervention", ids = { 19752 }, on = false, cd = 3600 },
     },
 }
 
@@ -97,6 +105,29 @@ function F.FlashDB()
         db.flash.spells = {}
     end
     return db.flash
+end
+
+-- Nil means on, so an older save with no key still shows the countdown.
+function F.FlashCountdownOn()
+    local fdb = F.FlashDB()
+    if not fdb then
+        return false
+    end
+    return fdb.countdown ~= false
+end
+
+function F.SetFlashCountdown(on)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
+    end
+    fdb.countdown = on and true or false
+    F.Save()
+    if not fdb.countdown then
+        F.HideAllCountdowns()
+    elseif F.ScanCooldowns then
+        F.ScanCooldowns(true)
+    end
 end
 
 function F.FlashSpellOn(key)
@@ -184,12 +215,24 @@ end
 
 function F.RefreshFlashSpells()
     local list = F.FlashList()
+    local prev = F.flashResolved or {}
     F.flashResolved = {}
     if not list then
         return
     end
     for i = 1, #list do
-        F.flashResolved[list[i].key] = Resolve(list[i])
+        local key = list[i].key
+        local row = Resolve(list[i])
+        local old = prev[key]
+        if type(old) == "table" then
+            if type(old.plainDuration) == "number" then
+                row.plainDuration = old.plainDuration
+            end
+            if type(old.cdStart) == "number" then
+                row.cdStart = old.cdStart
+            end
+        end
+        F.flashResolved[key] = row
     end
 end
 
@@ -204,6 +247,7 @@ local function ReadState(id)
         return nil
     end
     -- Out of combat the duration is plain: use it (GCD is not a cooldown).
+    -- A missing isOnGCD falls back to this same short-duration check.
     local duration = Field(info, "duration")
     if type(duration) == "number" then
         if duration <= GCD_MAX then
@@ -255,8 +299,8 @@ end
 F.EnsureFlashFrame = EnsureFlash
 
 local function StopFade()
-    if F.alertsUnlocked then
-        return -- "Move alerts" is showing it
+    if F.alertPreview then
+        return -- the preview is showing this frame
     end
     if flash then
         flash:SetScript("OnUpdate", nil)
@@ -265,8 +309,8 @@ local function StopFade()
 end
 
 function F.ShowFlash(name, icon)
-    if F.alertsUnlocked then
-        return -- "Move alerts" is open: leave the preview alone
+    if F.alertPreview then
+        return -- the preview is open: leave the sample alone
     end
     local f = EnsureFlash()
     local look = F.ApplyAlertLook and F.ApplyAlertLook("flash", f) or 1
@@ -382,8 +426,11 @@ function F.ScanCooldowns(silent)
         local def = list[i]
         local r = F.flashResolved[def.key]
         if r and r.known and F.FlashSpellOn(def.key) then
-            local now = ReadState(r.id)
             local before = state[def.key]
+            local now = ReadState(r.id)
+            if F.NoteSpellClock then
+                F.NoteSpellClock(def.key, r.id, before, now)
+            end
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
                     F.ShowFlash(r.name, r.icon)
@@ -392,10 +439,21 @@ function F.ScanCooldowns(silent)
             end
             if state[def.key] == "cooldown" then
                 anyCooldown = true
+                if inCombat and F.FlashCountdownOn() and not F.alertPreview then
+                    F.ShowSpellCountdown(def.key, r)
+                else
+                    F.HideSpellCountdown(def.key)
+                end
+            else
+                F.HideSpellCountdown(def.key)
             end
         else
             state[def.key] = nil
+            F.HideSpellCountdown(def.key)
         end
+    end
+    if not inCombat then
+        F.HideLiveCountdowns()
     end
     -- Some clients send no event when a cooldown ends: poll only in combat
     -- while waiting. Out of combat nothing pops, so there is nothing to poll.
@@ -406,9 +464,504 @@ function F.ScanCooldowns(silent)
     end
 end
 
+-- ---------------------------------------------------------------- countdown (0.6.13)
+local CD_ICON = 48
+local CD_GAP = 8
+local CD_TEXT = 16
+local holder
+local slotFrames = {}
+local cdRows = {}
+local slotOf = {} -- key -> slot index, stable so a swipe stays on its spell
+local layoutSig
+
+local function Now()
+    if type(GetTime) ~= "function" then
+        return nil
+    end
+    local p, tag = Plain(GetTime())
+    if tag == "ok" and type(p) == "number" then
+        return p
+    end
+    return nil
+end
+
+function F.FormatCountdown(left)
+    if type(left) ~= "number" then
+        return ""
+    end
+    if left < 0 then
+        left = 0
+    end
+    if left < 3 then
+        return string.format("%.1f", math.floor(left * 10 + 0.5) / 10)
+    end
+    return tostring(math.ceil(left - 0.0001))
+end
+
+-- Side by side, left to right. The test checks these rects do not overlap.
+function F.CountdownSlotRects(n)
+    n = n or 1
+    if n < 1 then
+        n = 1
+    end
+    local pitch = CD_ICON + CD_GAP
+    local rects = {}
+    for i = 1, n do
+        rects[i] = { x = (i - 1) * pitch, y = 0, w = CD_ICON, h = CD_ICON + 4 + CD_TEXT }
+    end
+    return rects
+end
+
+local function CooldownInfo(id)
+    local S = _G.C_Spell
+    if type(S) ~= "table" or type(S.GetSpellCooldown) ~= "function" or id == nil then
+        return nil
+    end
+    local ok, info = pcall(S.GetSpellCooldown, id)
+    if not ok or type(info) ~= "table" then
+        return nil
+    end
+    return info
+end
+
+local function PlainCooldown(info)
+    if type(info) ~= "table" then
+        return nil, nil
+    end
+    local duration = Field(info, "duration")
+    local start = Field(info, "startTime")
+    if type(start) ~= "number" then
+        start = Field(info, "start")
+    end
+    if type(duration) ~= "number" then
+        return nil, nil
+    end
+    return duration, start
+end
+
+local function BaseCooldown(key)
+    local list = F.FlashList()
+    if not list then
+        return nil
+    end
+    for i = 1, #list do
+        if list[i].key == key and type(list[i].cd) == "number" then
+            return list[i].cd
+        end
+    end
+    return nil
+end
+
+-- Remember a plain length, and the moment a cooldown starts, without reading
+-- a secret duration or start. Combat uses this plain pair.
+function F.NoteSpellClock(key, id, before, nowState)
+    local resolved = F.flashResolved and F.flashResolved[key]
+    if not resolved then
+        return
+    end
+    local duration, start = PlainCooldown(CooldownInfo(id))
+    local plain = type(duration) == "number" and duration > GCD_MAX and type(start) == "number"
+    if type(duration) == "number" and duration > GCD_MAX then
+        resolved.plainDuration = duration
+    end
+    if nowState == "ready" then
+        resolved.cdStart = nil
+    elseif nowState == "cooldown" and before ~= "cooldown" then
+        resolved.cdStart = plain and start or Now()
+    elseif plain then
+        resolved.cdStart = start
+    end
+end
+
+local function ClockLength(key, resolved)
+    if resolved and type(resolved.plainDuration) == "number" and resolved.plainDuration > GCD_MAX then
+        return resolved.plainDuration
+    end
+    return BaseCooldown(key)
+end
+
+local function EnsureHolder()
+    if holder then
+        return holder
+    end
+    holder = CreateFrame("Frame", "ForeverRaidFramesCdCounts", UIParent)
+    holder:SetFrameStrata("HIGH")
+    holder:EnableMouse(false)
+    holder:Hide()
+    return holder
+end
+
+local function EnsureCountSlot(i)
+    if slotFrames[i] then
+        return slotFrames[i]
+    end
+    local parent = EnsureHolder()
+    local f = CreateFrame("Frame", "ForeverRaidFramesCdCount" .. i, parent)
+    f:SetSize(CD_ICON, CD_ICON + 4 + CD_TEXT)
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(CD_ICON, CD_ICON)
+    icon:SetPoint("TOP", f, "TOP", 0, 0)
+    f.icon = icon
+    local cd = CreateFrame("Cooldown", "ForeverRaidFramesCdSwipe" .. i, f)
+    cd:SetSize(CD_ICON, CD_ICON)
+    cd:SetPoint("TOP", f, "TOP", 0, 0)
+    if cd.SetDrawSwipe then
+        pcall(cd.SetDrawSwipe, cd, true)
+    end
+    if cd.SetHideCountdownNumbers then
+        pcall(cd.SetHideCountdownNumbers, cd, true)
+    end
+    f.cd = cd
+    local text = f:CreateFontString(nil, "OVERLAY")
+    text:SetFontObject(GameFontNormalLarge or GameFontNormal)
+    text:SetPoint("TOP", icon, "BOTTOM", 0, -2)
+    text:SetWordWrap(false)
+    f.text = text
+    f:Hide()
+    slotFrames[i] = f
+    return f
+end
+
+local function PlaceCountdownHolder()
+    local h = EnsureHolder()
+    local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
+    local t = F.AlertLook and F.AlertLook("flash")
+    if flashFrame and F.ApplyAlertLook then
+        F.ApplyAlertLook("flash", flashFrame)
+        t = F.AlertLook and F.AlertLook("flash") or t
+    end
+    if h.SetScale and t then
+        h:SetScale(t.scale or 1)
+    end
+    h:ClearAllPoints()
+    if flashFrame then
+        h:SetPoint("TOP", flashFrame, "BOTTOM", 0, -6)
+    else
+        h:SetPoint("CENTER", UIParent, "CENTER", 0, 62)
+    end
+    if h.SetAlpha and t then
+        h:SetAlpha(t.alpha or 1)
+    end
+end
+
+local function ClearSwipe(frame)
+    local cd = frame and frame.cd
+    if cd and cd.SetCooldown then
+        pcall(cd.SetCooldown, cd, 0, 0)
+    end
+end
+
+-- Prefer a plain API start and length. A secret value stays out of the call,
+-- and the plain start and length from NoteSpellClock drive the swipe instead.
+local function ApplySwipe(frame, plainStart, plainDur, info)
+    local cd = frame and frame.cd
+    if not cd or not cd.SetCooldown then
+        return
+    end
+    local start, dur = plainStart, plainDur
+    local apiDur, apiStart = PlainCooldown(info)
+    if type(apiDur) == "number" and apiDur > GCD_MAX and type(apiStart) == "number" then
+        start, dur = apiStart, apiDur
+    end
+    if type(start) ~= "number" or type(dur) ~= "number" then
+        return
+    end
+    pcall(cd.SetCooldown, cd, start, dur)
+end
+
+local function SortedRowKeys()
+    local keys = {}
+    for key in pairs(cdRows) do
+        keys[#keys + 1] = key
+    end
+    table.sort(keys)
+    return keys
+end
+
+local function TickerNeeded()
+    for _, row in pairs(cdRows) do
+        if type(row.endAt) == "number" then
+            return true
+        end
+    end
+    return false
+end
+
+local function FreeSlot()
+    local used = {}
+    for _, idx in pairs(slotOf) do
+        used[idx] = true
+    end
+    local i = 1
+    while used[i] do
+        i = i + 1
+    end
+    return i
+end
+
+local function RelayoutCountdowns()
+    local keys = SortedRowKeys()
+    local sig = table.concat(keys, "\n")
+    local h = EnsureHolder()
+    if sig == layoutSig then
+        return
+    end
+    layoutSig = sig
+    for key, idx in pairs(slotOf) do
+        if not cdRows[key] then
+            local old = slotFrames[idx]
+            if old then
+                ClearSwipe(old)
+                old:Hide()
+            end
+            slotOf[key] = nil
+        end
+    end
+    if #keys == 0 then
+        h:SetScript("OnUpdate", nil)
+        h:Hide()
+        return
+    end
+    for i = 1, #keys do
+        if not slotOf[keys[i]] then
+            slotOf[keys[i]] = FreeSlot()
+        end
+    end
+    local rects = F.CountdownSlotRects(#keys)
+    h:SetSize(rects[#rects].x + rects[#rects].w, rects[1].h)
+    PlaceCountdownHolder()
+    local used = {}
+    for i = 1, #keys do
+        local row = cdRows[keys[i]]
+        local f = EnsureCountSlot(slotOf[keys[i]])
+        used[slotOf[keys[i]]] = true
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", h, "TOPLEFT", rects[i].x, -rects[i].y)
+        if row.icon then
+            f.icon:SetTexture(row.icon)
+            f.icon:Show()
+        elseif f.icon.Hide then
+            f.icon:Hide()
+        end
+        f.text:SetText(row.text or "")
+        f:Show()
+        row.frame = f
+    end
+    for i = 1, #slotFrames do
+        if not used[i] then
+            ClearSwipe(slotFrames[i])
+            slotFrames[i]:Hide()
+        end
+    end
+    h:Show()
+    if TickerNeeded() then
+        if not h:GetScript("OnUpdate") then
+            h:SetScript("OnUpdate", function(self, dt)
+                self.acc = (self.acc or 0) + (dt or 0)
+                if self.acc < 0.05 then
+                    return
+                end
+                self.acc = 0
+                F.TickCountdowns()
+            end)
+        end
+    else
+        h:SetScript("OnUpdate", nil)
+    end
+end
+
+function F.TickCountdowns()
+    local now = Now()
+    if not now then
+        return
+    end
+    local drop = {}
+    for key, row in pairs(cdRows) do
+        if type(row.endAt) == "number" then
+            local left = row.endAt - now
+            if left <= 0 then
+                drop[#drop + 1] = key
+            elseif row.frame and row.frame.text then
+                row.frame.text:SetText(F.FormatCountdown(left))
+            end
+        end
+    end
+    if #drop == 0 then
+        return
+    end
+    for i = 1, #drop do
+        cdRows[drop[i]] = nil
+    end
+    RelayoutCountdowns()
+end
+
+function F.HideSpellCountdown(key)
+    if cdRows[key] then
+        cdRows[key] = nil
+        RelayoutCountdowns()
+    end
+end
+
+function F.HideLiveCountdowns()
+    local changed = false
+    for key, row in pairs(cdRows) do
+        if not row.test then
+            cdRows[key] = nil
+            changed = true
+        end
+    end
+    if changed then
+        RelayoutCountdowns()
+    end
+end
+
+function F.HideAllCountdowns()
+    cdRows = {}
+    slotOf = {}
+    layoutSig = nil
+    if holder then
+        holder:SetScript("OnUpdate", nil)
+        holder:SetScript("OnDragStart", nil)
+        holder:SetScript("OnDragStop", nil)
+        holder:EnableMouse(false)
+        if holder.previewTag then
+            holder.previewTag:Hide()
+        end
+        holder:Hide()
+    end
+    for i = 1, #slotFrames do
+        ClearSwipe(slotFrames[i])
+        slotFrames[i]:Hide()
+    end
+end
+
+function F.PlacePreviewCountdowns()
+    if holder and holder:IsShown() then
+        PlaceCountdownHolder()
+    end
+end
+
+function F.ShowPreviewCountdowns()
+    cdRows.__preview1 = { preview = true, test = true, name = "Holy Shock", icon = 135928, text = "6" }
+    cdRows.__preview2 = { preview = true, test = true, name = "Divine Favor", icon = 135915, text = "45" }
+    RelayoutCountdowns()
+    local h = EnsureHolder()
+    if not h.previewTag then
+        local fs = h:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall or GameFontNormal)
+        fs:SetPoint("BOTTOM", h, "TOP", 0, 4)
+        h.previewTag = fs
+    end
+    h.previewTag:SetText("Preview: drag to move")
+    h.previewTag:Show()
+    h:SetMovable(true)
+    h:SetClampedToScreen(true)
+    h:EnableMouse(true)
+    if h.RegisterForDrag then
+        h:RegisterForDrag("LeftButton")
+    end
+    h:SetScript("OnDragStart", function()
+        local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
+        if flashFrame and flashFrame.StartMoving then
+            flashFrame:StartMoving()
+        end
+    end)
+    h:SetScript("OnDragStop", function()
+        local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
+        if flashFrame and flashFrame.StopMovingOrSizing then
+            flashFrame:StopMovingOrSizing()
+        end
+        if F.NotePreviewDrag and flashFrame then
+            F.NotePreviewDrag("flash", flashFrame, 0)
+        end
+        PlaceCountdownHolder()
+    end)
+end
+
+function F.ShowSpellCountdown(key, resolved)
+    if F.alertPreview or not resolved then
+        return
+    end
+    if not F.FlashCountdownOn() then
+        F.HideSpellCountdown(key)
+        return
+    end
+    local startAt = resolved.cdStart
+    local length = ClockLength(key, resolved)
+    local now = Now()
+    if type(startAt) ~= "number" or type(length) ~= "number" or not now then
+        F.HideSpellCountdown(key)
+        return
+    end
+    local left = startAt + length - now
+    if left <= 0 then
+        F.HideSpellCountdown(key)
+        return
+    end
+    local text = F.FormatCountdown(left)
+    local info = CooldownInfo(resolved.id)
+    local row = cdRows[key]
+    if row and row.frame and not row.preview and not row.test then
+        row.endAt = startAt + length
+        row.name = resolved.name
+        row.icon = resolved.icon
+        row.text = text
+        if row.frame.text then
+            row.frame.text:SetText(text)
+        end
+        ApplySwipe(row.frame, startAt, length, info)
+        return
+    end
+    cdRows[key] = { endAt = startAt + length, name = resolved.name, icon = resolved.icon, text = text }
+    RelayoutCountdowns()
+    if cdRows[key] and cdRows[key].frame then
+        ApplySwipe(cdRows[key].frame, startAt, length, info)
+    end
+end
+
+function F.ShowTestCountdown()
+    if F.alertPreview then
+        return
+    end
+    local now = Now() or 0
+    local text = F.FormatCountdown(4)
+    local row = cdRows.__test
+    if row and row.frame and row.test then
+        row.endAt = now + 4
+        row.name = "Holy Shock"
+        row.icon = 135928
+        row.text = text
+        if row.frame.text then
+            row.frame.text:SetText(text)
+        end
+        if row.frame.cd and row.frame.cd.SetCooldown then
+            pcall(row.frame.cd.SetCooldown, row.frame.cd, now, 4)
+        end
+        return
+    end
+    cdRows.__test = {
+        test = true,
+        endAt = now + 4,
+        name = "Holy Shock",
+        icon = 135928,
+        text = text,
+    }
+    RelayoutCountdowns()
+    local frame = cdRows.__test and cdRows.__test.frame
+    if frame and frame.cd and frame.cd.SetCooldown then
+        pcall(frame.cd.SetCooldown, frame.cd, now, 4)
+    end
+end
+
+function F.CountdownShown(key)
+    local row = cdRows[key]
+    return row and row.frame and row.frame:IsShown()
+end
+
 function F.StopCooldownFlash()
     StopPoll()
     StopFade()
+    F.HideAllCountdowns()
     for k in pairs(state) do
         state[k] = nil
     end
@@ -516,6 +1069,9 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
+        if F.alertPreview and F.CancelAlertPreview then
+            F.CancelAlertPreview()
+        end
         -- Quiet read at the combat edge, so a cooldown that ended out of
         -- combat does not flash as the fight starts.
         F.ScanCooldowns(true)
@@ -566,7 +1122,7 @@ function F.SetFlashSpell(key, on)
 end
 
 -- ---------------------------------------------------------------- panel
-local panel, panelRows, procRows, masterBtn, lookValues, moveBtn
+local panel, panelRows, procRows, masterBtn, countdownBtn, lookValues, moveBtn
 local function SetCheck(btn, on)
     if btn and btn.check then
         btn.check:SetText(on and "X" or "")
@@ -579,6 +1135,7 @@ local function RefreshPanel()
     end
     local fdb = F.FlashDB()
     SetCheck(masterBtn, fdb and fdb.enabled == true)
+    SetCheck(countdownBtn, F.FlashCountdownOn())
     local list = F.FlashList() or {}
     for i = 1, #panelRows do
         local row = panelRows[i]
@@ -605,7 +1162,7 @@ local function RefreshPanel()
         end
     end
     if moveBtn and moveBtn.label then
-        moveBtn.label:SetText(F.alertsUnlocked and "Lock alerts" or "Move alerts")
+        moveBtn.label:SetText("Preview and move")
     end
     local plist = (F.ProcList and F.ProcList()) or {}
     for i = 1, #(procRows or {}) do
@@ -618,6 +1175,7 @@ local function RefreshPanel()
         end
     end
 end
+F.RefreshFlashPanel = RefreshPanel
 
 local function MakeCheckRow(parent, name, rect, label, onClick)
     local btn = CreateFrame("Button", name, parent)
@@ -720,6 +1278,10 @@ local function BuildPanel()
         F.SetFlashEnabled(not (fdb and fdb.enabled == true))
         RefreshPanel()
     end)
+    countdownBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashCountdown", r.countdown, r.countdown.label, function()
+        F.SetFlashCountdown(not F.FlashCountdownOn())
+        RefreshPanel()
+    end)
 
     local function Header(rect, text)
         local fs = panel:CreateFontString(nil, "OVERLAY")
@@ -801,18 +1363,32 @@ local function BuildPanel()
         Small("ForeverRaidFramesLook" .. i .. "AlphaMinus", lr.alphaMinus, "-", step("alpha", -1))
         Small("ForeverRaidFramesLook" .. i .. "AlphaPlus", lr.alphaPlus, "+", step("alpha", 1))
     end
-    moveBtn = Small("ForeverRaidFramesLookMove", r.move, "Move alerts", function()
-        F.SetAlertsUnlocked(not F.alertsUnlocked)
+    moveBtn = Small("ForeverRaidFramesLookMove", r.preview, "Preview and move", function()
+        if F.OpenAlertPreview then
+            F.OpenAlertPreview()
+        end
+        RefreshPanel()
+    end)
+    Small("ForeverRaidFramesLookSave", r.savePreview, "Save", function()
+        if F.SaveAlertPreview then
+            F.SaveAlertPreview()
+        end
+        RefreshPanel()
+    end)
+    Small("ForeverRaidFramesLookCancel", r.cancelPreview, "Cancel", function()
+        if F.CancelAlertPreview then
+            F.CancelAlertPreview()
+        end
         RefreshPanel()
     end)
     Small("ForeverRaidFramesLookReset", r.resetLook, "Reset look", function()
         F.ResetAlertLook()
         RefreshPanel()
     end)
-    -- Closing the panel locks the alerts again.
+    -- Closing the panel drops an unsaved preview. A fight keeps the last save.
     panel:SetScript("OnHide", function()
-        if F.alertsUnlocked then
-            F.SetAlertsUnlocked(false)
+        if F.alertPreview and F.CancelAlertPreview then
+            F.CancelAlertPreview()
         end
     end)
 
@@ -830,6 +1406,7 @@ local function BuildPanel()
     test:SetScript("OnClick", function()
         local first = list[1] and F.flashResolved[list[1].key]
         F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
+        F.ShowTestCountdown()
         if F.TestProcPopup then
             F.TestProcPopup()
         end
@@ -870,6 +1447,10 @@ end
 
 -- 0.3.0: opened from the minimap icon menu and /frf alerts. Not a toggle.
 function F.OpenFlashPanel(action)
+    if (action == "move" or action == "preview") and InCombat() then
+        print("Forever Raid Frames: Preview and move works out of combat.")
+        return false
+    end
     if not F.FlashList() then
         print("Forever Raid Frames: cooldown flash has spells for paladins only.")
         return false
@@ -878,8 +1459,10 @@ function F.OpenFlashPanel(action)
     BuildPanel()
     RefreshPanel()
     panel:Show()
-    if action == "move" then
-        F.SetAlertsUnlocked(true)
+    if action == "move" or action == "preview" then
+        if F.OpenAlertPreview then
+            F.OpenAlertPreview()
+        end
         RefreshPanel()
     end
     return true
@@ -887,9 +1470,11 @@ end
 
 -- /frf alerts move | reset | test (and the matching icon menu rows).
 function F.AlertsCommand(sub)
-    if sub == "move" then
-        F.OpenFlashPanel("move")
-        print("Forever Raid Frames: drag the two alert previews, then click Lock alerts (or close the window).")
+    if sub == "move" or sub == "preview" then
+        local opened = F.OpenFlashPanel and F.OpenFlashPanel("preview")
+        if opened then
+            print("Forever Raid Frames: preview is on. Drag to move, set size and opacity, then click Save. Cancel puts the old look back. A fight closes the preview without saving.")
+        end
         return
     end
     if not F.FlashList() then
@@ -905,6 +1490,7 @@ function F.AlertsCommand(sub)
         local list = F.FlashList()
         local first = list[1] and F.flashResolved[list[1].key]
         F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
+        F.ShowTestCountdown()
         if F.TestProcPopup then
             F.TestProcPopup()
         end

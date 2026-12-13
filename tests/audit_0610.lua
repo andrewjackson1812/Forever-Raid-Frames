@@ -350,7 +350,7 @@ for i = 1, #order do
 end
 
 local F = _G.ForeverRaidFrames
-check(F and F.VERSION == "0.6.12", "version is 0.6.12")
+check(F and F.VERSION == "0.6.13", "version is 0.6.13")
 
 -- Static scan: the bad lines must not exist, even on a path the tests skip.
 local scanned = 0

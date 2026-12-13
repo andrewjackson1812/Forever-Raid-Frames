@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.12 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.13 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.12"
+F.VERSION = "0.6.13"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -905,6 +905,12 @@ local function HandleSlash(msg)
     if cmd == "flash" then
         if F.ToggleFlashPanel then
             F.ToggleFlashPanel()
+        end
+        return
+    end
+    if cmd == "flash preview" then
+        if F.OpenFlashPanel then
+            F.OpenFlashPanel("preview")
         end
         return
     end
