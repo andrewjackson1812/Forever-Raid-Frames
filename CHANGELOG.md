@@ -8,6 +8,14 @@
   cooldowns matched Forever and are unchanged.
 - Holy Shock lists the Forever rank 1 spell id 1311606, in the cooldown list
   and on the Holy Shock spell button. The Classic ids stay.
+- Talent cooldowns: talent ranks are read out of combat (trait API, with the
+  classic GetTalentInfo as fallback) on login, SPELLS_CHANGED and
+  PLAYER_TALENT_UPDATE, and the base cooldown is adjusted: Sacred Duty 1/2
+  Divine Shield and Divine Protection -30/-60 sec; Guardian's Favor 1/2
+  Blessing of Protection -60/-120 sec; Improved Hammer of Justice 1/2/3
+  Hammer of Justice -5/-10/-15 sec; Purifying Power 1/2 Exorcism and Holy
+  Wrath -17%/-33%. A learned plain length still wins over the
+  talent-adjusted base.
 - A plain cooldown length seen out of combat is saved per character
   (db.flash.learned, with the spell id it was learned for) and loaded after a
   /reload. Secret values are never saved.

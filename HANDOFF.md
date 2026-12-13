@@ -1,6 +1,6 @@
 # ForeverRaidFrames 0.6.14: handoff notes
 
-Updated Dec 13, 2026, 18:45 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 18:57 EST. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
@@ -45,6 +45,25 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - **N3:** `F.ShowSpellCountdown(key, resolved, state)` uses the scan's state instead of calling `GetSpellCooldown` again.
 - **N4:** `F.RefreshFlashSpells` drops the in-memory learned length when the resolved id changed, then loads the saved length for the new rank.
 - **N5:** see the research note below.
+
+### 0.6.14 talent cooldowns (Tim, 18:39 EST: "divine sheild is off by a min as well")
+- Cause: Divine Shield and Divine Protection are 300 s in Forever, but Sacred Duty (Protection row 2, 2 ranks) cuts them by 30 s / 60 s. With Sacred Duty 2 Divine Shield is 240 s, one minute less.
+- `TALENT_CD` in `CooldownFlash.lua` lists the changes. `BaseCooldown(key)` returns `F.TalentCooldown(key, base)`. `ClockLength` still prefers a learned plain length over this value.
+- Talent ranks are read out of combat only (`F.RefreshTalentRanks`, called at the start of `F.StartCooldownFlash`, which runs on PLAYER_ENTERING_WORLD, SPELLS_CHANGED, PLAYER_TALENT_UPDATE and the roster events). In combat the last read stays. Every API call is in pcall and every value goes through `Plain`, so a secret is never compared.
+- How ranks are read: Forever (camelot) uses trait trees. Config id = `C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())`, the call Blizzard's Camelot talent frame uses (`Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua`). Then `C_Traits.GetConfigInfo(configID).treeIDs`, `C_Traits.GetTreeNodes(treeID)`, `C_Traits.GetNodeInfo(configID, nodeID)` (`currentRank`, `entryIDs`, `activeEntry`), `C_Traits.GetEntryInfo(configID, entryID).definitionID`, `C_Traits.GetDefinitionInfo(definitionID)` (`overrideName`, else the name of `spellID` from `C_Spell.GetSpellName` or `GetSpellInfo`). Talents are matched by name. Fallback when the trait API is missing: `GetTalentInfo(tab, index)` (name, rank), or `C_SpecializationInfo.GetTalentInfo({specializationIndex, talentIndex})`.
+- Not checked in game yet: that the Forever client returns these talent names through the trait definitions. If it does not, the ranks stay 0 and the base cooldowns are used, the same as before this change.
+
+| Talent | Ranks | Effect on the flash list | Source |
+| --- | --- | --- | --- |
+| Sacred Duty | 2 | Divine Shield, Divine Protection -30 / -60 s (300 -> 270 / 240) | https://theforeverera.com/en/talents/paladin/sacred-duty/ |
+| Guardian's Favor | 2 | Blessing of Protection -60 / -120 s (300 -> 240 / 180); Blessing of Freedom duration only | https://theforeverera.com/en/talents/paladin/guardians-favor/ |
+| Improved Hammer of Justice | 3 | Hammer of Justice -5 / -10 / -15 s (60 -> 55 / 50 / 45) | https://theforeverera.com/en/talents/paladin/improved-hammer-of-justice/ |
+| Purifying Power | 2 | Exorcism and Holy Wrath -17% / -33% (15 -> 12.45 / 10.05; 60 -> 49.8 / 40.2) | https://theforeverera.com/en/talents/paladin/purifying-power/ |
+| Improved Lay on Hands | - | Not in the Forever trees | https://theforeverera.com/en/talents/paladin/improved-lay-on-hands/ |
+| Light's Vigil | 1 | Next Holy Shock has no cooldown; handled by the clear-on-ready rule | https://theforeverera.com/en/talents/paladin/lights-vigil/ |
+| Improved Judgement, Turn Evil, Shieldsworn | - | Judgement, Turn Undead and Holy Strike are not on the flash list | theforeverera.com talent pages |
+
+- Tests: `lua5.1 tests/cd_talents_0614.lua` (new).
 
 ### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
 Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.

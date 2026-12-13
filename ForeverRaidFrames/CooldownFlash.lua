@@ -583,6 +583,236 @@ local function PlainCooldown(info)
     return duration, start
 end
 
+-- 0.6.14: Forever paladin talents that change a cooldown on the flash list.
+-- Sources (theforeverera.com talent pages, build 1.60.1.71346):
+--   Sacred Duty rank 1/2: Divine Shield and Divine Protection -30 s / -60 s
+--     https://theforeverera.com/en/talents/paladin/sacred-duty/
+--   Guardian's Favor rank 1/2: Blessing of Protection -60 s / -120 s
+--     https://theforeverera.com/en/talents/paladin/guardians-favor/
+--   Improved Hammer of Justice rank 1/2/3: Hammer of Justice -5 / -10 / -15 s
+--     https://theforeverera.com/en/talents/paladin/improved-hammer-of-justice/
+--   Purifying Power rank 1/2: Exorcism and Holy Wrath -17% / -33%
+--     https://theforeverera.com/en/talents/paladin/purifying-power/
+-- Improved Lay on Hands is not in the Forever trees
+-- (https://theforeverera.com/en/talents/paladin/improved-lay-on-hands/).
+-- Light's Vigil makes the next Holy Shock free; that is handled by the
+-- clear-on-ready rule, not by a length change.
+local TALENT_CD = {
+    divineshield = { { name = "Sacred Duty", flat = { 30, 60 } } },
+    divineprotection = { { name = "Sacred Duty", flat = { 30, 60 } } },
+    bop = { { name = "Guardian's Favor", flat = { 60, 120 } } },
+    hammerofjustice = { { name = "Improved Hammer of Justice", flat = { 5, 10, 15 } } },
+    exorcism = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
+    holywrath = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
+}
+local talentRanks = {} -- talent name -> rank last read out of combat
+local talentRead = false
+
+local function PlainField(t, k)
+    if type(t) ~= "table" then
+        return nil
+    end
+    local ok, v = pcall(function()
+        return t[k]
+    end)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag == "ok" then
+        return p
+    end
+    return nil
+end
+
+local function SpellNameOf(id)
+    if type(id) ~= "number" then
+        return nil
+    end
+    local S = _G.C_Spell
+    if type(S) == "table" and type(S.GetSpellName) == "function" then
+        local ok, n = pcall(S.GetSpellName, id)
+        local p = ok and Plain(n)
+        if type(p) == "string" and p ~= "" then
+            return p
+        end
+    end
+    if type(_G.GetSpellInfo) == "function" then
+        local ok, n = pcall(_G.GetSpellInfo, id)
+        local p = ok and Plain(n)
+        if type(p) == "string" and p ~= "" then
+            return p
+        end
+    end
+    return nil
+end
+
+-- Forever (camelot) uses trait trees: the active talent config comes from
+-- C_SpecializationInfo.GetCombatConfigIDForSpecGroup(active spec group), the
+-- same call Blizzard_PlayerSpells/Camelot uses. The rank is currentRank.
+local function ReadTraitRanks(out)
+    local SI, T = _G.C_SpecializationInfo, _G.C_Traits
+    if type(SI) ~= "table" or type(T) ~= "table" then
+        return false
+    end
+    if type(SI.GetCombatConfigIDForSpecGroup) ~= "function" or type(T.GetConfigInfo) ~= "function"
+        or type(T.GetTreeNodes) ~= "function" or type(T.GetNodeInfo) ~= "function"
+        or type(T.GetEntryInfo) ~= "function" or type(T.GetDefinitionInfo) ~= "function" then
+        return false
+    end
+    local group = 1
+    if type(SI.GetActiveSpecGroup) == "function" then
+        local ok, g = pcall(SI.GetActiveSpecGroup)
+        g = ok and Plain(g)
+        if type(g) == "number" and g >= 1 then
+            group = g
+        end
+    end
+    local ok, configID = pcall(SI.GetCombatConfigIDForSpecGroup, group)
+    configID = ok and Plain(configID)
+    if type(configID) ~= "number" then
+        return false
+    end
+    local okc, config = pcall(T.GetConfigInfo, configID)
+    local trees = okc and PlainField(config, "treeIDs")
+    if type(trees) ~= "table" then
+        return false
+    end
+    local found = false
+    for ti = 1, #trees do
+        local treeID = Plain(trees[ti])
+        local okn, nodes = pcall(T.GetTreeNodes, treeID)
+        if okn and type(nodes) == "table" then
+            for ni = 1, #nodes do
+                local nodeID = Plain(nodes[ni])
+                local oki, node = pcall(T.GetNodeInfo, configID, nodeID)
+                if oki and type(node) == "table" then
+                    local rank = PlainField(node, "currentRank")
+                    local entries = PlainField(node, "entryIDs")
+                    local active = PlainField(node, "activeEntry")
+                    local entryID = PlainField(active, "entryID")
+                    if entryID == nil and type(entries) == "table" then
+                        entryID = Plain(entries[1])
+                    end
+                    if type(entryID) == "number" then
+                        local oke, entry = pcall(T.GetEntryInfo, configID, entryID)
+                        local defID = oke and PlainField(entry, "definitionID")
+                        if type(defID) == "number" then
+                            local okd, def = pcall(T.GetDefinitionInfo, defID)
+                            local name = okd and PlainField(def, "overrideName")
+                            if type(name) ~= "string" or name == "" then
+                                name = okd and SpellNameOf(PlainField(def, "spellID"))
+                            end
+                            if type(name) == "string" and type(rank) == "number" then
+                                out[name] = rank
+                                found = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return found
+end
+
+-- Fallback: the classic tab/index talent API, by name.
+local function ReadClassicTalentRanks(out)
+    local getInfo = _G.GetTalentInfo
+    local CSI = _G.C_SpecializationInfo
+    local found = false
+    for tab = 1, 3 do
+        local misses = 0
+        for idx = 1, 40 do
+            local name, rank
+            if type(getInfo) == "function" then
+                local ok, n, _, _, _, r = pcall(getInfo, tab, idx)
+                if ok then
+                    name, rank = Plain(n), Plain(r)
+                end
+            elseif type(CSI) == "table" and type(CSI.GetTalentInfo) == "function" then
+                local ok, info = pcall(CSI.GetTalentInfo, { specializationIndex = tab, talentIndex = idx })
+                if ok and type(info) == "table" then
+                    name, rank = PlainField(info, "name"), PlainField(info, "rank")
+                end
+            end
+            if type(name) == "string" and name ~= "" then
+                misses = 0
+                if type(rank) == "number" then
+                    out[name] = rank
+                    found = true
+                end
+            else
+                misses = misses + 1
+                if misses >= 3 then
+                    break
+                end
+            end
+        end
+    end
+    return found
+end
+
+-- Read talent ranks out of combat only. In combat the last read stays.
+function F.RefreshTalentRanks()
+    if InCombat() then
+        return false
+    end
+    local out = {}
+    local ok = ReadTraitRanks(out)
+    if not ok then
+        ok = ReadClassicTalentRanks(out)
+    end
+    if ok then
+        talentRanks = out
+        talentRead = true
+    end
+    return ok
+end
+
+function F.TalentRank(name)
+    local r = talentRanks[name]
+    if type(r) == "number" and r > 0 then
+        return r
+    end
+    return 0
+end
+
+function F.TalentsRead()
+    return talentRead
+end
+
+-- Base cooldown after the talents that change it (never below 0).
+function F.TalentCooldown(key, base)
+    local mods = TALENT_CD[key]
+    if not mods or type(base) ~= "number" then
+        return base
+    end
+    local cd = base
+    for i = 1, #mods do
+        local m = mods[i]
+        local rank = F.TalentRank(m.name)
+        if rank > 0 then
+            if m.flat then
+                local v = m.flat[math.min(rank, #m.flat)]
+                if type(v) == "number" then
+                    cd = cd - v
+                end
+            end
+            if m.pct then
+                local v = m.pct[math.min(rank, #m.pct)]
+                if type(v) == "number" then
+                    cd = cd * (1 - v)
+                end
+            end
+        end
+    end
+    if cd < 0 then
+        cd = 0
+    end
+    return cd
+end
+
 local function BaseCooldown(key)
     local list = F.FlashList()
     if not list then
@@ -590,7 +820,7 @@ local function BaseCooldown(key)
     end
     for i = 1, #list do
         if list[i].key == key and type(list[i].cd) == "number" then
-            return list[i].cd
+            return F.TalentCooldown(key, list[i].cd)
         end
     end
     return nil
@@ -1132,6 +1362,10 @@ function F.StopCooldownFlash()
 end
 
 function F.StartCooldownFlash()
+    -- 0.6.14: talent ranks (out of combat only) before the spells are scanned.
+    if F.RefreshTalentRanks then
+        F.RefreshTalentRanks()
+    end
     F.RefreshFlashSpells()
     F.ScanCooldowns(true)
 end
