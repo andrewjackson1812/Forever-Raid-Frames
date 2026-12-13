@@ -40,7 +40,7 @@ F.SPELL_SLOTS = {
         { key = "holylight", label = "HL", name = "Holy Light",
           ids = { 25292, 10329, 10328, 3472, 1042, 1026, 647, 639, 635 } },
         { key = "flash", label = "FoL", name = "Flash of Light", ids = { 19943, 19942, 19941, 19940, 19939, 19750 } },
-        { key = "shock", label = "HS", name = "Holy Shock", ids = { 20930, 20929, 20473 } },
+        { key = "shock", label = "HS", name = "Holy Shock", ids = { 20930, 20929, 20473, 1311606 } },
         { key = "layonhands", label = "LoH", name = "Lay on Hands", ids = { 10310, 2800, 633 } },
         { key = "di", label = "DI", name = "Divine Intervention", ids = { 19752 }, shiftOnly = true },
         -- Line 2: blessings. greater = the Shift + click spell.

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.14 (cooldown countdown fixes)
+
+- Holy Shock base cooldown 30 -> 10 (WoW Forever: every rank is 10 sec).
+- Lay on Hands base cooldown 3600 -> 1200 (Forever: 20 min). Blessing of
+  Freedom base cooldown 25 -> 20 (Forever: 20 sec). The other ten base
+  cooldowns matched Forever and are unchanged.
+- Holy Shock lists the Forever rank 1 spell id 1311606, in the cooldown list
+  and on the Holy Shock spell button. The Classic ids stay.
+- A plain cooldown length seen out of combat is saved per character
+  (db.flash.learned, with the spell id it was learned for) and loaded after a
+  /reload. Secret values are never saved.
+- The countdown row clears as soon as the spell reads ready, even if the
+  clock still shows time left (Light's Vigil).
+
 ## 0.6.13 (cooldown countdown after you cast)
 
 - A spell you ticked in `/frf flash` shows its icon and the seconds left as

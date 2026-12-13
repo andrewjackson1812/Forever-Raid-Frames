@@ -23,15 +23,21 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 -- Paladin cooldowns. ids: every rank, highest first. on: default toggle.
--- cd: base cooldown in seconds on WoW Forever / Classic, used when combat
--- hides the real duration. A plain duration seen out of combat replaces it.
+-- cd: base cooldown in seconds on WoW Forever, used when combat hides the
+-- real duration. A plain duration seen out of combat replaces it, and that
+-- learned length is saved per character (db.flash.learned, 0.6.14).
+-- 0.6.14: checked against WoW Forever data on Dec 13, 2026 (Wowhead Forever
+-- spell tooltips, nether.wowhead.com/tooltip/spell/<id>?dataEnv=16, and
+-- theforeverera.com/en/spells/paladin/<spell>/). Holy Shock 10 (was 30; Forever
+-- adds rank 1, spell 1311606), Lay on Hands 1200 (was 3600), Blessing of
+-- Freedom 20 (was 25).
 F.FLASH_SPELLS = {
     PALADIN = {
-        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473 }, on = true, cd = 30 },
+        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473, 1311606 }, on = true, cd = 10 },
         { key = "divinefavor", name = "Divine Favor", ids = { 20216 }, on = true, cd = 120 },
-        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false, cd = 3600 },
+        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false, cd = 1200 },
         { key = "bop", name = "Blessing of Protection", ids = { 10278, 5599, 1022 }, on = false, cd = 300 },
-        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false, cd = 25 },
+        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false, cd = 20 },
         { key = "divineshield", name = "Divine Shield", ids = { 1020, 642 }, on = false, cd = 300 },
         { key = "divineprotection", name = "Divine Protection", ids = { 5573, 498 }, on = false, cd = 300 },
         { key = "hammerofjustice", name = "Hammer of Justice", ids = { 10308, 5589, 5588, 853 }, on = false, cd = 60 },
@@ -228,8 +234,21 @@ function F.RefreshFlashSpells()
             if type(old.plainDuration) == "number" then
                 row.plainDuration = old.plainDuration
             end
+            if old.plainId ~= nil then
+                row.plainId = old.plainId
+            end
             if type(old.cdStart) == "number" then
                 row.cdStart = old.cdStart
+            end
+        end
+        if row.plainDuration == nil then
+            -- 0.6.14: nothing learned this session yet; use the length saved on
+            -- this character, if it was learned for the same rank.
+            local saved = F.LoadLearnedLength and F.LoadLearnedLength(key, row.id)
+            if saved then
+                row.plainDuration = saved
+                row.plainId = row.id
+                row.plainFromSave = true
             end
         end
         F.flashResolved[key] = row
@@ -552,6 +571,63 @@ local function BaseCooldown(key)
     return nil
 end
 
+-- 0.6.14: learned plain lengths, saved per character (SavedVariablesPerCharacter).
+-- Only a plain number read through Field() ever reaches here, so a secret
+-- duration in combat is never stored. Each entry keeps the spell id it was
+-- learned for, so a new rank (a different cooldown) does not reuse it.
+local LEARNED_MAX = 4 * 3600
+
+local function LearnedTable(create)
+    local fdb = F.FlashDB and F.FlashDB()
+    if not fdb then
+        return nil
+    end
+    if type(fdb.learned) ~= "table" then
+        if not create then
+            return nil
+        end
+        fdb.learned = {}
+    end
+    return fdb.learned
+end
+
+local function GoodLength(v)
+    return type(v) == "number" and v == v and v > GCD_MAX and v <= LEARNED_MAX
+end
+
+function F.LoadLearnedLength(key, id)
+    local t = LearnedTable(false)
+    local e = t and t[key]
+    if type(e) ~= "table" or not GoodLength(e.len) then
+        return nil
+    end
+    if id ~= nil and e.id ~= nil and e.id ~= id then
+        return nil
+    end
+    return e.len
+end
+
+function F.SaveLearnedLength(key, id, len)
+    local p = Plain(len)
+    if not GoodLength(p) then
+        return false
+    end
+    local pid = Plain(id)
+    local t = LearnedTable(true)
+    if not t then
+        return false
+    end
+    local e = t[key]
+    if type(e) == "table" and e.len == p and e.id == pid then
+        return false
+    end
+    t[key] = { len = p, id = pid }
+    if F.Save then
+        F.Save()
+    end
+    return true
+end
+
 -- Remember a plain length, and the moment a cooldown starts, without reading
 -- a secret duration or start. Combat uses this plain pair.
 function F.NoteSpellClock(key, id, before, nowState)
@@ -563,6 +639,11 @@ function F.NoteSpellClock(key, id, before, nowState)
     local plain = type(duration) == "number" and duration > GCD_MAX and type(start) == "number"
     if type(duration) == "number" and duration > GCD_MAX then
         resolved.plainDuration = duration
+        resolved.plainId = id
+        resolved.plainFromSave = nil
+        if F.SaveLearnedLength then
+            F.SaveLearnedLength(key, id, duration)
+        end
     end
     if nowState == "ready" then
         resolved.cdStart = nil
@@ -575,9 +656,23 @@ end
 
 local function ClockLength(key, resolved)
     if resolved and type(resolved.plainDuration) == "number" and resolved.plainDuration > GCD_MAX then
-        return resolved.plainDuration
+        -- A length learned for another rank of the same spell is not used.
+        if not (resolved.plainId ~= nil and resolved.id ~= nil and resolved.plainId ~= resolved.id) then
+            return resolved.plainDuration
+        end
     end
     return BaseCooldown(key)
+end
+
+-- 0.6.14: the NeverSecret ready state wins over the clock. Light's Vigil (and
+-- any other reset) can make Holy Shock ready while the plain clock still shows
+-- time left; the row then clears at once.
+local function ReadsReady(key)
+    local resolved = F.flashResolved and F.flashResolved[key]
+    if not resolved or not resolved.known or resolved.id == nil then
+        return false
+    end
+    return ReadState(resolved.id) == "ready"
 end
 
 local function EnsureHolder()
@@ -779,7 +874,7 @@ function F.TickCountdowns()
     for key, row in pairs(cdRows) do
         if type(row.endAt) == "number" then
             local left = row.endAt - now
-            if left <= 0 then
+            if left <= 0 or (not row.preview and not row.test and ReadsReady(key)) then
                 drop[#drop + 1] = key
             elseif row.frame and row.frame.text then
                 row.frame.text:SetText(F.FormatCountdown(left))
@@ -894,7 +989,7 @@ function F.ShowSpellCountdown(key, resolved)
         return
     end
     local left = startAt + length - now
-    if left <= 0 then
+    if left <= 0 or ReadsReady(key) then
         F.HideSpellCountdown(key)
         return
     end

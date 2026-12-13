@@ -1,13 +1,12 @@
-# ForeverRaidFrames 0.6.13: handoff notes
+# ForeverRaidFrames 0.6.14: handoff notes
 
-Updated Dec 13, 2026, 16:24 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 18:22 EST. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.13. TOC `## Version: 0.6.13`, `## Interface: 16001`. Saved data version stays 9 (no migration). The countdown switch is on when the key is missing.
-- **0.6.10** was installed on Tim's Mac on Dec 12, 2026 at 12:48:26 EST.
-- **0.6.11** (raid boss emotes and whispers) is open in pull request #4 and is not installed. This branch starts from that commit.
-- **0.6.12** lets cooldown flashes and proc alerts keep running when the raid frames are hidden. It is open in pull request #5 and is not installed. This branch starts from that commit.
-- **0.6.13** shows a countdown after you cast a ticked spell, and a preview you can move and resize before you save it. Entering combat closes that preview and keeps the last save. It is not installed.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
+- **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
+- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, goes to Claude for review, and is not installed.
+- 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
 
 ## What the addon does
 Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
@@ -22,7 +21,30 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-## 0.6.13 (this branch)
+## 0.6.14 (this branch)
+- Tim, Dec 13, 2026 18:13 EST: "holy shock is a 10s cd but the pop up says different". In combat the duration is secret, so the countdown used the length learned out of combat this session, else the base `cd`. The base for Holy Shock was the Classic 30.
+- Base cooldowns checked against WoW Forever data (Wowhead Forever spell tooltips from `https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`, and `https://theforeverera.com/en/spells/paladin/<spell>/`):
+  - Holy Shock: 30 -> 10. https://theforeverera.com/en/spells/paladin/holy-shock/ and https://www.wowhead.com/forever/spell=1311606/holy-shock
+  - Lay on Hands: 3600 -> 1200 (20 min). https://theforeverera.com/en/spells/paladin/lay-on-hands/
+  - Blessing of Freedom: 25 -> 20. https://theforeverera.com/en/spells/paladin/blessing-of-freedom/
+  - Unchanged, matching Forever: Divine Favor 120, Blessing of Protection 300, Divine Shield 300, Divine Protection 300, Hammer of Justice 60, Hammer of Wrath 6, Consecration 8, Exorcism 15, Holy Wrath 60, Divine Intervention 3600.
+- Holy Shock ids: added Forever rank 1 `1311606` (level 30) after the Classic `20930, 20929, 20473`, in `F.FLASH_SPELLS` and in the SpellBar Holy Shock button. A paladin who knows only rank 1 is now found by id.
+- Learned length saved per character: `F.SaveLearnedLength(key, id, len)` stores `db.flash.learned[key] = { len = <seconds>, id = <spell id> }` when a plain duration above 1.51 s is read (only plain numbers; the saver runs the value through `F.Plain` and refuses anything else, and ignores values over 4 hours). `F.LoadLearnedLength(key, id)` seeds `plainDuration` in `F.RefreshFlashSpells` when nothing was learned this session, and only if the saved id matches the resolved rank. `ClockLength` also skips a learned length whose id is a different rank. SavedVariables are per character (`SavedVariablesPerCharacter`).
+- Clear on ready: `ReadsReady(key)` re-reads the spell with `ReadState` (plain duration out of combat, else the NeverSecret `isActive` / `isOnGCD`). `F.ShowSpellCountdown` does not show, and `F.TickCountdowns` drops, a live row whose spell reads ready, even if the clock still has time left. Preview and Test samples are not checked.
+- Tests: `lua5.1 tests/cd_fix_0614.lua` (new). `tests/cd_countdown_0613.lua` now expects version 0.6.14 and the Holy Shock base of 10; `tests/cd_preview_0613.lua` expects 0.6.14.
+
+### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
+Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.
+- Cooldown list (`F.FLASH_SPELLS.PALADIN`, 13 spells): Holy Shock 30 -> 10 and id 1311606 added; Lay on Hands 3600 -> 1200; Blessing of Freedom 25 -> 20. Divine Favor 120, Blessing of Protection 300, Divine Shield 300, Divine Protection 300, Hammer of Justice 60, Hammer of Wrath 6, Consecration 8, Exorcism 15, Holy Wrath 60, Divine Intervention 3600: unchanged, all match.
+- Spell buttons (`F.SPELL_SLOTS.PALADIN`): Cleanse 4987, Blessing of Protection, Holy Light (9 ranks), Flash of Light (6), Holy Shock (id 1311606 added), Lay on Hands (3), Divine Intervention, Blessing of Might (7) and Greater (2), Blessing of Kings and Greater, Blessing of Wisdom (6) and Greater (2). Every listed id exists in Forever under that name; rank counts match the Forever rank tables. No cooldown is stored for these.
+- Ret helper (`RP.SPELLS`): Seal of the Crusader (6), Hammer of Wrath (3), Exorcism (6), Seal of Righteousness (8), Holy Strike (8), Judgement 20271, Hammer of Justice (4), Seal of Command (5). All ids exist in Forever under that name; rank counts match.
+- Ret helper data: Unsealed Wrath 1310735 (stores the Seal for 15 sec, up to 3 stacks) and Echo of Command 1311703 (15 sec buff): both match. `RP.ECHO_DURATION = 15` matches.
+- Proc list (`F.PROC_WATCH`): Infusion of Light, matched by buff name, no id or duration stored. Forever's Infusion of Light (53672) is a 15 sec buff. OK.
+- Cleanse-only rule: uses Cleanse 4987 and the debuff types Magic, Disease, Poison. Cleanse exists in Forever, unchanged from Classic. OK.
+- Preview and Test samples (Holy Shock 6, Divine Favor 45, Test 4) are mock numbers, not spell data.
+
+## 0.6.13
+
 - A ticked spell on cooldown, in a group and in combat, shows `ForeverRaidFramesCdCounts` with the icon and the seconds left. Duration at or under 1.51 seconds, or `isOnGCD`, does not. A missing `isOnGCD` uses that same short-duration check. The ready flash still runs when the cooldown ends.
 - In combat, `duration` and `startTime` are secret. The countdown records `GetTime` when the spell leaves ready, and uses the last plain duration cached on `F.flashResolved[key]` out of combat. If none was seen, it uses the base cooldown on `F.FLASH_SPELLS` (Holy Shock 30, Divine Favor 120, and the other Classic bases). The slot ends when the spell reads ready. The swipe uses that same plain pair, and hides the widget's own numbers.
 - The countdown holder is anchored to the top of the ready-flash frame, 6 px under its bottom. A spell keeps its slot until it ends, and that slot's swipe is cleared so the next spell does not inherit it.
@@ -148,7 +170,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel; Claude's S1 to S4 and N1 to N5 | installed Dec 12, 2026 12:48:26 EST (23/23 files matched) |
 | 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | open in PR #4, not installed |
 | 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | open in PR #5, not installed |
-| 0.6.13 | Countdown after you cast a ticked spell; preview to move and resize before save | not installed |
+| 0.6.13 | Countdown after you cast a ticked spell; preview to move and resize before save | installed Dec 13, 2026 16:31:04 EST |
+| 0.6.14 | Holy Shock and other base cooldowns fixed to Forever values; learned length saved per character; countdown clears when ready | not installed |
 
 ## Open items
 - Pull request #4 (0.6.11) is open for review and is not installed.

@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.13
+# Forever Raid Frames 0.6.14
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,10 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.14 (cooldown countdown fixes)
+
+Holy Shock's countdown now starts from 10 seconds, the WoW Forever cooldown, instead of the Classic 30. Lay on Hands starts from 20 minutes (was 60) and Blessing of Freedom from 20 seconds (was 25). The Forever Holy Shock rank 1 (spell 1311606) is now recognized. The real cooldown length the addon sees out of combat is saved on your character, so after a /reload the countdown still uses it. If Holy Shock becomes ready early, for example after Light's Vigil, its countdown goes away right away.
 
 ## 0.6.13 (cooldown countdown after you cast)
 

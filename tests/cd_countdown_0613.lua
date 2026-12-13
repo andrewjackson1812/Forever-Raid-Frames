@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.13: countdown after you cast a ticked spell. Lua 5.1.
+-- ForeverRaidFrames 0.6.14: countdown after you cast a ticked spell. Lua 5.1.
 -- Run: lua5.1 tests/cd_countdown_0613.lua
 
 local ROOT = arg[0]:match("^(.*)/tests/cd_countdown_0613%.lua$") or "."
@@ -147,7 +147,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.6.13", "version is 0.6.13")
+check(F.VERSION == "0.6.14", "version is 0.6.14")
 local issues = BP.LayoutIssues()
 check(#issues == 0, "boss layout has zero issues, got " .. tostring(#issues))
 local panelIssues = L.FlashPanelIssues(13, 1)
@@ -321,17 +321,17 @@ _G.__cd[20930].isActive = false
 F.ScanCooldowns()
 check(F.CountdownShown("holyshock") ~= true, "the secret cooldown ends when it reads ready")
 
--- No cached length: the Holy Shock base of 30.
+-- No cached length: the Holy Shock base of 10.
 F.flashResolved.holyshock.plainDuration = nil
 _G.__time = 12000
 _G.__cd[20930] = { duration = 0, startTime = 12000, isActive = false, isOnGCD = false }
 F.ScanCooldowns(true)
 _G.__cd[20930] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
 F.ScanCooldowns()
-check(slot.text:GetText() == "30", "with no cached length Holy Shock uses 30, got " .. tostring(slot.text:GetText()))
+check(slot.text:GetText() == "10", "with no cached length Holy Shock uses 10, got " .. tostring(slot.text:GetText()))
 _G.__time = 12004
 F.TickCountdowns()
-check(slot.text:GetText() == "26", "the base cooldown counts down, got " .. tostring(slot.text:GetText()))
+check(slot.text:GetText() == "6", "the base cooldown counts down, got " .. tostring(slot.text:GetText()))
 _G.__cd[20930].isActive = false
 F.ScanCooldowns()
 check(F.CountdownShown("holyshock") ~= true, "the base cooldown ends when it reads ready")
