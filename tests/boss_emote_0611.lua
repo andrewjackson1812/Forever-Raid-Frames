@@ -175,11 +175,11 @@ end
 
 local F = _G.ForeverRaidFrames
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F and F.VERSION == "0.6.11", "version is 0.6.11")
+check(F and F.VERSION == "0.6.12", "version is 0.6.12")
 check(BP and BP.EMOTE_HOLD == 4.5, "emote hold is 4.5 seconds")
 
 local toc = assert(io.open(ADDON .. "/ForeverRaidFrames.toc", "r")):read("*a")
-check(toc:find("## Version: 0.6.11", 1, true) ~= nil, "toc version is 0.6.11")
+check(toc:find("## Version: 0.6.12", 1, true) ~= nil, "toc version is 0.6.12")
 
 -- Monster emotes are never registered from executable lines.
 local function code_has_monster(path)

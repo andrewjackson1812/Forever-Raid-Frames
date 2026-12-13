@@ -637,8 +637,8 @@ function F.PinnedCommand(rest)
             -- 0.6.7 (SF1): with the frames off, keep PLAYER_REGEN_ENABLED
             -- registered so the change applies when combat ends.
             -- 0.6.8 (Claude's 0.6.7 nit N1): only when the frames are off; with
-            -- them on, PLAYER_REGEN_ENABLED is already registered and
-            -- ApplyEventState would restart the cooldown flash scan.
+            -- them on, PLAYER_REGEN_ENABLED is already registered. 0.6.12: the
+            -- cooldown scan lives on its own frame, so this no longer restarts it.
             if not F.IsOn() and F.ApplyEventState then
                 F.ApplyEventState()
             end
@@ -744,8 +744,7 @@ function F.MinimapCommand(rest)
     if F.InLockdown() then
         F.pendingSecure = true
         -- 0.6.7 (SF1): with the frames off, keep PLAYER_REGEN_ENABLED registered.
-        -- 0.6.8 (Claude's 0.6.7 nit N1): only when the frames are off (see
-        -- PinnedCommand above).
+        -- 0.6.8: only when the frames are off (see PinnedCommand above).
         if not F.IsOn() and F.ApplyEventState then
             F.ApplyEventState()
         end

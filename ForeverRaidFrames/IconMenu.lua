@@ -63,6 +63,14 @@ local ACTIONS = {
             F.OpenFlashPanel()
         end
     end,
+    flashOn = function()
+        local fdb = F.FlashDB and F.FlashDB()
+        local on = not (fdb and fdb.enabled == true)
+        if F.SetFlashEnabled then
+            F.SetFlashEnabled(on)
+        end
+        print("Forever Raid Frames: cooldown and proc alerts " .. (on and "on." or "off.") .. " They keep running when the frames are hidden.")
+    end,
     move = function()
         if F.AlertsCommand then
             F.AlertsCommand("move")
@@ -225,6 +233,10 @@ function F.ToggleIconMenu()
         elseif row._key == "pinnedOnly" and row.label then
             local on = F.PinnedOnly and F.PinnedOnly() or false
             row.label:SetText("Pinned only: " .. (on and "on" or "off"))
+        elseif row._key == "flashOn" and row.label then
+            local fdb = F.FlashDB and F.FlashDB()
+            local on = fdb and fdb.enabled == true
+            row.label:SetText("Cooldown alerts: " .. (on and "on" or "off"))
         elseif row._key == "secureButtons" and row.label then
             local on = F.SecureButtonsShown and F.SecureButtonsShown() or false
             row.label:SetText("Raid / Pins buttons: " .. (on and "on" or "off"))

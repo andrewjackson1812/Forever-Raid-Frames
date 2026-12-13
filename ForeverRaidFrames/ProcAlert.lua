@@ -2,8 +2,9 @@
 -- While a watched proc buff is on you (Infusion of Light: Holy Shock or Flash of
 -- Light crits cut the next Holy Light's cast time), its icon and name stay on
 -- screen, gently pulsing, until the buff is used or ends.
--- Same rules as the cooldown flash: only in combat, only in a party or raid,
--- nothing when the addon is off. Buffs are read with the aura rule from 0.1.6
+-- Same rules as the cooldown flash: only in combat, only in a party or raid.
+-- 0.6.12: the raid frames being hidden does not stop this. The master switch
+-- does. Buffs are read with the aura rule from 0.1.6
 -- (lesson 37): C_Secrets predicate first, pcall backstop, stop on a raise.
 
 local F = _G.ForeverRaidFrames or {}

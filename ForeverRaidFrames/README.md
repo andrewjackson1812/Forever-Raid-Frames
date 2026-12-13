@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.11
+# Forever Raid Frames 0.6.12
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -8,7 +8,7 @@ Slash commands: `/frf`, `/raidframes`. Open options with `/frf options`. Turn th
 
 A click on the X in the options window closes it; the title bar can still be dragged. A minimap button (0.1.3) opens or hides the frames on left-click and opens a menu on right-click (see 0.3.0 below). Drag it around the ring; the place is saved. The button uses a bundled gold 2x2 raid-frame icon; if that texture fails to load, a drawn 2x2 grid is used instead.
 
-On and off (0.1.6): the Hide button, a minimap left-click, and `/frf off` turn the addon off. Off means it does nothing: no game events are registered, nothing updates the squares, no health or aura data is read, and the Minimap hook does nothing. The minimap button stays so you can turn it back on. If you turn it off during combat with the Hide button or `/frf off`, the window hides when combat ends (the only event kept until then); a minimap left-click (0.6.4) hides or shows it at once, in combat too.
+On and off (0.1.6): the Hide button, a minimap left-click, and `/frf off` turn the raid frames off. Off means the frames do nothing: no frame events are registered, nothing updates the squares, and no health or aura data is read for raid members. The minimap button stays so you can turn the frames back on. Cooldown and proc alerts (0.6.12) keep their own on/off switch and still run while the frames are hidden. If you turn the frames off during combat with the Hide button or `/frf off`, the window hides when combat ends (the only frame event kept until then); a minimap left-click (0.6.4) hides or shows it at once, in combat too.
 
 Debuffs (0.1.6): auras the game marks secret (in combat, and some spells always) are skipped, never read. Plain debuffs still show. If the game still refuses an aura read, debuff reads stop until combat ends or the next loading screen.
 
@@ -23,6 +23,13 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.12 (cooldown alerts work with the frames hidden)
+
+- Cooldown flashes and proc alerts keep running when the raid frames are hidden or turned off. Their on/off switch is their own: Alerts on, `/frf flash on` and `/frf flash off`, the Options checkbox, or the minimap menu row "Cooldown alerts: on/off".
+- Hiding the frames does not change that switch, and turning the alerts off does not hide or show the frames.
+- They still only appear in combat, and only in a party or raid.
+- With the alerts off, they register no events and run no timer. With the frames off, the squares still do not update.
 
 ## 0.6.11 (raid boss emotes and whispers)
 

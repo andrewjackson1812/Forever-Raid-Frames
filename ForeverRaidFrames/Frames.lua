@@ -1306,7 +1306,8 @@ function F.HideFrames()
 end
 
 -- On/off is the saved "shown" flag (Hide button, minimap left-click, /frf on|off).
--- Off means the addon does nothing: no events, no frame updates, no aura reads.
+-- Off means the raid frames do nothing: no frame events, no frame updates, no
+-- raid aura reads. Cooldown and proc alerts keep their own switch (0.6.12).
 function F.ToggleWindow(show)
     local db = F.db or F.InitDB()
     if show == nil then
