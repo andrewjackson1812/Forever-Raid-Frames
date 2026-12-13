@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.11 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.12 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.11"
+F.VERSION = "0.6.12"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -89,7 +89,8 @@ local function PrintLog()
     end
 end
 
--- Turned off (db.shown == false) means do nothing at all (0.1.6).
+-- Turned off (db.shown == false) means the raid frames do nothing (0.1.6).
+-- Cooldown and proc alerts have their own switch and keep running (0.6.12).
 function F.IsOn()
     local db = F.db
     if type(db) == "table" and db.shown == false then
@@ -911,7 +912,9 @@ local function HandleSlash(msg)
         if F.SetFlashEnabled then
             F.SetFlashEnabled(cmd == "flash on")
         end
-        print("Forever Raid Frames: cooldown flash " .. (cmd == "flash on" and "on." or "off."))
+        if F.SayFlashState then
+            F.SayFlashState(cmd == "flash on")
+        end
         return
     end
     if cmd == "log" then
@@ -956,7 +959,7 @@ local RUNTIME_EVENTS = {
     "UNIT_CONNECTION",
     "UNIT_NAME_UPDATE",
     "SPELLS_CHANGED",
-    "SPELL_UPDATE_COOLDOWN",
+    -- 0.6.12: SPELL_UPDATE_COOLDOWN lives on the cooldown alert frame.
     -- 0.4.0: pinned frames (focus label, re-place after a UI scale or screen change).
     "PLAYER_FOCUS_CHANGED",
     "UI_SCALE_CHANGED",
@@ -974,19 +977,11 @@ function F.ApplyEventState()
             ev:RegisterEvent(RUNTIME_EVENTS[i])
         end
         F.eventsOn = true
-        if F.StartCooldownFlash then
-            F.StartCooldownFlash()
-        end
         return
     end
     ev:UnregisterAllEvents()
     F.eventsOn = false
-    if F.StopCooldownFlash then
-        F.StopCooldownFlash()
-    end
-    if F.StopProcAlerts then
-        F.StopProcAlerts()
-    end
+    -- 0.6.12: hiding the frames does not stop cooldown or proc alerts.
     if F.pendingSecure or F.secureClicked then
         ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     end
@@ -1029,6 +1024,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if F.BossStart then
             F.BossStart()
         end
+        -- 0.6.12: cooldown and proc alerts, on their own events, even if the
+        -- frames are hidden. Off (the master switch) registers nothing.
+        if F.ApplyFlashEvents then
+            F.ApplyFlashEvents()
+        end
         -- 0.5.0: secure toggle buttons (Pinned only / in-combat show and hide).
         -- 0.6.4: also the minimap icon's secure left-click (on by default).
         if F.SecureToggleStart then
@@ -1058,12 +1058,6 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         end
         if F.IsOn() then
             F.Log("regen", "enabled")
-            if F.ScanCooldowns then
-                F.ScanCooldowns(true)
-            end
-            if F.ScanProcs then
-                F.ScanProcs()
-            end
         else
             F.ApplyEventState()
         end
@@ -1086,9 +1080,6 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if F.EnsureMinimapButton then
             F.EnsureMinimapButton()
         end
-        if F.StartCooldownFlash then
-            F.StartCooldownFlash()
-        end
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
@@ -1102,14 +1093,6 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         end
         if F.UnitMenuCombatStart then
             F.UnitMenuCombatStart()
-        end
-        -- Read cooldowns quietly as combat starts, so nothing pops for a
-        -- spell that came back while you were out of combat.
-        if F.ScanCooldowns then
-            F.ScanCooldowns(true)
-        end
-        if F.ScanProcs then
-            F.ScanProcs()
         end
         return
     end
@@ -1130,28 +1113,13 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         end
         return
     end
-    if event == "SPELL_UPDATE_COOLDOWN" then
-        if F.ScanCooldowns then
-            F.ScanCooldowns()
-        end
-        return
-    end
     if event == "SPELLS_CHANGED" then
-        if F.StartCooldownFlash then
-            F.StartCooldownFlash()
-        end
         -- New rank, talent, or spell learned: refresh the spell buttons.
+        -- Cooldown alerts hear this on their own frame.
         if F.stripShown or (F.SpellBarWanted and F.SpellBarWanted()) then
             F.ApplySecure()
         end
         return
-    end
-    if (event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE") and F.StartCooldownFlash then
-        -- Joining or leaving a group starts or stops the flash (never solo).
-        F.StartCooldownFlash()
-        if F.ScanProcs then
-            F.ScanProcs()
-        end
     end
     if event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
         F.Log("roster", event)
@@ -1174,9 +1142,6 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "UNIT_AURA" or event == "UNIT_CONNECTION" or event == "UNIT_NAME_UPDATE" then
         if F.UpdateUnit then
             F.UpdateUnit(arg1)
-        end
-        if event == "UNIT_AURA" and arg1 == "player" and F.ScanProcs then
-            F.ScanProcs()
         end
         return
     end

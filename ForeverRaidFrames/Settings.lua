@@ -11,6 +11,7 @@ local slashWin -- 0.4.1: the Slash commands window
 local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn, pinLockBtn
 local retBtn -- 0.5.0
 local bossBtn -- 0.6.0
+local flashOnBtn -- 0.6.12
 local pinnedBtn -- 0.5.0
 local built = false
 
@@ -123,6 +124,14 @@ local function Refresh()
             SetTextIfChanged(bossBtn.check, "X")
         else
             SetTextIfChanged(bossBtn.check, "")
+        end
+    end
+    if flashOnBtn and flashOnBtn.check then
+        local fdb = F.FlashDB and F.FlashDB()
+        if fdb and fdb.enabled == true then
+            SetTextIfChanged(flashOnBtn.check, "X")
+        else
+            SetTextIfChanged(flashOnBtn.check, "")
         end
     end
     if onlyBtn and onlyBtn.check then
@@ -381,6 +390,32 @@ local function Build()
         end
     end)
     Place(flashBtn, r.flash)
+
+    flashOnBtn = CreateFrame("Button", "ForeverRaidFramesFlashOn", win)
+    flashOnBtn:EnableMouse(true)
+    Place(flashOnBtn, r.flashOn)
+    local fbox = flashOnBtn:CreateTexture(nil, "ARTWORK")
+    fbox:SetSize(16, 16)
+    fbox:SetPoint("LEFT", flashOnBtn, "LEFT", 0, 0)
+    fbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local fcheck = flashOnBtn:CreateFontString(nil, "OVERLAY")
+    fcheck:SetFontObject(GameFontHighlight)
+    fcheck:SetPoint("CENTER", fbox, "CENTER", 0, 0)
+    flashOnBtn.check = fcheck
+    local flashOnLabel = flashOnBtn:CreateFontString(nil, "OVERLAY")
+    flashOnLabel:SetFontObject(GameFontNormal)
+    flashOnLabel:SetPoint("LEFT", fbox, "RIGHT", 8, 0)
+    flashOnLabel:SetWidth(r.flashOn.w - 28)
+    flashOnLabel:SetJustifyH("LEFT")
+    flashOnLabel:SetWordWrap(false)
+    SetTextIfChanged(flashOnLabel, r.flashOn.label)
+    flashOnBtn:SetScript("OnClick", function()
+        local fdb = F.FlashDB and F.FlashDB()
+        if F.SetFlashEnabled then
+            F.SetFlashEnabled(not (fdb and fdb.enabled == true))
+        end
+        Refresh()
+    end)
 
     local pickerBtn = MakeChip(win, "ForeverRaidFramesPickerOpen", "Per-player buttons...", function()
         if F.OpenMemberPicker then

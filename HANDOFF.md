@@ -1,15 +1,15 @@
-# ForeverRaidFrames 0.6.11: handoff notes
+# ForeverRaidFrames 0.6.12: handoff notes
 
-Updated Dec 13, 2026, 01:55 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 14:43 EST. Times are 24-hour EST.
 
 ## Current state
-- **Repo version:** ForeverRaidFrames 0.6.11. TOC `## Version: 0.6.11`, `## Interface: 16001`. Saved data version stays 9 (no migration). Boss emotes and Announce emotes are each off until turned on. A save with no `emotes` or `announceEmotes` key stays off.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.12. TOC `## Version: 0.6.12`, `## Interface: 16001`. Saved data version stays 9 (no migration).
 - **0.6.10** was installed on Tim's Mac on Dec 12, 2026 at 12:48:26 EST.
-- **0.6.11** adds raid boss emote and boss whisper alerts (`CHAT_MSG_RAID_BOSS_EMOTE`, `CHAT_MSG_RAID_BOSS_WHISPER`) on their own event frame. `CHAT_MSG_MONSTER_EMOTE` is not registered. It is open in pull request #4 and is not installed yet.
-- Confirm in game before treating 0.6.11 as the live copy.
+- **0.6.11** (raid boss emotes and whispers) is open in pull request #4 and is not installed. This branch starts from that commit.
+- **0.6.12** lets cooldown flashes and proc alerts keep running when the raid frames are hidden. It is not installed. Confirm in game before treating it as the live copy.
 
 ## What the addon does
-Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
+Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
 
 ## File layout (23 files)
 Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
@@ -21,7 +21,17 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-## 0.6.11 (this branch)
+## 0.6.12 (this branch)
+- `F.FlashActive` no longer checks `F.IsOn`. The raid frames' `db.shown` flag and the alert master `db.flash.enabled` do not change each other.
+- Cooldown and proc events live on `ForeverRaidFramesCooldownEvents`. They register only while Alerts on is checked, including `SPELL_UPDATE_COOLDOWN` and player `UNIT_AURA`. Alerts off unregisters them and clears the poll. Hiding the frames does not.
+- The frame event list no longer owns `SPELL_UPDATE_COOLDOWN`. With the frames off, health and raid aura events stay unregistered.
+- Still only in combat, and only in a party or raid. Turning the alert switch on in combat uses the plain alert frames and does not restart a scan just because the frames were shown or hidden.
+- Options has "Cooldown alerts (also with frames hidden)", to the right of "Show only dispellable debuffs". The minimap menu has "Cooldown alerts: on/off". `/frf flash` still opens the panel when the frames are hidden.
+- `PLAYER_REGEN_ENABLED` and `PLAYER_ENTERING_WORLD` on the alert frame call `F.ClearAuraBlock` before the scans, so a refused buff read does not stick while the frames are hidden.
+- Events register only when `F.FlashList` or `F.ProcList` has an entry for this class.
+- Saved data version stays 9. `db.flash.enabled` was already the master switch (on unless saved as false).
+
+## 0.6.11 (previous branch, pull request #4)
 - Boss emotes default off. `F.SetBossEmotes` / `/frf boss emotes on|off`. Off calls `UnregisterAllEvents` on `ForeverRaidFramesBossEmoteEvents`, so the two chat events do no work.
 - Plain `"%s takes in a deep breath..."` plus sender `Onyxia` displays `Onyxia takes in a deep breath...`. `%` in the sender is escaped before `gsub`. A line with no `%s` displays `sender .. ": " .. text`. An empty sender with `%s` displays `The boss takes in a deep breath...` (no leading space).
 - `issecretvalue` runs before any nil, type, compare, find, gsub, or concat. A secret text is passed to `FontString:SetText` under `pcall` and is not stored on the slot table or in saved variables. The sender, plain or secret, is passed to the header the same way when one is present. A plain line with a secret sender replaces `%s` with `The boss` and puts the secret sender in the header. The slot still shows and the sound still respects the 2 second gap.
@@ -45,6 +55,16 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - Compact names use `L.NameBudget` / `L.FitName`. The cut is on a UTF-8 character, so an accented letter is not split.
 - The click catcher needs a plain name or a plain GUID in combat. If both are secret, it cannot tell the occupant changed and leaves the square clickable, the same as 0.6.9.
 - `UnitCanAttack == true` is required before a target or focus cast counts as an enemy. If that check is secret in combat, Trash cast flashes for target and focus are skipped. `boss1` through `boss5` do not use that check.
+
+## Checks on 0.6.12
+- `luac5.1 -p` on all 22 Lua files: 0 errors.
+- `lua5.1 tests/cd_independent_0612.lua`: 64 checks, 0 failures. Frames off with alerts on is active in a group and in combat. Frames on with alerts off is idle. Toggling one switch does not change the other. Alerts off registers nothing. Proc alerts follow the same rule. The panel and the minimap menu open with the frames hidden. A refused buff read clears on combat end and on a loading screen, then Infusion of Light shows in the next combat. A mage registers no alert events. Slash and the Options checkbox toggle the master.
+- `lua5.1 tests/boss_emote_0611.lua`: 168 checks, 0 failures.
+- `lua5.1 tests/audit_0610.lua`: 15484 checks, 0 failures (15410 per-line forbidden-pattern scans plus the behavior checks).
+- `BP.LayoutIssues()`: 0 issues. The new Options checkbox does not overlap another control.
+- Bytecode `SETGLOBAL`: 0 across the addon Lua files.
+- `luacheck` 1.1.2, Lua 5.1, line length off, unused arguments off: 0 errors. The unused `local line = text` in `BossPlan.lua` is gone. Remaining warnings are WoW globals (`W113`) and the pre-existing `string.trim` field notes (`W143`).
+- British-spelling scan of `.lua`, `.md`, `.xml`, and `.toc`: 0 hits.
 
 ## Checks on 0.6.11
 - `luac5.1 -p` on all 21 Lua files (19 addon files plus `tests/audit_0610.lua` and `tests/boss_emote_0611.lua`): 0 errors.
@@ -106,10 +126,13 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | installed Dec 12, 2026 10:17:25 EST |
 | 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel; Claude's S1 to S4 and N1 to N5 | installed Dec 12, 2026 12:48:26 EST (23/23 files matched) |
 | 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | open in PR #4, not installed |
+| 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | not installed |
 
 ## Open items
 - Pull request #4 (0.6.11) is open for review and is not installed.
-- Tim's in-game check of 0.6.11 after that review (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
+- 0.6.12 is a separate pull request based on that branch. It is not installed.
+- Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
+- Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.

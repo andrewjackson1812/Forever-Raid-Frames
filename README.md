@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.11
+# Forever Raid Frames 0.6.12
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.12 (cooldown alerts work with the frames hidden)
+
+Cooldown flashes and the Infusion of Light proc keep running when the raid frames are hidden. Turn them on or off on their own with `/frf flash on` and `/frf flash off`, or the minimap menu row "Cooldown alerts". They still only show in combat, in a party or raid. A refused buff read clears when combat ends, or on a loading screen, even with the frames hidden. A class with no cooldown or proc list registers nothing.
 
 ## 0.6.11
 

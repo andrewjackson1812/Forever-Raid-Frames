@@ -227,7 +227,7 @@ function BP.EmoteDisplay(text, sender)
         return nil, "skip", nil, false
     end
     if senderSecret then
-        local line = text
+        local line
         if text:find("%s", 1, true) then
             line = ReplacePlaceholder(text, "The boss")
         else

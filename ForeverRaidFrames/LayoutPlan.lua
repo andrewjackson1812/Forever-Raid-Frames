@@ -702,6 +702,10 @@ function L.SettingsRects()
         split = { name = "split", x = 20, y = 328, w = 270, h = 26, label = "Split groups (drag each group anywhere)" },
         splitReset = { name = "splitReset", x = 296, y = 328, w = 104, h = 26, label = "Reset places" },
         flash = { name = "flash", x = 20, y = 366, w = 160, h = 26, label = "Cooldown flash..." },
+        -- 0.6.12: master switch, right of "Show only dispellable debuffs", above Boss cast flash.
+        -- Text width is w - 28. "Cooldown alerts (also with frames hidden)" is 41
+        -- characters; at 7 px each that is 287, inside 304.
+        flashOn = { name = "flashOn", x = 408, y = 264, w = 332, h = 26, label = "Cooldown alerts (also with frames hidden)" },
         picker = { name = "picker", x = 188, y = 366, w = 212, h = 26, label = "Per-player buttons..." },
         cleanseOnly = { name = "cleanseOnly", x = 20, y = 404, w = 380, h = 26, label = "Only Cleanse when a debuff it removes is on a player" },
         pins = { name = "pins", x = 20, y = 442, w = 160, h = 26, label = "Pinned frames..." },
@@ -769,7 +773,7 @@ L.COMMANDS = {
     { "/frf pins size 50-200", "pinned frame size in percent" },
     { "/frf pins buttons [name]", "spell buttons on one pinned frame" },
     { "/frf flash", "cooldown flash and procs window" },
-    { "/frf flash on, off", "all flashes on or off" },
+    { "/frf flash on, off", "on or off even with the frames hidden" },
     { "/frf alerts move, reset, test", "alert places, look, preview" },
     { "/frf ret", "Ret rotation helper window (all its settings)" },
     { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
@@ -830,6 +834,7 @@ L.MENU_ENTRIES = {
     { key = "pins", label = "Pinned frames...", slash = "/frf pins" },
     { key = "pin", label = "Pin or unpin your target", slash = "/frf pin [name]" },
     { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
+    { key = "flashOn", label = "Cooldown alerts: on", slash = "/frf flash on, off" },
     { key = "move", label = "Move alerts", slash = "/frf alerts move" },
     { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
     { key = "test", label = "Test alerts", slash = "/frf alerts test" },

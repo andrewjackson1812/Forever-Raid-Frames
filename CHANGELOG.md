@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.12 (cooldown alerts work with the frames hidden)
+
+- Cooldown flashes and proc alerts no longer stop when the raid frames are
+  hidden or turned off. They use their own events. Turning the frames on or
+  off does not change the alert switch, and turning the alerts on or off does
+  not change whether the frames are shown.
+- The switch is the existing Alerts on control, `/frf flash on` and
+  `/frf flash off`, a checkbox in Options ("Cooldown and proc alerts (work
+  with frames hidden)"), and a minimap menu row "Cooldown alerts: on/off".
+- They still flash only in combat, and only in a party or raid. With the
+  alerts off, nothing is registered and no timer runs. With the frames off,
+  the squares still do not update and raid auras are not read.
+- No saved data version change. Saved data version stays 9.
+- With the frames hidden, a refused buff read still clears when combat ends
+  or on a loading screen, so a proc can show in the next fight.
+- Those events register only for a class that has cooldown or proc alerts.
+  Other classes register nothing while the frames are hidden.
+- The Options checkbox reads "Cooldown alerts (also with frames hidden)" and
+  sits beside "Show only dispellable debuffs". Turning the alerts off says
+  only that they are off.
+
 ## 0.6.11 (raid boss emotes and whispers)
 
 - Boss emotes, off by default. When on, `CHAT_MSG_RAID_BOSS_EMOTE` and

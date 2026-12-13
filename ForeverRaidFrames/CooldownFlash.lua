@@ -8,7 +8,8 @@
 -- Only in combat, and only while you are in a party or raid (never solo).
 -- Out of combat nothing pops; states are still tracked silently so entering
 -- combat never flashes a cooldown that came back earlier.
--- Off means nothing runs: no event, no poll.
+-- 0.6.12: independent of the raid frames. Hiding the frames does not stop
+-- this. Off (the Alerts on switch) means nothing runs: no event, no poll.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -344,9 +345,7 @@ function F.InGroup()
 end
 
 function F.FlashActive()
-    if not F.IsOn or not F.IsOn() then
-        return false
-    end
+    -- 0.6.12: the raid frames' on/off switch is not this switch.
     if not F.InGroup() then
         return false
     end
@@ -427,15 +426,133 @@ function F.SetFlashEnabled(on)
     end
     fdb.enabled = on and true or false
     F.Save()
-    if fdb.enabled then
-        F.StartCooldownFlash()
+    F.ApplyFlashEvents()
+end
+
+function F.SayFlashState(on)
+    if on then
+        print("Forever Raid Frames: cooldown and proc alerts on. They keep running when the frames are hidden.")
     else
-        F.StopCooldownFlash()
-    end
-    if F.ScanProcs then
-        F.ScanProcs()
+        print("Forever Raid Frames: cooldown and proc alerts off.")
     end
 end
+
+-- Own event frame, same idea as the boss alerts. On only while the master
+-- switch is on. The raid frames being hidden does not unregister these.
+local flashEv = CreateFrame("Frame", "ForeverRaidFramesCooldownEvents")
+F.cooldownEventFrame = flashEv
+local flashEventsOn = false
+
+local FLASH_EVENTS = {
+    "SPELL_UPDATE_COOLDOWN",
+    "SPELLS_CHANGED",
+    "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED",
+    "PLAYER_ENTERING_WORLD",
+    "GROUP_ROSTER_UPDATE",
+    "RAID_ROSTER_UPDATE",
+}
+
+local function ClassHasAlerts()
+    local spells = F.FlashList and F.FlashList()
+    if type(spells) == "table" and spells[1] ~= nil then
+        return true
+    end
+    local procs = F.ProcList and F.ProcList()
+    if type(procs) == "table" and procs[1] ~= nil then
+        return true
+    end
+    return false
+end
+
+function F.ApplyFlashEvents()
+    local fdb = F.FlashDB()
+    -- A class with no cooldown list and no proc list registers nothing, same as off.
+    local on = fdb ~= nil and fdb.enabled == true and ClassHasAlerts()
+    if on then
+        if not flashEventsOn then
+            for i = 1, #FLASH_EVENTS do
+                flashEv:RegisterEvent(FLASH_EVENTS[i])
+            end
+            if flashEv.RegisterUnitEvent then
+                flashEv:RegisterUnitEvent("UNIT_AURA", "player")
+            else
+                flashEv:RegisterEvent("UNIT_AURA")
+            end
+            flashEventsOn = true
+        end
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    flashEv:UnregisterAllEvents()
+    flashEventsOn = false
+    F.StopCooldownFlash()
+    if F.StopProcAlerts then
+        F.StopProcAlerts()
+    end
+end
+
+flashEv:SetScript("OnEvent", function(_, event, arg1)
+    local fdb = F.FlashDB()
+    if not (fdb and fdb.enabled == true) then
+        F.ApplyFlashEvents()
+        return
+    end
+    if event == "UNIT_AURA" then
+        local unit, tag = Plain(arg1)
+        if tag == "ok" and unit ~= "player" then
+            return
+        end
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        F.ScanCooldowns()
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then
+        -- Quiet read at the combat edge, so a cooldown that ended out of
+        -- combat does not flash as the fight starts.
+        F.ScanCooldowns(true)
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        -- Frames-off never hears this on the main frame, so the proc block
+        -- would otherwise stay set for the rest of the session.
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        F.ScanCooldowns(true)
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        if F.ClearAuraBlock then
+            F.ClearAuraBlock()
+        end
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "SPELLS_CHANGED" or event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+    end
+end)
 
 function F.SetFlashSpell(key, on)
     local fdb = F.FlashDB()
