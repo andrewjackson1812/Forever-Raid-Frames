@@ -1,7 +1,7 @@
--- ForeverRaidFrames 0.6.2 — Boss cast flash and Debuffs on me: saved settings,
--- sizes, the stacked slot places, the alert frame insides and the Boss alerts
--- window layout. Plain data only (no frames, no events); the runtime is
--- BossAlert.lua. layout_qc and the boss alert sim load this file.
+-- ForeverRaidFrames 0.6.11 — Boss cast flash, boss emotes and Debuffs on me:
+-- saved settings, sizes, the stacked slot places, the alert frame insides and
+-- the Boss alerts window layout. Plain data only (no frames, no events); the
+-- runtime is BossAlert.lua. layout_qc and the boss alert sim load this file.
 
 local BP = {}
 _G.ForeverRaidFrames_BossPlan = BP
@@ -10,6 +10,13 @@ BP.STYLES = { "edge", "banner", "compact" }
 BP.STYLE_LABELS = { edge = "Edge Glow", banner = "Center Banner", compact = "Compact Bar" }
 BP.ANNOUNCE = { "off", "raid", "raid_warning" }
 BP.ANNOUNCE_LABELS = { off = "Off", raid = "Raid", raid_warning = "Raid Warning" }
+-- 0.6.11: raid boss emotes and personal boss whispers. Off by default.
+-- These two chat events only. Do not add CHAT_MSG_MONSTER_EMOTE: trash flee
+-- lines and random NPC emotes must not flash.
+BP.EMOTE_EVENTS = { "CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_RAID_BOSS_WHISPER" }
+BP.EMOTE_HOLD = 4.5       -- seconds an emote or whisper stays up before the fade
+BP.EMOTE_COLOR = { 1.00, 0.72, 0.18 }
+BP.WHISPER_COLOR = { 0.95, 0.16, 0.12 }
 BP.UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5", "target", "focus" }
 BP.UNIT_LABELS = { boss1 = "boss1", boss2 = "boss2", boss3 = "boss3", boss4 = "boss4", boss5 = "boss5", target = "Target", focus = "Focus" }
 BP.BOSS_UNITS = { boss1 = true, boss2 = true, boss3 = true, boss4 = true, boss5 = true }
@@ -77,13 +84,15 @@ BP.INSIDE = {
     },
     compact = {
         icon = { x = 4, y = 4, w = 48, h = 48 },
-        unitText = { x = 58, y = 6, w = 190, h = 16 },
+        unitText = { x = 58, y = 6, w = 116, h = 16 },
+        kindText = { x = 178, y = 6, w = 68, h = 16 },
         bar = { x = 58, y = 26, w = 190, h = 24 },
         spellText = { x = 64, y = 28, w = 130, h = 20 },
         timeText = { x = 200, y = 28, w = 44, h = 20 },
     },
     edge = {
-        unitText = { x = 0, y = 0, w = 260, h = 14 },
+        unitText = { x = 0, y = 0, w = 176, h = 14 },
+        kindText = { x = 180, y = 0, w = 80, h = 14 },
         icon = { x = 0, y = 16, w = 34, h = 34 },
         bar = { x = 38, y = 16, w = 222, h = 34 },
         spellText = { x = 46, y = 21, w = 150, h = 24 },
@@ -161,6 +170,95 @@ function BP.CleanText(s)
     return s
 end
 
+-- Badge on the alert. Always a plain word we chose, never the emote text.
+function BP.KindLabel(kind)
+    if kind == "whisper" then
+        return "WHISPER"
+    end
+    if kind == "emote" then
+        return "EMOTE"
+    end
+    if kind == "channel" then
+        return "channeling"
+    end
+    return "casting"
+end
+
+-- issecretvalue before any nil, type, compare, find, gsub, or concat.
+-- Returns line, mode, header, useHeader.
+-- mode is "plain" (a normal string), "raw" (hand straight to SetText; it may
+-- be secret), or "skip". useHeader is a plain boolean. When it is true, header
+-- is the sender (plain or secret) and must only be passed to SetText.
+-- A secret is never written here. The caller must not save the result.
+local function EmoteSecret(v)
+    local fn = rawget(_G, "issecretvalue")
+    if type(fn) ~= "function" then
+        return false
+    end
+    local ok, flag = pcall(fn, v)
+    return ok and flag == true
+end
+
+local function TrimPlain(s)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- repl is a plain string. % in it is escaped so gsub does not treat it as a capture.
+local function ReplacePlaceholder(text, repl)
+    local safe = repl:gsub("%%", "%%%%")
+    return TrimPlain((text:gsub("%%s", safe)))
+end
+
+function BP.EmoteDisplay(text, sender)
+    local textSecret = EmoteSecret(text)
+    local senderSecret = EmoteSecret(sender)
+    if textSecret then
+        -- The line stays the secret text. The header is the sender when we
+        -- have one, so the name still shows. No string work on the text.
+        if senderSecret then
+            return text, "raw", sender, true
+        end
+        if type(sender) == "string" and TrimPlain(sender) ~= "" then
+            return text, "raw", TrimPlain(sender), true
+        end
+        return text, "raw", nil, false
+    end
+    if type(text) ~= "string" or TrimPlain(text) == "" then
+        return nil, "skip", nil, false
+    end
+    if senderSecret then
+        local line = text
+        if text:find("%s", 1, true) then
+            line = ReplacePlaceholder(text, "The boss")
+        else
+            line = TrimPlain(text)
+        end
+        if line == "" then
+            return nil, "skip", nil, false
+        end
+        return line, "plain", sender, true
+    end
+    local name = ""
+    if type(sender) == "string" then
+        name = TrimPlain(sender)
+    end
+    if text:find("%s", 1, true) then
+        local repl = "The boss"
+        if name ~= "" then
+            repl = name
+        end
+        local line = ReplacePlaceholder(text, repl)
+        if line == "" then
+            return nil, "skip", nil, false
+        end
+        return line, "plain", nil, false
+    end
+    if name ~= "" then
+        return name .. ": " .. TrimPlain(text), "plain", nil, false
+    end
+    return TrimPlain(text), "plain", nil, false
+end
+
 function BP.Defaults()
     local watch = {}
     for _, u in ipairs(BP.UNITS) do
@@ -189,6 +287,8 @@ function BP.Defaults()
         announceTrash = false,  -- also announce Target / Focus casts (boss1-boss5 only otherwise)
         debuffs = false,        -- Debuffs on me
         debuffFilter = "raid",  -- HARMFUL|RAID_IN_COMBAT
+        emotes = false,         -- 0.6.11: raid boss emotes and whispers (off by default)
+        announceEmotes = false, -- 0.6.11: emotes raid-announce only when this is also on
     }
 end
 
@@ -243,6 +343,11 @@ function BP.NormalizeDB(t)
     out.announceTrash = t.announceTrash == true
     out.debuffs = t.debuffs == true
     out.debuffFilter = BP.IsDebuffFilter(t.debuffFilter) and t.debuffFilter or d.debuffFilter
+    -- 0.6.11: missing keys stay off. No saved-data version change.
+    -- Only an explicit true is kept. Reset builds from Defaults, so both go back off
+    -- except the emotes switch, which Reset copies on purpose.
+    out.emotes = t.emotes == true
+    out.announceEmotes = t.announceEmotes == true
     return out
 end
 
@@ -359,11 +464,12 @@ function BP.ScaleText(style, scale)
     return tostring(math.floor(BP.RoundScale(scale) * 100 + 0.5)) .. "% (" .. w .. " x " .. h .. ")"
 end
 
-BP.NOTE = "Spell names, icons, cast times and debuffs are secret values in combat on Forever 1.60.1: "
-    .. "they show on your screen only, never in chat. Raid announce sends only your plain message, "
-    .. "for boss1-boss5 casts (Target/Focus only with Announce trash), once per 5 seconds, in a raid. "
-    .. "While chat is locked a send is held, not counted; 3 real send errors in a row turn announce off. "
-    .. "If a dungeon boss has no boss1-boss5 unit and is not skull level, turn Trash on. "
+BP.NOTE = "Spell names, icons, cast times, debuffs and boss emotes can be secret in combat on Forever 1.60.1: "
+    .. "they show on your screen only, never in chat. Raid announce sends only your saved message, "
+    .. "once per 5 seconds, in a raid. Whispers never raid-announce. Emotes raid-announce only when "
+    .. "Announce emotes is checked. While chat is locked a send is held, not counted; 3 real send errors "
+    .. "turn announce off. Boss emotes (off by default) flash raid boss emotes and whispers, not random "
+    .. "creature emotes. If a dungeon boss has no boss1-boss5 unit and is not skull level, turn Trash on. "
     .. "Blizzard Private Auras cannot be read by addons."
 BP.UNLOCK_HELP = "Unlock: drag the flash or the debuff strip; pull a corner grip to resize. Click Lock when done."
 
@@ -391,6 +497,9 @@ function BP.StatusText(s)
     if s.debuffs then
         line = line .. " Debuffs: on" .. (s.debuffHeld and (" (" .. s.debuffHeld .. ")") or "") .. "."
     end
+    if s.emotes then
+        line = line .. " Emotes: on."
+    end
     return line
 end
 -- The longest the status line can get (layout_qc measures this one).
@@ -404,12 +513,13 @@ function BP.StatusWorst()
         if #tostring(BP.ANNOUNCE_LABELS[a]) > #label then label = BP.ANNOUNCE_LABELS[a] end
     end
     return BP.StatusText({ enabled = true, units = #BP.UNITS, trash = false, announceLabel = label,
-        announceHeld = ann, debuffs = true, debuffHeld = longest })
+        announceHeld = ann, debuffs = true, debuffHeld = longest, emotes = true })
 end
 
--- Boss alerts window (600 x 562). Rows top to bottom; see layout_qc.
+-- Boss alerts window (600 x 632). Rows top to bottom; see layout_qc.
+-- 0.6.11 adds the Boss emotes row and one extra note line. The note wraps.
 BP.PANEL_W = 600
-BP.PANEL_H = 562
+BP.PANEL_H = 632
 function BP.PanelRects()
     local w = BP.PANEL_W
     local r = {
@@ -443,9 +553,12 @@ function BP.PanelRects()
         text = { name = "text", x = 96, y = 362, w = 488, h = 24 },
         debuffsOn = { name = "debuffsOn", x = 16, y = 396, w = 146, h = 24, label = "Debuffs on me" },
         testDebuff = { name = "testDebuff", x = 476, y = 395, w = 108, h = 26, label = "Test Debuff" },
-        note = { name = "note", x = 16, y = 430, w = 568, h = 74, label = BP.NOTE },
-        slash = { name = "slash", x = 16, y = 510, w = 568, h = 16, label = "Opens with: /frf boss. Also: on, off, test, unlock, lock, reset, style, trash, debuffs (see /frf help)" },
-        status = { name = "status", x = 16, y = 530, w = 568, h = 28 },
+        emotes = { name = "emotes", x = 16, y = 430, w = 160, h = 24, label = "Boss emotes" },
+        announceEmotes = { name = "announceEmotes", x = 184, y = 430, w = 260, h = 24, label = "Announce emotes" },
+        testEmote = { name = "testEmote", x = 456, y = 429, w = 128, h = 26, label = "Test Emote" },
+        note = { name = "note", x = 16, y = 464, w = 568, h = 100, label = BP.NOTE },
+        slash = { name = "slash", x = 16, y = 572, w = 568, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
+        status = { name = "status", x = 16, y = 596, w = 568, h = 28 },
         units = {}, styles = {}, swatches = {}, announce = {}, filters = {},
     }
     local ux = { 96, 160, 224, 288, 352, 416, 490 }
@@ -475,7 +588,7 @@ function BP.PanelList(r)
     for _, k in ipairs({ "enable", "watchLabel", "styleLabel", "scaleLabel", "scale", "scaleValue", "opacityLabel",
         "opacity", "opacityValue", "durationLabel", "duration", "durationValue", "colorLabel", "custom", "pulse",
         "sound", "unlock", "test", "reset", "unlockHelp", "announceLabel", "textLabel", "text", "note", "slash",
-        "status", "trash", "announceTrash", "debuffsOn", "testDebuff" }) do
+        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote" }) do
         list[#list + 1] = r[k]
     end
     for _, group in ipairs({ r.units, r.styles, r.swatches, r.announce, r.filters }) do
@@ -484,6 +597,176 @@ function BP.PanelList(r)
         end
     end
     return list
+end
+
+-- Word wrap used by the layout check (a label with no tooltip must fit its rect).
+function BP.WrapLines(text, width, px)
+    if type(text) ~= "string" or text == "" then
+        return 1
+    end
+    px = px or 6.2
+    if type(width) ~= "number" or width <= 0 then
+        return 1
+    end
+    local lines, col = 1, 0
+    for word in text:gmatch("%S+") do
+        local w = #word * px
+        if col > 0 and col + px + w > width then
+            lines = lines + 1
+            col = w
+        else
+            col = col + (col > 0 and px or 0) + w
+        end
+    end
+    return lines
+end
+
+local PANEL_CHECKS = {
+    enable = true, trash = true, pulse = true, sound = true,
+    announceTrash = true, debuffsOn = true, emotes = true, announceEmotes = true,
+}
+
+local function RectOutside(a, w, h)
+    return a.x < -0.5 or a.y < -0.5 or (a.x + a.w) > w + 0.5 or (a.y + a.h) > h + 0.5
+end
+
+local function RectsOverlap(a, b)
+    return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
+        or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
+end
+
+local function PairIssues(list, w, h)
+    local issues = {}
+    for i = 1, #list do
+        local a = list[i]
+        if RectOutside(a, w, h) then
+            issues[#issues + 1] = "outside " .. tostring(a.name)
+        end
+        for j = i + 1, #list do
+            local b = list[j]
+            if RectsOverlap(a, b) then
+                issues[#issues + 1] = "overlap " .. tostring(a.name) .. " " .. tostring(b.name)
+            end
+        end
+    end
+    return issues
+end
+
+-- Spell and time text sit on the bar on purpose. Every other pair must be clear,
+-- and every piece must stay inside the frame.
+local ON_BAR = { spellText = true, timeText = true, nameText = true }
+
+local function InsideList(style, rects, base)
+    local list = {}
+    for name, rect in pairs(rects) do
+        list[#list + 1] = { name = style .. "." .. name, x = rect.x, y = rect.y, w = rect.w, h = rect.h, part = name }
+    end
+    local issues = {}
+    for i = 1, #list do
+        local a = list[i]
+        if RectOutside(a, base.w, base.h) then
+            issues[#issues + 1] = "outside " .. a.name
+        end
+        for j = i + 1, #list do
+            local b = list[j]
+            local barText = (a.part == "bar" and ON_BAR[b.part]) or (b.part == "bar" and ON_BAR[a.part])
+            if not barText and RectsOverlap(a, b) then
+                issues[#issues + 1] = "overlap " .. a.name .. " " .. b.name
+            end
+        end
+    end
+    return issues
+end
+
+function BP.InsideIssues()
+    local issues = {}
+    for style, rects in pairs(BP.INSIDE) do
+        local found = InsideList(style, rects, BP.BASE[style])
+        for i = 1, #found do
+            issues[#issues + 1] = found[i]
+        end
+    end
+    local debuff = InsideList("debuffs", BP.DEBUFF_INSIDE, { w = BP.BASE.debuffs.w, h = BP.DEBUFF_ROW_H })
+    for i = 1, #debuff do
+        issues[#issues + 1] = debuff[i]
+    end
+    return issues
+end
+
+-- Screens the stacked slots are checked on (default scale). One style at a time:
+-- only one style is on screen.
+BP.LAYOUT_SCREENS = {
+    { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1366, 768 },
+    { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 },
+}
+
+function BP.StackIssues(b)
+    b = BP.NormalizeDB(b or BP.Defaults())
+    local issues = {}
+    for s = 1, #BP.LAYOUT_SCREENS do
+        local W, H = BP.LAYOUT_SCREENS[s][1], BP.LAYOUT_SCREENS[s][2]
+        local rects = BP.ScreenRects(b, W, H)
+        for _, style in ipairs(BP.STYLES) do
+            local found = PairIssues(rects[style], W, H)
+            for i = 1, #found do
+                issues[#issues + 1] = W .. "x" .. H .. " " .. found[i]
+            end
+        end
+        local one = { rects.debuffs }
+        local debuff = PairIssues(one, W, H)
+        for i = 1, #debuff do
+            issues[#issues + 1] = W .. "x" .. H .. " " .. debuff[i]
+        end
+    end
+    return issues
+end
+
+-- Boss alerts window: no overlaps, nothing past the window, no clipped label
+-- that has no tooltip. Small text uses 5.6 px per character; wrapped text uses
+-- 6.2 px and a 14 px line. Button and check labels use 6.6 px.
+function BP.PanelIssues()
+    local r = BP.PanelRects()
+    local list = BP.PanelList(r)
+    local issues = PairIssues(list, r.window.w, r.window.h)
+    for i = 1, #list do
+        local a = list[i]
+        if type(a.label) == "string" and a.label ~= "" and not a.tooltip then
+            local check = PANEL_CHECKS[a.name] or (type(a.name) == "string" and a.name:sub(1, 5) == "unit-")
+            if a.name == "note" or a.name == "status" then
+                local lines = BP.WrapLines(a.label, a.w, 6.2)
+                if lines * 14 > a.h + 0.5 then
+                    issues[#issues + 1] = "clip " .. a.name
+                end
+            elseif a.name == "slash" or a.name == "unlockHelp" then
+                if #a.label * 5.6 > a.w + 0.5 then
+                    issues[#issues + 1] = "clip " .. a.name
+                end
+            else
+                local pad = check and 22 or 0
+                if #a.label * 6.6 > (a.w - pad) + 0.5 then
+                    issues[#issues + 1] = "clip " .. a.name
+                end
+            end
+        end
+    end
+    local worst = BP.StatusWorst()
+    if BP.WrapLines(worst, r.status.w, 6.2) * 14 > r.status.h + 0.5 then
+        issues[#issues + 1] = "clip status-worst"
+    end
+    return issues
+end
+
+function BP.LayoutIssues()
+    local issues = BP.PanelIssues()
+    local inside = BP.InsideIssues()
+    for i = 1, #inside do
+        issues[#issues + 1] = inside[i]
+    end
+    local stacks = BP.StackIssues()
+    for i = 1, #stacks do
+        issues[#issues + 1] = stacks[i]
+    end
+    return issues
 end
 
 return BP

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.11 (raid boss emotes and whispers)
+
+- Boss emotes, off by default. When on, `CHAT_MSG_RAID_BOSS_EMOTE` and
+  `CHAT_MSG_RAID_BOSS_WHISPER` flash in the boss alert slots and play the alert
+  sound (same 2 second gap as a cast). When off, those two events are not
+  registered.
+- Random creature emotes are not watched. `CHAT_MSG_MONSTER_EMOTE` is not
+  registered.
+- A plain emote such as `"%s takes in a deep breath..."` from Onyxia is shown
+  as "Onyxia takes in a deep breath...". A line with no `%s` is shown as the
+  boss name, a colon, and the text. A whisper uses the same line and an urgent
+  red badge. Each one stays up for 4.5 seconds, then fades.
+- If the emote text is a secret value, it is passed straight to the alert and
+  is not formatted, compared, or saved. The sender, plain or secret, is shown
+  in the header when there is one. If the text is plain and the sender is
+  secret, a `%s` in the text becomes "The boss" and the secret sender is shown
+  in the header. An empty sender with `%s` also becomes "The boss", so the
+  line does not start with a space. The alert still flashes.
+- Whispers never raid-announce. Emotes raid-announce only when raid announce
+  is on and Announce emotes is checked (off by default). The message is still
+  only the saved text, never the emote or the boss name. It still requires a
+  raid, still waits 5 seconds between sends, and still holds the send while
+  chat is locked. Three real send errors turn announce off. Holds do not count.
+- Compact and Edge styles now show a "casting" / "channeling" badge on casts.
+  The caster name line is a little narrower so the badge fits (Compact 190 to
+  116 px, Edge 260 to 176 px).
+- `/frf boss emotes on` and `/frf boss emotes off`. `/frf boss testemote`, and
+  Test Emote in the Boss alerts window, preview a breath emote and a whisper
+  without sending a raid message. The preview works while boss emotes are off.
+- Reset keeps Boss emotes on or off, the same as Debuffs on me.
+- No saved data version change. Saved data version stays 9. A save without the
+  new key stays off.
+
 ## 0.6.10 (combat safety and raid-update cost)
 
 - Health and health percent in combat no longer truth-test values the game
