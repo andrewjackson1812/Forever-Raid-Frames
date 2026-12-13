@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.12
+# Forever Raid Frames 0.6.13
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.13 (cooldown countdown after you cast)
+
+After you cast a spell you ticked in `/frf flash`, its icon stays on screen with the seconds left. It is only in combat, in a party or raid, and it still works when the raid frames are hidden. "Preview and move" lets you drag that countdown, the ready flash, and the proc, and set their size and opacity, before you click Save. Cancel, or a fight starting, puts the old look back.
 
 ## 0.6.12 (cooldown alerts work with the frames hidden)
 

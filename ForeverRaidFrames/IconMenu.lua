@@ -74,7 +74,9 @@ local ACTIONS = {
         end
     end,
     move = function()
-        if F.AlertsCommand then
+        if F.OpenAlertPreview then
+            F.OpenAlertPreview()
+        elseif F.AlertsCommand then
             F.AlertsCommand("move")
         end
     end,

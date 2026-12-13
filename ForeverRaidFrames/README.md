@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.12
+# Forever Raid Frames 0.6.13
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,13 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Move alerts" shows both as previews you can drag anywhere on screen; click "Lock alerts" (or close the list) when done. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.13 (cooldown countdown after you cast)
+
+- A ticked spell shows its icon and a countdown right after you cast it. The ready flash still plays when the cooldown ends. The global cooldown does not start a countdown.
+- Only in combat, and only in a party or raid. It keeps running when the raid frames are hidden. Out of combat the countdown hides, and the time left comes back if the cooldown is still going when the next fight starts.
+- "Show countdown after cast" is on until you turn it off.
+- "Preview and move" (`/frf flash preview`) shows a sample countdown, a sample ready flash, and a sample proc. Drag them and set Size and Opacity, then click Save. Cancel puts the old look back. Starting a fight closes the preview and keeps the last save.
 
 ## 0.6.12 (cooldown alerts work with the frames hidden)
 

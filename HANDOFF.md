@@ -1,12 +1,13 @@
-# ForeverRaidFrames 0.6.12: handoff notes
+# ForeverRaidFrames 0.6.13: handoff notes
 
-Updated Dec 13, 2026, 14:43 EST. Times are 24-hour EST.
+Updated Dec 13, 2026, 15:27 EST. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.12. TOC `## Version: 0.6.12`, `## Interface: 16001`. Saved data version stays 9 (no migration).
+- **Repo version on this branch:** ForeverRaidFrames 0.6.13. TOC `## Version: 0.6.13`, `## Interface: 16001`. Saved data version stays 9 (no migration). The countdown switch is on when the key is missing.
 - **0.6.10** was installed on Tim's Mac on Dec 12, 2026 at 12:48:26 EST.
 - **0.6.11** (raid boss emotes and whispers) is open in pull request #4 and is not installed. This branch starts from that commit.
-- **0.6.12** lets cooldown flashes and proc alerts keep running when the raid frames are hidden. It is not installed. Confirm in game before treating it as the live copy.
+- **0.6.12** lets cooldown flashes and proc alerts keep running when the raid frames are hidden. It is open in pull request #5 and is not installed. This branch starts from that commit.
+- **0.6.13** shows a countdown after you cast a ticked spell, and a preview you can move and resize before you save it. Entering combat closes that preview and keeps the last save. It is not installed.
 
 ## What the addon does
 Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
@@ -21,7 +22,12 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 ## Changes in 0.6.8
 - With the frames on, clicking "Raid / Pins buttons" in the icon menu (or typing `/frf pinned buttons` or `/frf minimap combat`) in combat no longer restarts the cooldown flash scan at that moment (Claude's 0.6.7 nit). With the frames off it works as in 0.6.7. No saved data changes.
 
-## 0.6.12 (this branch)
+## 0.6.13 (this branch)
+- A ticked spell on cooldown, in a group and in combat, shows `ForeverRaidFramesCdCounts` with the icon and the seconds left. Duration at or under 1.51 seconds, or `isOnGCD`, does not. The ready flash still runs when the cooldown ends.
+- `db.flash.countdown == false` turns the countdown off. A missing key stays on. The master switch and the frames' shown flag are unchanged.
+- "Preview and move" (`/frf flash preview`, and the old `/frf alerts move`) shows a sample countdown (Holy Shock 6, Divine Favor 45), a sample ready flash, and a sample proc. Each says "Preview: drag to move". Size and opacity edits stay in a draft until Save. Cancel, closing the panel, or combat starting drops the draft. Fights use the saved look only.
+
+## 0.6.12 (previous branch, pull request #5)
 - `F.FlashActive` no longer checks `F.IsOn`. The raid frames' `db.shown` flag and the alert master `db.flash.enabled` do not change each other.
 - Cooldown and proc events live on `ForeverRaidFramesCooldownEvents`. They register only while Alerts on is checked, including `SPELL_UPDATE_COOLDOWN` and player `UNIT_AURA`. Alerts off unregisters them and clears the poll. Hiding the frames does not.
 - The frame event list no longer owns `SPELL_UPDATE_COOLDOWN`. With the frames off, health and raid aura events stay unregistered.
@@ -113,13 +119,15 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.9 | Minimap tooltip clamped to the screen; opens left on the right half and upward near the bottom | not recorded here |
 | 0.6.10 | Secret health, pin click block, Ret cast check, health vs aura split, private tooltips, drag cancel | installed Dec 12, 2026 12:48:26 EST |
 | 0.6.11 | Raid boss emotes and whispers (off by default); Announce emotes off by default; whispers never announce | open in PR #4, not installed |
-| 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | not installed |
+| 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | open in PR #5, not installed |
+| 0.6.13 | Countdown after you cast a ticked spell; preview to move and resize before save | not installed |
 
 ## Open items
 - Pull request #4 (0.6.11) is open for review and is not installed.
 - 0.6.12 is a separate pull request based on that branch. It is not installed.
 - Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 - Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
+- Tim's in-game check of 0.6.13: cast a ticked spell in a fight and watch the countdown, then use Preview and move, Save, and Cancel.
 
 ## Version standard (Tim, Oct 29, 2026)
 - Last number: fixes, wording and polish only.

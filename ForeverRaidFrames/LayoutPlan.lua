@@ -487,6 +487,10 @@ function L.FlashPanelRects(count, procCount)
     local y = 40
     local master = { name = "master", x = 16, y = y, w = w - 32, h = rowH }
     y = y + rowH + 6
+    -- 0.6.13: countdown after you cast. Text width is w - 28. The label is 25
+    -- characters; at 7 px each that is 175, inside the row.
+    local countdown = { name = "countdown", x = 16, y = y, w = w - 32, h = rowH, label = "Show countdown after cast" }
+    y = y + rowH + 6
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local rows = {}
@@ -520,10 +524,13 @@ function L.FlashPanelRects(count, procCount)
         }
     end
     y = y + 2 * 26 + 6
-    local move = { name = "move", x = 16, y = y, w = 130, h = 24 }
-    local resetLook = { name = "resetLook", x = 154, y = y, w = 130, h = 24 }
-    y = y + 24 + 12
-    local test = { name = "test", x = 16, y = y, w = 100, h = 24 }
+    local preview = { name = "preview", x = 16, y = y, w = w - 32, h = 24, label = "Preview and move" }
+    y = y + 24 + 6
+    local savePreview = { name = "savePreview", x = 16, y = y, w = 130, h = 24, label = "Save" }
+    local cancelPreview = { name = "cancelPreview", x = 154, y = y, w = 130, h = 24, label = "Cancel" }
+    y = y + 24 + 6
+    local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
+    local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
     local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 36 }
     local slash = { name = "slash", x = 16, y = y + 32 + 36 + 2, w = w - 32, h = 16 }
     local h = y + 32 + 36 + 2 + 16 + 12
@@ -532,6 +539,7 @@ function L.FlashPanelRects(count, procCount)
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
         close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
         master = master,
+        countdown = countdown,
         cdHeader = cdHeader,
         rows = rows,
         procHeader = procHeader,
@@ -540,12 +548,99 @@ function L.FlashPanelRects(count, procCount)
         sizeHead = sizeHead,
         alphaHead = alphaHead,
         lookRows = lookRows,
-        move = move,
+        preview = preview,
+        savePreview = savePreview,
+        cancelPreview = cancelPreview,
         resetLook = resetLook,
         test = test,
         help = help,
         slash = slash,
     }
+end
+
+-- The cooldown panel, including the countdown checkbox. Title-bar chrome is
+-- allowed to sit on the bar. Every other pair must be clear, and the new
+-- label must fit at 7 px per character.
+function L.FlashPanelIssues(count, procCount)
+    local r = L.FlashPanelRects(count, procCount)
+    local list = {}
+    local function add(rect)
+        if type(rect) == "table" and type(rect.x) == "number" and type(rect.w) == "number" and rect.name ~= "window" then
+            list[#list + 1] = rect
+        end
+    end
+    add(r.titleBar)
+    add(r.close)
+    add(r.master)
+    add(r.countdown)
+    add(r.cdHeader)
+    add(r.procHeader)
+    add(r.lookHeader)
+    add(r.sizeHead)
+    add(r.alphaHead)
+    add(r.preview)
+    add(r.savePreview)
+    add(r.cancelPreview)
+    add(r.resetLook)
+    add(r.test)
+    add(r.help)
+    add(r.slash)
+    for i = 1, #(r.rows or {}) do
+        add(r.rows[i])
+    end
+    for i = 1, #(r.procRows or {}) do
+        add(r.procRows[i])
+    end
+    for i = 1, #(r.lookRows or {}) do
+        local row = r.lookRows[i]
+        add(row.label)
+        add(row.sizeMinus)
+        add(row.sizeValue)
+        add(row.sizePlus)
+        add(row.alphaMinus)
+        add(row.alphaValue)
+        add(row.alphaPlus)
+    end
+    local issues = {}
+    local function skip(a, b)
+        local an, bn = a.name, b.name
+        if an == "titleBar" and (bn == "close") then
+            return true
+        end
+        if bn == "titleBar" and (an == "close") then
+            return true
+        end
+        -- "Look" is the row title; Size and Opacity sit on that same line.
+        if an == "lookHeader" and (bn == "sizeHead" or bn == "alphaHead") then
+            return true
+        end
+        if bn == "lookHeader" and (an == "sizeHead" or an == "alphaHead") then
+            return true
+        end
+        return false
+    end
+    for i = 1, #list do
+        local a = list[i]
+        if a.x < -0.5 or a.y < -0.5 or a.x + a.w > r.window.w + 0.5 or a.y + a.h > r.window.h + 0.5 then
+            issues[#issues + 1] = "outside " .. tostring(a.name)
+        end
+        for j = i + 1, #list do
+            local b = list[j]
+            local overlap = not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
+                or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
+            if overlap and not skip(a, b) then
+                issues[#issues + 1] = "overlap " .. tostring(a.name) .. " " .. tostring(b.name)
+            end
+        end
+    end
+    local label = r.countdown and r.countdown.label
+    if type(label) == "string" and #label * 7 > (r.countdown.w - 28) + 0.5 then
+        issues[#issues + 1] = "clip countdown"
+    end
+    if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
+        issues[#issues + 1] = "clip preview"
+    end
+    return issues
 end
 
 function L.ClassHeaderRect(frameSize, col)
@@ -772,7 +867,7 @@ L.COMMANDS = {
     { "/frf pins lock, unlock, reset", "lock pinned frames, or move them all back" },
     { "/frf pins size 50-200", "pinned frame size in percent" },
     { "/frf pins buttons [name]", "spell buttons on one pinned frame" },
-    { "/frf flash", "cooldown flash and procs window" },
+    { "/frf flash", "cooldown window; /frf flash preview to move" },
     { "/frf flash on, off", "on or off even with the frames hidden" },
     { "/frf alerts move, reset, test", "alert places, look, preview" },
     { "/frf ret", "Ret rotation helper window (all its settings)" },
@@ -835,7 +930,7 @@ L.MENU_ENTRIES = {
     { key = "pin", label = "Pin or unpin your target", slash = "/frf pin [name]" },
     { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
     { key = "flashOn", label = "Cooldown alerts: on", slash = "/frf flash on, off" },
-    { key = "move", label = "Move alerts", slash = "/frf alerts move" },
+    { key = "move", label = "Preview and move", slash = "/frf flash preview" },
     { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
     { key = "test", label = "Test alerts", slash = "/frf alerts test" },
     -- 0.5.0: Ret rotation helper. Label shows the state.

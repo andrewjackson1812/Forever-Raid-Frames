@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.13 (cooldown countdown after you cast)
+
+- A spell you ticked in `/frf flash` shows its icon and the seconds left as
+  soon as you cast it. Several sit side by side. Each one goes away when its
+  cooldown ends, and the usual "ready" flash still plays. The global cooldown
+  does not count.
+- It follows the same rules as the other cooldown alerts: only in a party or
+  raid, only in combat, and it keeps running when the raid frames are hidden.
+  Leaving combat hides the countdown. If the cooldown is still running when
+  the next fight starts, the time left comes back.
+- "Show countdown after cast" is on until you turn it off. That choice is
+  saved on this character. With it off, the ready flash still works.
+- "Preview and move" (`/frf flash preview`) puts a sample countdown, a sample
+  ready flash, and a sample proc on screen. Drag them, and change Size and
+  Opacity, before you click Save. Cancel, or closing the panel, puts the old
+  look back. Starting a fight also closes the preview and keeps the last save,
+  so an unsaved look never goes live in combat.
+
 ## 0.6.12 (cooldown alerts work with the frames hidden)
 
 - Cooldown flashes and proc alerts no longer stop when the raid frames are
