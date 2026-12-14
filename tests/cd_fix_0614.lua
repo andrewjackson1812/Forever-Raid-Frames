@@ -466,7 +466,7 @@ local onEvent = ev:GetScript("OnEvent")
 check(type(onEvent) == "function", "S2: the cooldown event frame has an OnEvent script")
 -- R2 (Claude S1): a respec that changes a tracked rank clears the saved lengths;
 -- the same event with no rank change (login, a gained point) does not.
-_G.__sdRank = 0
+_G.__sdRank = 1
 _G.GetTalentInfo = function(tab, idx)
     if tab == 1 and idx == 1 then
         return "Sacred Duty", 1, 1, 1, _G.__sdRank, 2

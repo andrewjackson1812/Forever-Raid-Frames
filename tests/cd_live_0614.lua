@@ -280,6 +280,23 @@ _G.__cd[hsId] = { duration = SECRET, startTime = SECRET }
 F.TickCountdowns()
 check(F.CountdownShown("holyshock") ~= true, "R2 M2: past its end with the state not cooldown, a live row ends")
 
+-- R3 M1 (Claude's probe): live row past its clock end, a GCD read, TickCountdowns.
+startHS(5250)
+_G.__time = 5250 + 12
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") == true, "R3 M1: a GCD read past the clock end keeps a live row on the tick")
+local rowR3 = F.CountdownRowFrame("holyshock")
+check(rowR3 ~= nil and rowR3.live ~= nil and rowR3.live:IsShown() == true, "R3 M1: and its live widget stays shown")
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") == true, "R3 M1: the scan path with the same GCD read also keeps it")
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = true }
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") == true, "R3 M1: a second GCD tick still keeps it")
+_G.__cd[hsId] = { duration = 0, startTime = 0, isActive = false, isOnGCD = false }
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") ~= true, "R3 M1: then a ready read ends it")
+
 -- R2 M1: with the game's number option off, the addon text stays and no live number shows.
 _G.__cvar = false
 startHS(5300)

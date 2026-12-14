@@ -604,8 +604,8 @@ end
 local TALENT_CD = {
     divineshield = { { name = "Sacred Duty", flat = { 30, 60 } } },
     divineprotection = { { name = "Sacred Duty", flat = { 30, 60 } } },
-    bop = { { name = "Guardian's Favor", ids = { 20174 }, flat = { 60, 120 } } },
-    hammerofjustice = { { name = "Improved Hammer of Justice", ids = { 20487 }, flat = { 5, 10, 15 } } },
+    bop = { { name = "Guardian's Favor", ids = { 20174, 20175 }, flat = { 60, 120 } } },
+    hammerofjustice = { { name = "Improved Hammer of Justice", ids = { 20487, 20488, 20489 }, flat = { 5, 10, 15 } } },
     exorcism = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
     holywrath = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
 }
@@ -835,12 +835,13 @@ function F.TalentReport()
     end
     lines[1] = string.format("talents read: %s (source: %s, %d named talents found)",
         talentRead and "yes" or "no", talentSource, count)
+    -- R3 (Claude N3): read the tracked ranks once.
+    local ranks = TrackedRanks()
     local names = {}
-    for name in pairs(TrackedRanks()) do
+    for name in pairs(ranks) do
         names[#names + 1] = name
     end
     table.sort(names)
-    local ranks = TrackedRanks()
     for i = 1, #names do
         lines[#lines + 1] = string.format("%s: rank %d", names[i], ranks[names[i]])
     end
@@ -864,6 +865,19 @@ function F.ReadTalentsChanged()
     local before = TrackedRanks()
     local ok = F.RefreshTalentRanks()
     if not ok or not had then
+        return false
+    end
+    -- R3 (Claude S1): a login read can find the tree with every tracked rank
+    -- still 0 before the trait data loads. Until one tracked rank has been read
+    -- above 0, a later change is not counted, so it cannot wipe learned lengths.
+    local seenAny = false
+    for _, rank in pairs(before) do
+        if type(rank) == "number" and rank > 0 then
+            seenAny = true
+            break
+        end
+    end
+    if not seenAny then
         return false
     end
     local after = TrackedRanks()
@@ -1362,6 +1376,9 @@ local function RelayoutCountdowns()
         row.frame = f
         if row.live then
             local resolved = F.flashResolved and F.flashResolved[keys[i]]
+            -- R3 (Claude N2): only the first return is used here. ApplyLive has
+            -- already put the duration object on this slot's swipe (second
+            -- return), so the plain swipe must not be applied over it.
             row.live = ApplyLive(f, resolved and resolved.id)
         else
             StopLive(f)
@@ -1399,7 +1416,9 @@ local function LiveRowEnds(key, left)
     if st == "ready" then
         return true
     end
-    return left <= 0 and st ~= "cooldown"
+    -- R3 (Claude M1): "gcd" counts as cooldown, as the scan path settles it,
+    -- so a GCD read after the plain clock ran out does not end the row.
+    return left <= 0 and st ~= "cooldown" and st ~= "gcd"
 end
 
 function F.TickCountdowns()
@@ -1782,7 +1801,16 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         end
         return
     end
-    if event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" or event == "SPELLS_CHANGED" then
+    -- R3 (Claude N1): SPELLS_CHANGED no longer walks the talent tree; the
+    -- talent events and PLAYER_ENTERING_WORLD do.
+    if event == "SPELLS_CHANGED" then
+        F.StartCooldownFlash()
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
         -- R2 (Claude S1): the saved lengths are dropped only when a rank that
         -- changes a cooldown really changed. This event also fires at login
         -- and when a talent point is gained, which must not wipe them.

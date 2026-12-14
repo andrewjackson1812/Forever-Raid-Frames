@@ -5,7 +5,7 @@ Updated Dec 13, 2026, 18:59 EST. Times are 24-hour EST.
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
 - **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
-- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). It is not installed.
+- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). Claude's R3 review (one must-fix, two suggestions, three nits) is fixed in the R3 commit (see the R3 section). It is not installed.
 - 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
 
 ## What the addon does
@@ -91,6 +91,16 @@ Review text: the R2 review file from Claude for PR #7. Every item is fixed; noth
 - **N4:** `NoteSpellClock` replaces `activeSince` when it is older than `GCD_BACKDATE` (1.6 s), so another spell's GCD cannot backdate a later cooldown.
 - **Not checked in game (needs Tim):** that `GetCVarBool("countdownForCooldowns")` is the option the Forever Cooldown widget follows; the widget number size and look (N3); that the Forever client returns talent names or spell ids through the trait definitions (`/frf talents` shows it); that `TRAIT_CONFIG_UPDATED` exists in Forever (guarded by pcall).
 - Tests changed or new: `cd_live_0614`, `cd_talents_0614`, `cd_fix_0614`.
+
+### 0.6.14 review fixes (Claude R3, PR #7)
+Review text: the R3 review file from Claude for PR #7 (GitHub head 8249fc4 = local be81e91). Every item is fixed; nothing is installed.
+- **M1 (tick ended a live row on a GCD read):** LiveRowEnds now returns left <= 0 and st ~= "cooldown" and st ~= "gcd", so a "gcd" read counts as cooldown, as the scan path settles it. A ready state, or a nil state past the clock end, still ends the row. Test in cd_live_0614.lua: live row past its clock end, GCD read, TickCountdowns, row kept; then a ready read ends it. This test fails on be81e91 (4 of its checks fail there).
+- **S1 (login read empty, then full):** F.ReadTalentsChanged() returns false unless at least one tracked rank in the previous read was above 0. Trade-off: a paladin with none of the four tracked talents who later takes one does not get the saved lengths cleared by that change; a saved length is stored per spell id and is replaced by the next plain read out of combat. Test in cd_talents_0614.lua.
+- **S2 (rank ids):** TALENT_CD ids are Guardian's Favor { 20174, 20175 } and Improved Hammer of Justice { 20487, 20488, 20489 }. An id that does not match falls back to the name.
+- **N1:** SPELLS_CHANGED calls F.StartCooldownFlash() and the proc scan but no longer F.ReadTalentsChanged(). Talents are read on PLAYER_ENTERING_WORLD, PLAYER_TALENT_UPDATE and TRAIT_CONFIG_UPDATED.
+- **N2:** comment above row.live = ApplyLive(...) in RelayoutCountdowns.
+- **N3:** F.TalentReport() calls TrackedRanks() once.
+- Tests changed: cd_live_0614, cd_talents_0614, cd_fix_0614 (its respec test now starts from Sacred Duty 1 instead of 0, because of R3 S1).
 
 ### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
 Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.
@@ -234,7 +244,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 
 ## Open items
 - 0.6.11, 0.6.12 and 0.6.13 are merged to main (PRs #4, #5 and #6); main is the installed 0.6.13.
-- 0.6.14 is in pull request #7, with Claude's R1 and R2 fixes applied. It is not installed. Tim's in-game check of 0.6.14: live cooldown numbers with the game's cooldown-number option on and off, the number size, and `/frf talents`.
+- 0.6.14 is in pull request #7, with Claude's R1, R2 and R3 fixes applied. It is not installed. Tim's in-game check of 0.6.14: live cooldown numbers with the game's cooldown-number option on and off, the number size, and `/frf talents`.
 - Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 - Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 - Tim's in-game check of 0.6.13: cast a ticked spell in a fight and watch the countdown, then use Preview and move, Save, and Cancel.

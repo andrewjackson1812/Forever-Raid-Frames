@@ -75,6 +75,22 @@
     spot, so the game's number is readable. Check its size in game.
   - N4: a GCD start time older than the 1.6 s backdate window is replaced, so
     another spell's GCD cannot backdate a later cooldown.
+- Review fixes (Claude R3, PR #7):
+  - M1: a live row past the end of the plain clock is no longer ended by a
+    global cooldown read on the per-second tick. A "gcd" read counts as
+    cooldown there, the same as the scan path. A ready or unreadable state
+    still ends it.
+  - S1: a talent change is counted only after at least one tracked rank was
+    read above 0. If the login read finds the tree with every tracked rank
+    still at 0, the real ranks arriving later do not wipe the saved lengths.
+  - S2: the rank 2 and 3 talent spell ids are added (Guardian's Favor 20175;
+    Improved Hammer of Justice 20488 and 20489).
+  - N1: SPELLS_CHANGED no longer reads the talent tree. Talents are read on
+    login (PLAYER_ENTERING_WORLD), PLAYER_TALENT_UPDATE and
+    TRAIT_CONFIG_UPDATED.
+  - N2: a comment in RelayoutCountdowns says why only the first return of
+    ApplyLive is used.
+  - N3: the /frf talents report reads the tracked ranks once.
 
 ## 0.6.13 (cooldown countdown after you cast)
 

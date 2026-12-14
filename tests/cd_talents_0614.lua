@@ -362,8 +362,40 @@ onEv(ev2, "TRAIT_CONFIG_UPDATED")
 check(F.db.flash.learned ~= nil, "R2 S1: TRAIT_CONFIG_UPDATED with the same ranks keeps them")
 rankOf = { ["Sacred Duty"] = 2 }
 onEv(ev2, "SPELLS_CHANGED")
-check(F.db.flash.learned == nil, "R2 S1: a rank change seen first on SPELLS_CHANGED also clears them")
+check(F.db.flash.learned ~= nil, "R3 N1: SPELLS_CHANGED no longer reads talents, so it does not clear them")
+onEv(ev2, "TRAIT_CONFIG_UPDATED")
+check(F.db.flash.learned == nil, "R2 S1: a rank change seen on TRAIT_CONFIG_UPDATED clears them")
 check(cdOf("divineshield") == 240, "R2 S1: and the new rank is used")
+
+-- R3 S1: a login read that finds every tracked rank at 0, then the real ranks.
+F = loadAddon()
+F.InitDB()
+F.started = true
+rankOf = {}
+F.SetFlashEnabled(true)
+local evL = F.cooldownEventFrame
+local onL = evL:GetScript("OnEvent")
+onL(evL, "PLAYER_ENTERING_WORLD")
+check(F.TalentRank("Sacred Duty") == 0, "R3 S1: the login read finds Sacred Duty 0")
+F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
+rankOf = { ["Sacred Duty"] = 2, ["Guardian's Favor"] = 2 }
+onL(evL, "TRAIT_CONFIG_UPDATED")
+check(F.db.flash.learned ~= nil, "R3 S1: ranks arriving after an empty login read do not wipe learned lengths")
+check(cdOf("divineshield") == 240, "R3 S1: and the real rank is used")
+F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
+rankOf = { ["Sacred Duty"] = 1, ["Guardian's Favor"] = 2 }
+onL(evL, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned == nil, "R3 S1: a later real change (Sacred Duty 2 -> 1) still clears them")
+-- Reset for the S1 block below.
+F = loadAddon()
+F.InitDB()
+F.started = true
+F.SetFlashEnabled(true)
+rankOf = { ["Sacred Duty"] = 2 }
+F.RefreshTalentRanks()
+F.StartCooldownFlash()
+local ev2 = F.cooldownEventFrame
+local onEv = ev2:GetScript("OnEvent")
 -- A rank change in combat is not read, so nothing is cleared.
 F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
 _G.__lock = true
@@ -387,7 +419,7 @@ onEv3(ev3, "RAID_ROSTER_UPDATE")
 check(traitCalls == c0, "R2 S3: GROUP_ROSTER_UPDATE and RAID_ROSTER_UPDATE do not read talents")
 F.StartCooldownFlash()
 check(traitCalls == c0, "R2 S3: StartCooldownFlash does not read talents")
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
     local before2 = traitCalls
     onEv3(ev3, e)
     check(traitCalls > before2, "R2 S3: " .. e .. " reads talents")
@@ -395,6 +427,11 @@ end
 check(ev3._events.TRAIT_CONFIG_UPDATED == true, "R2 S3: TRAIT_CONFIG_UPDATED is registered")
 check(ev3._events.PLAYER_ENTERING_WORLD == true and ev3._events.SPELLS_CHANGED == true and ev3._events.PLAYER_TALENT_UPDATE == true, "R2 S3: the other talent events are registered")
 check(F.TalentRank("Sacred Duty") == 2, "R2 S3: the first read after load gives Sacred Duty 2")
+do
+    local b = traitCalls
+    onEv3(ev3, "SPELLS_CHANGED")
+    check(traitCalls == b, "R3 N1: SPELLS_CHANGED does not read talents")
+end
 
 -- S2: apostrophe variants, case, id match, and the /frf talents report.
 local variants = { "Guardian's Favor", "Guardian\226\128\153s Favor", "Guardian\226\128\152s Favor", "Guardian\194\180s Favor", "Guardian`s Favor", "GUARDIAN'S FAVOR" }
@@ -430,6 +467,28 @@ _G.print = function(a) printed[#printed + 1] = a end
 F.PrintTalents()
 _G.print = oldPrint
 check(#printed >= 5 and printed[1]:find("Forever Raid Frames: talents read", 1, true) == 1, "R2 S2: /frf talents prints the report")
+
+
+-- R3 S2: rank 2 and 3 spell ids match too.
+TALENTS[2].name = "Favor del Guardi\195\161n"
+TALENTS[2].spell = 20175
+rankOf = { ["Favor del Guardi\195\161n"] = 2 }
+F.RefreshTalentRanks()
+check(F.TalentRank("Guardian's Favor", { 20174, 20175 }) == 2, "R3 S2: Guardian's Favor rank 2 id 20175 matches")
+check(cdOf("bop") == 180, "R3 S2: Blessing of Protection 180 with Guardian's Favor rank 2 by id, got " .. tostring(cdOf("bop")))
+TALENTS[2].name = "Guardian's Favor"
+TALENTS[2].spell = 20174
+for _, id in ipairs({ 20488, 20489 }) do
+    TALENTS[3].name = "Martillo mejorado"
+    TALENTS[3].spell = id
+    local rk = id == 20488 and 2 or 3
+    rankOf = { ["Martillo mejorado"] = rk }
+    F.RefreshTalentRanks()
+    check(F.TalentRank("Improved Hammer of Justice", { 20487, 20488, 20489 }) == rk, "R3 S2: Improved Hammer of Justice id " .. id .. " matches rank " .. rk)
+    check(cdOf("hammerofjustice") == 60 - 5 * rk, "R3 S2: Hammer of Justice cooldown for rank " .. rk .. ", got " .. tostring(cdOf("hammerofjustice")))
+end
+TALENTS[3].name = "Improved Hammer of Justice"
+TALENTS[3].spell = 20487
 
 io.stdout:write(string.format("cd_talents_0614: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end
