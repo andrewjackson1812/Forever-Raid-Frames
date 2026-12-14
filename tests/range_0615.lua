@@ -899,6 +899,12 @@ for _, u in ipairs({ "player", "partypet1", "raidpet7", "raid", "party", "raid7t
     TIME = 5000 + n
     ev._scripts.OnEvent(ev, "UNIT_HEALTH", u)
     ck(ev._scripts.OnUpdate == nil, "R4 S1/N2: UNIT_HEALTH for " .. u .. " does not restart the ticker")
+    -- Claude R5 N1: stop the readings again, so each token is tested on its
+    -- own stopped ticker and one bad token cannot fail the later ones.
+    dead = true
+    if ev._scripts.OnUpdate then ev._scripts.OnUpdate(ev, 0.5) end
+    ck(ev._scripts.OnUpdate == nil, "R5 N1: readings stopped again after " .. u)
+    dead = false
 end
 -- R4 S2: a secret unit token (issecretvalue true) is dropped
 issecretvalue = function(v) return v == "raid7" end

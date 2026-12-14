@@ -58,6 +58,8 @@
   - S2: tests/range_0615.lua runs the issecretvalue(unit) branch.
   - N1: HANDOFF names the pushed R3 commit 51d93e8; the R4 line names no
     local hash.
+  - R5 N1: tests/range_0615.lua stops the readings again after each
+    excluded token, so each token is tested on its own stopped ticker.
 - Claude R3 review fixes (PR #8; Claude reviewed commit 1512558):
   - M1: UNIT_HEALTH / UNIT_CONNECTION while the range ticker runs read
     nothing (they only restart a stopped ticker), and units other than the
