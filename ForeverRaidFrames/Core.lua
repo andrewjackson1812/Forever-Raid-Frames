@@ -923,6 +923,12 @@ local function HandleSlash(msg)
         end
         return
     end
+    if cmd == "talents" then
+        if F.PrintTalents then
+            F.PrintTalents()
+        end
+        return
+    end
     if cmd == "log" then
         PrintLog()
         return

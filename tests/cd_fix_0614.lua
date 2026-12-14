@@ -464,11 +464,28 @@ local ev = F.cooldownEventFrame
 check(ev._events.PLAYER_TALENT_UPDATE == true, "S2: PLAYER_TALENT_UPDATE is registered while alerts are on")
 local onEvent = ev:GetScript("OnEvent")
 check(type(onEvent) == "function", "S2: the cooldown event frame has an OnEvent script")
+-- R2 (Claude S1): a respec that changes a tracked rank clears the saved lengths;
+-- the same event with no rank change (login, a gained point) does not.
+_G.__sdRank = 0
+_G.GetTalentInfo = function(tab, idx)
+    if tab == 1 and idx == 1 then
+        return "Sacred Duty", 1, 1, 1, _G.__sdRank, 2
+    end
+    return nil
+end
+F.RefreshTalentRanks()
 if type(onEvent) == "function" then
     onEvent(ev, "PLAYER_TALENT_UPDATE")
 end
-check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE clears db.flash.learned")
+check(F.db.flash.learned ~= nil and F.db.flash.learned.holyshock ~= nil, "S1: PLAYER_TALENT_UPDATE with no rank change keeps db.flash.learned")
+check(F.flashResolved.holyshock.plainDuration == 9, "S1: and keeps the in-memory learned length")
+_G.__sdRank = 2
+if type(onEvent) == "function" then
+    onEvent(ev, "PLAYER_TALENT_UPDATE")
+end
+check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE with a changed rank clears db.flash.learned")
 check(F.flashResolved.holyshock.plainDuration == nil, "S2: and drops the in-memory learned length")
+_G.GetTalentInfo = nil
 F.SetFlashEnabled(false)
 check(ev._events.PLAYER_TALENT_UPDATE == nil, "S2: alerts off unregisters PLAYER_TALENT_UPDATE")
 F.SetFlashEnabled(true)

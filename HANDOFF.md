@@ -5,7 +5,7 @@ Updated Dec 13, 2026, 18:59 EST. Times are 24-hour EST.
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
 - **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
-- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), which is fixed in the R1 fix commit. It is not installed.
+- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). It is not installed.
 - 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
 
 ## What the addon does
@@ -54,7 +54,7 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
   - tukui-org/ElvUI commit 25db548 (Dec 13, 2026), TOC Interface includes 16001 with a Forever (camelot) title: `LibActionButton-1.0.lua` line 33 `Feat_CooldownDurationObject = WoWModern`, line 27 `WoWModern = WoWMainline or WoWForever`, and line 2556 `cooldown:SetCooldownFromDurationObject(durationObject)`.
   - tullamods/OmniCC `core/cooldown.lua`: for Midnight, "Cooldowns are secret in combat, but cooldown text is not", and it reads a proxy Cooldown widget's countdown text. Not used here, because reading the widget text is not needed when the widget draws the numbers itself.
   - Blizzard's own action buttons (`Blizzard_ActionBar/Shared/ActionButton.lua` line 910) call `SetCooldown(startTime, duration)` from untainted code, so that path is not open to addons.
-- Code: `ApplyLive(frame, id)` in `CooldownFlash.lua` creates `frame.live`, a Cooldown frame under the icon with swipe, edge and bling off and countdown numbers on. It calls `GetSpellCooldownDuration(id, true)` and passes the result to `SetCooldownFromDurationObject(dur, true)`, hides `frame.text`, and shows the widget. Any missing API, nil result or error falls back to the plain clock text. `F.ShowSpellCountdown` calls it; `RelayoutCountdowns` reapplies it when a slot is assigned; `ClearSwipe` stops it. In `F.TickCountdowns` a live row ends only when `ReadsReady(key)`.
+- Code: `ApplyLive(frame, id)` in `CooldownFlash.lua` creates `frame.live`, a Cooldown frame under the icon with swipe, edge and bling off and countdown numbers on. It calls `GetSpellCooldownDuration(id, true)` and passes the result to `SetCooldownFromDurationObject(dur, true)`, hides `frame.text`, and shows the widget. Any missing API, nil result or error falls back to the plain clock text. `F.ShowSpellCountdown` calls it; `RelayoutCountdowns` reapplies it when a slot is assigned; `ClearSwipe` stops it. In `F.TickCountdowns` a live row ends through `LiveRowEnds` (R2 M2, below). The widget is icon sized and centered on the text spot (R2 N3), and the addon text is hidden only when `countdownForCooldowns` is on (R2 M1).
 - Not checked in game. The sources show the APIs exist in Forever and that ElvUI uses them on Forever, but only a game test shows the numbers on this row.
 - Tests: `lua5.1 tests/cd_live_0614.lua` (new).
 
@@ -62,7 +62,7 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 - Cause: Divine Shield and Divine Protection are 300 s in Forever, but Sacred Duty (Protection row 2, 2 ranks) cuts them by 30 s / 60 s. With Sacred Duty 2 Divine Shield is 240 s, one minute less.
 - `TALENT_CD` in `CooldownFlash.lua` lists the changes. `BaseCooldown(key)` returns `F.TalentCooldown(key, base)`. `ClockLength` still prefers a learned plain length over this value.
 - Talent ranks are read out of combat only (`F.RefreshTalentRanks`, called at the start of `F.StartCooldownFlash`, which runs on PLAYER_ENTERING_WORLD, SPELLS_CHANGED, PLAYER_TALENT_UPDATE and the roster events). In combat the last read stays. Every API call is in pcall and every value goes through `Plain`, so a secret is never compared.
-- How ranks are read: Forever (camelot) uses trait trees. Config id = `C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())`, the call Blizzard's Camelot talent frame uses (`Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua`). Then `C_Traits.GetConfigInfo(configID).treeIDs`, `C_Traits.GetTreeNodes(treeID)`, `C_Traits.GetNodeInfo(configID, nodeID)` (`currentRank`, `entryIDs`, `activeEntry`), `C_Traits.GetEntryInfo(configID, entryID).definitionID`, `C_Traits.GetDefinitionInfo(definitionID)` (`overrideName`, else the name of `spellID` from `C_Spell.GetSpellName` or `GetSpellInfo`). Talents are matched by name. Fallback when the trait API is missing: `GetTalentInfo(tab, index)` (name, rank), or `C_SpecializationInfo.GetTalentInfo({specializationIndex, talentIndex})`.
+- How ranks are read: Forever (camelot) uses trait trees. Config id = `C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())`, the call Blizzard's Camelot talent frame uses (`Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua`). Then `C_Traits.GetConfigInfo(configID).treeIDs`, `C_Traits.GetTreeNodes(treeID)`, `C_Traits.GetNodeInfo(configID, nodeID)` (`currentRank`, `entryIDs`, `activeEntry`), `C_Traits.GetEntryInfo(configID, entryID).definitionID`, `C_Traits.GetDefinitionInfo(definitionID)` (`overrideName`, else the name of `spellID` from `C_Spell.GetSpellName` or `GetSpellInfo`). Talents are matched by spell id first (`TALENT_CD[...].ids`, Guardian's Favor 20174, Improved Hammer of Justice 20487), then by normalized name (R2 S2). Fallback when the trait API is missing: `GetTalentInfo(tab, index)` (name, rank), or `C_SpecializationInfo.GetTalentInfo({specializationIndex, talentIndex})`.
 - Not checked in game yet: that the Forever client returns these talent names through the trait definitions. If it does not, the ranks stay 0 and the base cooldowns are used, the same as before this change.
 
 | Talent | Ranks | Effect on the flash list | Source |
@@ -76,6 +76,21 @@ Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan,
 | Improved Judgement, Turn Evil, Shieldsworn | - | Judgement, Turn Undead and Holy Strike are not on the flash list | theforeverera.com talent pages |
 
 - Tests: `lua5.1 tests/cd_talents_0614.lua` (new).
+
+### 0.6.14 review fixes (Claude R2, PR #7)
+Review text: the R2 review file from Claude for PR #7. Every item is fixed; nothing is installed.
+- **M1 (hide our number only when the game draws one):** `CountNumbersOn()` reads `GetCVarBool("countdownForCooldowns")` in a pcall. `ApplyLive` returns `(liveNumbers, swipeDone)`. With the option off, missing or erroring, the live widget stays hidden, `frame.text` stays shown and the row ends on the plain clock like a non-live row.
+- **M2 (live row must not end on `left <= 0` while on cooldown):** `ShowSpellCountdown` no longer hides a live row on the clock. `LiveRowEnds(key, left)` in `TickCountdowns`: ends when `ReadState` is `"ready"`, or when `left <= 0` and the state is not `"cooldown"`. Tests in `cd_live_0614.lua` call `ScanCooldowns` and `TickCountdowns` after the clock runs out (both review probes).
+- **S1 (clear learned lengths only on a real change):** `F.ReadTalentsChanged()` snapshots the tracked ranks, reads, and returns true only when a tracked rank changed and an earlier read existed. PLAYER_ENTERING_WORLD, PLAYER_TALENT_UPDATE, TRAIT_CONFIG_UPDATED and SPELLS_CHANGED call `F.ClearLearnedLengths()` only then. If the talent API cannot be read, lengths are not cleared and are relearned from plain reads out of combat.
+- **S2 (`/frf talents`, id match, apostrophes):** `/frf talents` calls `F.PrintTalents()` (talents read yes or no, source, and each tracked talent's rank). `TALENT_CD` entries carry `ids` where known; `F.TalentRank(name, ids)` matches id first, then `NormName` (lowercase, curly and accent apostrophes and backtick turned into '). Sacred Duty and Purifying Power: no spell id found, name only. The help list line is `/frf log, log on, off, help, talents` (a separate line made the slash window taller than the 600 limit in boss_emote_0611).
+- **S3 (read talents on four events only):** `StartCooldownFlash` and roster events no longer read talents. `TRAIT_CONFIG_UPDATED` is registered through pcall (`OPTIONAL_EVENTS`).
+- **S4 (swipe and number agree):** the same duration object goes to `frame.cd:SetCooldownFromDurationObject(dur, true)` in a pcall; failure keeps the plain `ApplySwipe`.
+- **N1:** `type(dur)` is checked inside the pcall.
+- **N2:** `F.TalentCooldown` rounds a talent-adjusted result to whole seconds.
+- **N3:** `EnsureLiveCooldown` makes a `CD_ICON` (48) square widget centered on `frame.text`. The game scales its number to the widget, so check in game that the number reads well; adjust `CD_ICON` or the anchor if not.
+- **N4:** `NoteSpellClock` replaces `activeSince` when it is older than `GCD_BACKDATE` (1.6 s), so another spell's GCD cannot backdate a later cooldown.
+- **Not checked in game (needs Tim):** that `GetCVarBool("countdownForCooldowns")` is the option the Forever Cooldown widget follows; the widget number size and look (N3); that the Forever client returns talent names or spell ids through the trait definitions (`/frf talents` shows it); that `TRAIT_CONFIG_UPDATED` exists in Forever (guarded by pcall).
+- Tests changed or new: `cd_live_0614`, `cd_talents_0614`, `cd_fix_0614`.
 
 ### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
 Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.
@@ -219,7 +234,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 
 ## Open items
 - 0.6.11, 0.6.12 and 0.6.13 are merged to main (PRs #4, #5 and #6); main is the installed 0.6.13.
-- 0.6.14 is in pull request #7, with Claude's R1 fixes applied. It is not installed.
+- 0.6.14 is in pull request #7, with Claude's R1 and R2 fixes applied. It is not installed. Tim's in-game check of 0.6.14: live cooldown numbers with the game's cooldown-number option on and off, the number size, and `/frf talents`.
 - Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 - Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 - Tim's in-game check of 0.6.13: cast a ticked spell in a fight and watch the countdown, then use Preview and move, Save, and Cancel.

@@ -227,6 +227,7 @@ for key in pairs(SPELLS) do F.db.flash.spells[key] = true end
 
 local function setRanks(t)
     rankOf = t
+    F.RefreshTalentRanks()
     F.StartCooldownFlash()
 end
 
@@ -267,17 +268,18 @@ for r = 1, 3 do
 end
 
 setRanks({ ["Purifying Power"] = 1 })
-check(math.abs(cdOf("exorcism") - 15 * 0.83) < 0.001, "Exorcism with Purifying Power 1 is 12.45, got " .. tostring(cdOf("exorcism")))
-check(math.abs(cdOf("holywrath") - 60 * 0.83) < 0.001, "Holy Wrath with Purifying Power 1 is 49.8, got " .. tostring(cdOf("holywrath")))
+check(cdOf("exorcism") == 12, "R2 N2: Exorcism with Purifying Power 1 is 12 (12.45 rounded), got " .. tostring(cdOf("exorcism")))
+check(cdOf("holywrath") == 50, "R2 N2: Holy Wrath with Purifying Power 1 is 50 (49.8 rounded), got " .. tostring(cdOf("holywrath")))
 setRanks({ ["Purifying Power"] = 2 })
-check(math.abs(cdOf("exorcism") - 15 * 0.67) < 0.001, "Exorcism with Purifying Power 2 is 10.05, got " .. tostring(cdOf("exorcism")))
-check(math.abs(cdOf("holywrath") - 60 * 0.67) < 0.001, "Holy Wrath with Purifying Power 2 is 40.2, got " .. tostring(cdOf("holywrath")))
+check(cdOf("exorcism") == 10, "R2 N2: Exorcism with Purifying Power 2 is 10 (10.05 rounded), got " .. tostring(cdOf("exorcism")))
+check(cdOf("holywrath") == 40, "R2 N2: Holy Wrath with Purifying Power 2 is 40 (40.2 rounded), got " .. tostring(cdOf("holywrath")))
 
 -- In combat the talents are not read again; the last out-of-combat read stays.
 setRanks({ ["Sacred Duty"] = 2 })
 local before = traitCalls
 _G.__lock = true
 rankOf = {}
+F.RefreshTalentRanks()
 F.StartCooldownFlash()
 check(traitCalls == before, "in combat the trait API is not called")
 check(cdOf("divineshield") == 240, "in combat the last out-of-combat Sacred Duty 2 still gives 240, got " .. tostring(cdOf("divineshield")))
@@ -321,7 +323,7 @@ local onEvent = ev and ev:GetScript("OnEvent")
 rankOf = { ["Sacred Duty"] = 1 }
 if type(onEvent) == "function" then onEvent(ev, "PLAYER_TALENT_UPDATE") end
 check(cdOf("divineshield") == 270, "PLAYER_TALENT_UPDATE rereads Sacred Duty 1, Divine Shield 270, got " .. tostring(cdOf("divineshield")))
-check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE still clears learned lengths")
+check(F.db.flash.learned == nil, "S2: a changed rank (0 -> 1) still clears learned lengths")
 
 -- Fallback: classic GetTalentInfo by name when the trait API is missing.
 local savedTraits = _G.C_Traits
@@ -331,11 +333,103 @@ _G.GetTalentInfo = function(tab, idx)
     if tab == 2 and idx == 2 then return "Guardian's Favor", 1, 2, 2, 1, 2 end
     return nil
 end
+F.RefreshTalentRanks()
 F.StartCooldownFlash()
 check(cdOf("divineshield") == 240, "fallback GetTalentInfo: Sacred Duty 2 gives 240, got " .. tostring(cdOf("divineshield")))
 check(cdOf("bop") == 240, "fallback GetTalentInfo: Guardian's Favor 1 gives 240, got " .. tostring(cdOf("bop")))
 _G.GetTalentInfo = nil
 _G.C_Traits = savedTraits
+
+
+-- ---------------------------------------------------------------- R2 items
+_G.__lock = false
+setRanks({ ["Sacred Duty"] = 2 })
+
+-- S1: PLAYER_TALENT_UPDATE with the same ranks keeps the saved lengths.
+F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
+local ev2 = F.cooldownEventFrame
+local onEv = ev2:GetScript("OnEvent")
+onEv(ev2, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned ~= nil, "R2 S1: same ranks: learned lengths are kept")
+rankOf = { ["Sacred Duty"] = 2, ["Holy Shock"] = 1 } -- a rank that does not change a cooldown
+onEv(ev2, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned ~= nil, "R2 S1: a gained point in an untracked talent keeps them")
+rankOf = { ["Sacred Duty"] = 1 }
+onEv(ev2, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned == nil, "R2 S1: Sacred Duty 2 -> 1 clears them")
+F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
+onEv(ev2, "TRAIT_CONFIG_UPDATED")
+check(F.db.flash.learned ~= nil, "R2 S1: TRAIT_CONFIG_UPDATED with the same ranks keeps them")
+rankOf = { ["Sacred Duty"] = 2 }
+onEv(ev2, "SPELLS_CHANGED")
+check(F.db.flash.learned == nil, "R2 S1: a rank change seen first on SPELLS_CHANGED also clears them")
+check(cdOf("divineshield") == 240, "R2 S1: and the new rank is used")
+-- A rank change in combat is not read, so nothing is cleared.
+F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
+_G.__lock = true
+rankOf = {}
+onEv(ev2, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned ~= nil, "R2 S1: in combat nothing is read or cleared")
+_G.__lock = false
+
+-- S3: roster updates do not walk the talent tree; the four talent events do.
+-- A fresh load, so the first read is the one made when alerts are switched on.
+F = loadAddon()
+F.InitDB()
+F.started = true
+F.SetFlashEnabled(true)
+rankOf = { ["Sacred Duty"] = 2 }
+local ev3 = F.cooldownEventFrame
+local onEv3 = ev3:GetScript("OnEvent")
+local c0 = traitCalls
+onEv3(ev3, "GROUP_ROSTER_UPDATE")
+onEv3(ev3, "RAID_ROSTER_UPDATE")
+check(traitCalls == c0, "R2 S3: GROUP_ROSTER_UPDATE and RAID_ROSTER_UPDATE do not read talents")
+F.StartCooldownFlash()
+check(traitCalls == c0, "R2 S3: StartCooldownFlash does not read talents")
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
+    local before2 = traitCalls
+    onEv3(ev3, e)
+    check(traitCalls > before2, "R2 S3: " .. e .. " reads talents")
+end
+check(ev3._events.TRAIT_CONFIG_UPDATED == true, "R2 S3: TRAIT_CONFIG_UPDATED is registered")
+check(ev3._events.PLAYER_ENTERING_WORLD == true and ev3._events.SPELLS_CHANGED == true and ev3._events.PLAYER_TALENT_UPDATE == true, "R2 S3: the other talent events are registered")
+check(F.TalentRank("Sacred Duty") == 2, "R2 S3: the first read after load gives Sacred Duty 2")
+
+-- S2: apostrophe variants, case, id match, and the /frf talents report.
+local variants = { "Guardian's Favor", "Guardian\226\128\153s Favor", "Guardian\226\128\152s Favor", "Guardian\194\180s Favor", "Guardian`s Favor", "GUARDIAN'S FAVOR" }
+for i = 1, #variants do
+    TALENTS[2].name = variants[i]
+    rankOf = { [variants[i]] = 2 }
+    _G.C_Spell.GetSpellName = function(id)
+        for k = 1, #TALENTS do if TALENTS[k].spell == id then return TALENTS[k].name end end
+        return nil
+    end
+    F.RefreshTalentRanks()
+    check(F.TalentRank("Guardian's Favor") == 2, "R2 S2: client name variant " .. i .. " matches Guardian's Favor")
+end
+TALENTS[2].name = "Guardian's Favor"
+-- Matched by spell id when the client name is not English.
+TALENTS[2].name = "Favor del Guardi\195\161n"
+rankOf = { ["Favor del Guardi\195\161n"] = 1 }
+F.RefreshTalentRanks()
+check(F.TalentRank("Guardian's Favor") == 0, "R2 S2: the English name alone does not match a Spanish name")
+check(F.TalentRank("Guardian's Favor", { 20174 }) == 1, "R2 S2: the spell id 20174 matches it anyway")
+check(cdOf("bop") == 240, "R2 S2: Blessing of Protection uses the id match, 240 with rank 1, got " .. tostring(cdOf("bop")))
+TALENTS[2].name = "Guardian's Favor"
+rankOf = { ["Sacred Duty"] = 1, ["Guardian's Favor"] = 2 }
+F.RefreshTalentRanks()
+local lines = F.TalentReport()
+local joined = table.concat(lines, "\n")
+check(lines[1]:find("talents read: yes", 1, true) ~= nil, "R2 S2: the report says talents were read")
+check(joined:find("Sacred Duty: rank 1", 1, true) ~= nil and joined:find("Guardian's Favor: rank 2", 1, true) ~= nil, "R2 S2: the report lists the ranks found")
+check(joined:find("Purifying Power: rank 0", 1, true) ~= nil, "R2 S2: and shows a talent with no rank as 0")
+local printed = {}
+local oldPrint = _G.print
+_G.print = function(a) printed[#printed + 1] = a end
+F.PrintTalents()
+_G.print = oldPrint
+check(#printed >= 5 and printed[1]:find("Forever Raid Frames: talents read", 1, true) == 1, "R2 S2: /frf talents prints the report")
 
 io.stdout:write(string.format("cd_talents_0614: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

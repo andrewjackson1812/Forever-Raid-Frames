@@ -899,7 +899,7 @@ L.COMMANDS = {
     { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
-    { "/frf log, log on, log off, help", "event log; list the commands in chat" },
+    { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
 
 -- Per-player spell button picker: player stepper, one check row per spell slot,

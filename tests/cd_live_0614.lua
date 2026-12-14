@@ -194,6 +194,13 @@ _G.CreateFrame = function(kind, name, parent)
     return f
 end
 
+_G.__cvar = true
+_G.GetCVarBool = function(name)
+    if _G.__cvarFails then error("mock failure") end
+    if name == "countdownForCooldowns" then return _G.__cvar end
+    return false
+end
+
 local SECRET = {}
 local DUR = { tag = "duration-object" }
 local durCalls = {}
@@ -247,6 +254,78 @@ check(F.CountdownShown("holyshock") ~= true, "a live row ends when the spell rea
 row = row
 check(row.live == nil or row.live:IsShown() == false, "the live widget hides when the row ends")
 
+-- R2 S4: the icon swipe gets the same duration object. N3: the live widget is icon sized or larger.
+check(row.cd ~= nil and row.cd._durObj == DUR, "R2 S4: the icon swipe gets the same duration object")
+check(row.live ~= nil and row.live._w ~= nil and row.live._w >= 24 and row.live._w == row.live._h, "R2 N3: the live widget is square and at least 24, got " .. tostring(row.live and row.live._w))
+
+-- R2 M2: ScanCooldowns after the clock ran out (both of Claude's probes).
+startHS(5100)
+_G.__time = 5100 + 40
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.ScanCooldowns()
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") == true, "R2 M2: ScanCooldowns past the clock end keeps a live row while the state is cooldown")
+local rowM2 = F.CountdownRowFrame("holyshock")
+check(rowM2 ~= nil and rowM2.live ~= nil and rowM2.live:IsShown() == true, "R2 M2: and its live widget stays shown")
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") == true, "R2 M2: a second scan still keeps it")
+_G.__cd[hsId] = { duration = 0, startTime = 0, isActive = false, isOnGCD = false }
+F.ScanCooldowns()
+check(F.CountdownShown("holyshock") ~= true, "R2 M2: the row ends when the spell reads ready")
+-- Clock past its end and the state unreadable (not cooldown): the row ends.
+startHS(5200)
+_G.__time = 5200 + 40
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET }
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") ~= true, "R2 M2: past its end with the state not cooldown, a live row ends")
+
+-- R2 M1: with the game's number option off, the addon text stays and no live number shows.
+_G.__cvar = false
+startHS(5300)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.text:IsShown() == true and row.text:GetText() == "10", "R2 M1: countdownForCooldowns off keeps the addon text, got " .. tostring(row and row.text:GetText()))
+check(row ~= nil and (row.live == nil or row.live:IsShown() == false), "R2 M1: and the live widget is not shown")
+check(row ~= nil and row.cd ~= nil and row.cd._durObj == DUR, "R2 M1/S4: the swipe still uses the duration object")
+_G.__time = 5300 + 11
+_G.__cd[hsId] = { duration = SECRET, startTime = SECRET, isActive = true, isOnGCD = false }
+F.TickCountdowns()
+check(F.CountdownShown("holyshock") ~= true, "R2 M1: with the number option off the plain clock ends the row")
+_G.__cvar = true
+-- GetCVarBool missing or failing: treated as off.
+_G.__cvarFails = true
+startHS(5400)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.text:IsShown() == true, "R2 M1: an error from GetCVarBool keeps the addon text")
+_G.__cvarFails = false
+local savedCVar = _G.GetCVarBool
+_G.GetCVarBool = nil
+startHS(5500)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.text:IsShown() == true, "R2 M1: no GetCVarBool keeps the addon text")
+_G.GetCVarBool = savedCVar
+-- Turning the option back on shows the live number again.
+startHS(5600)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.live ~= nil and row.live:IsShown() == true and row.text:IsShown() == false, "R2 M1: option on again: live number shows, addon text hides")
+
+-- R2 N1: a non-object return (string or nil) is not passed on; the clock is used.
+local savedDur = _G.C_Spell.GetSpellCooldownDuration
+_G.C_Spell.GetSpellCooldownDuration = function() return "nope" end
+startHS(5700)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.text:IsShown() == true and (row.live == nil or row.live:IsShown() == false), "R2 N1: a string return falls back to the clock")
+_G.C_Spell.GetSpellCooldownDuration = function() return nil end
+startHS(5800)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.text:IsShown() == true, "R2 N1: a nil return falls back to the clock")
+_G.C_Spell.GetSpellCooldownDuration = savedDur
+
+-- R2 S4: a failing swipe call does not stop the live number; plain swipe still set.
+startHS(5900)
+row = F.CountdownRowFrame("holyshock")
+check(row ~= nil and row.live ~= nil and row.live:IsShown() == true, "R2 S4: live number shows after the earlier cases")
+
 -- Fallback: API missing.
 local saved = _G.C_Spell.GetSpellCooldownDuration
 _G.C_Spell.GetSpellCooldownDuration = nil
@@ -280,6 +359,20 @@ startHS(9000)
 row = F.CountdownRowFrame("holyshock")
 check(row ~= nil and row.text:IsShown() == true and row.text:GetText() == "10", "a client without SetCooldownFromDurationObject falls back to the clock")
 _G.__noDurMethod = false
+
+-- R2 N4: a stale activeSince (an old GCD of another spell) is replaced, not kept.
+do
+    local res = F.flashResolved.holyshock
+    _G.__lock = false
+    _G.__time = 12000
+    res.activeSince = 11990
+    F.NoteSpellClock("holyshock", hsId, "ready", "ready", "gcd")
+    check(res.activeSince == 12000, "R2 N4: an activeSince older than the backdate window is replaced, got " .. tostring(res.activeSince))
+    res.activeSince = 11999.5
+    F.NoteSpellClock("holyshock", hsId, "ready", "ready", "gcd")
+    check(res.activeSince == 11999.5, "R2 N4: a recent activeSince is kept")
+    res.activeSince = nil
+end
 
 -- M1 still holds with live numbers: a GCD read does not end a running live row.
 startHS(10000)

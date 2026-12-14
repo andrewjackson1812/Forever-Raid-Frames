@@ -13,10 +13,15 @@
   widget with SetCooldownFromDurationObject, which draws the real time left.
   The addon never reads, compares or does math on the secret time. Every call
   is in pcall. Without the API, or if a call fails, the plain clock is used.
-  A live row ends when the spell reads ready, not when the plain clock ends.
+  A live row ends when the spell reads ready, or when the plain clock is past
+  its end and the spell no longer reads cooldown. It stays while the spell
+  still reads cooldown. The addon's own number is hidden only when the game's
+  "Show numbers for cooldowns" option (countdownForCooldowns) is on, because
+  the game draws the number only then; with it off, the addon text and the
+  plain clock stay.
 - Talent cooldowns: talent ranks are read out of combat (trait API, with the
-  classic GetTalentInfo as fallback) on login, SPELLS_CHANGED and
-  PLAYER_TALENT_UPDATE, and the base cooldown is adjusted: Sacred Duty 1/2
+  classic GetTalentInfo as fallback) on login, SPELLS_CHANGED,
+  PLAYER_TALENT_UPDATE and TRAIT_CONFIG_UPDATED, and the base cooldown is adjusted: Sacred Duty 1/2
   Divine Shield and Divine Protection -30/-60 sec; Guardian's Favor 1/2
   Blessing of Protection -60/-120 sec; Improved Hammer of Justice 1/2/3
   Hammer of Justice -5/-10/-15 sec; Purifying Power 1/2 Exorcism and Holy
@@ -36,10 +41,40 @@
   - If the first read after a cast is the GCD, the countdown starts from the
     time isActive first went true, when the cooldown read follows within
     1.6 s.
-  - PLAYER_TALENT_UPDATE clears the saved learned lengths (a respec can
-    change cooldowns).
+  - A talent change clears the saved learned lengths (a respec can change
+    cooldowns), only when a tracked talent rank actually changed (R2 S1).
   - A rank change mid-session drops the old in-memory length and loads the
     saved length for the new rank.
+- Review fixes (Claude R2, PR #7):
+  - M1: the addon's own number is hidden only when the game's "Show numbers for
+    cooldowns" option is on (GetCVarBool("countdownForCooldowns") inside a
+    pcall). If it is off, missing or errors, the addon text stays, driven by
+    the plain clock, and the row ends on the clock as before.
+  - M2: a live row no longer ends just because the plain clock ran out. It
+    ends when the spell reads ready, or when the clock is past its end and the
+    state is not cooldown. Tests call ScanCooldowns and TickCountdowns after the
+    clock runs out.
+  - S1: on PLAYER_TALENT_UPDATE the ranks are compared with the last read, and
+    the saved learned lengths are cleared only when a tracked rank changed. A
+    first read, a login or a point in another talent keeps them.
+  - S2: new `/frf talents` prints the ranks found. Talents match by spell id
+    first (Guardian's Favor 20174, Improved Hammer of Justice 20487), then by
+    name; apostrophe variants (', the curly quotes, the accent and the
+    backtick) and letter case match. Sacred Duty and Purifying Power have no
+    id yet, so they match by name.
+  - S3: talents are read only on PLAYER_ENTERING_WORLD, SPELLS_CHANGED,
+    PLAYER_TALENT_UPDATE and TRAIT_CONFIG_UPDATED, not on roster updates.
+    TRAIT_CONFIG_UPDATED is registered through pcall, so a client without it
+    still loads.
+  - S4: the duration object also goes on the icon's own swipe (pcall; the plain
+    start and length stay as the fallback).
+  - N1: the type check on the duration object happens inside the pcall.
+  - N2: a talent-adjusted base is rounded to whole seconds (Exorcism 12 and
+    10, Holy Wrath 50 and 40).
+  - N3: the live widget is the icon size (48) and centered on the old text
+    spot, so the game's number is readable. Check its size in game.
+  - N4: a GCD start time older than the 1.6 s backdate window is replaced, so
+    another spell's GCD cannot backdate a later cooldown.
 
 ## 0.6.13 (cooldown countdown after you cast)
 
