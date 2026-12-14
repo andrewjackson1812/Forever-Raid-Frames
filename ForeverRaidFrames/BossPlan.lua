@@ -20,6 +20,10 @@ BP.WHISPER_COLOR = { 0.95, 0.16, 0.12 }
 BP.UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5", "target", "focus" }
 BP.UNIT_LABELS = { boss1 = "boss1", boss2 = "boss2", boss3 = "boss3", boss4 = "boss4", boss5 = "boss5", target = "Target", focus = "Focus" }
 BP.BOSS_UNITS = { boss1 = true, boss2 = true, boss3 = true, boss4 = true, boss5 = true }
+-- 0.6.15: enemy nameplate units are a second source of boss casts when the
+-- boss has no boss1-boss5 unit and is not targeted. Two events track them.
+BP.NAMEPLATE_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
+BP.NAMEPLATE_MAX = 40
 
 -- 0.6.1: up to 3 casts at once, each in its own slot (stacked).
 BP.SLOTS = 3
@@ -147,6 +151,11 @@ end
 -- boss1 .. boss5 (a plain unit token string only).
 function BP.IsBossUnit(u)
     return type(u) == "string" and BP.BOSS_UNITS[u] == true
+end
+
+-- nameplate1 .. nameplateN (a plain unit token string only).
+function BP.IsNameplateUnit(u)
+    return type(u) == "string" and u:match("^nameplate%d+$") ~= nil
 end
 
 function BP.RoundScale(v)
@@ -289,6 +298,7 @@ function BP.Defaults()
         debuffFilter = "raid",  -- HARMFUL|RAID_IN_COMBAT
         emotes = false,         -- 0.6.11: raid boss emotes and whispers (off by default)
         announceEmotes = false, -- 0.6.11: emotes raid-announce only when this is also on
+        nameplates = true,      -- 0.6.15: also watch boss-like enemy nameplates (only matters while the flash is on)
     }
 end
 
@@ -348,6 +358,9 @@ function BP.NormalizeDB(t)
     -- except the emotes switch, which Reset copies on purpose.
     out.emotes = t.emotes == true
     out.announceEmotes = t.announceEmotes == true
+    -- 0.6.15: on unless explicitly turned off (a missing key means on, so a
+    -- 0.6.14 save gets the fallback). No saved-data version change.
+    out.nameplates = t.nameplates ~= false
     return out
 end
 

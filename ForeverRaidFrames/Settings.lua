@@ -234,6 +234,11 @@ local function Build()
         if slashWin and slashWin:IsShown() then
             slashWin:Hide()
         end
+        -- 0.6.15: the Range checks window closes with it too.
+        local rp = F.rangePanel
+        if rp and rp:IsShown() then
+            rp:Hide()
+        end
     end)
     F.settingsClose = closeBtn
 
@@ -560,6 +565,14 @@ local function Build()
         end
     end)
     Place(bossChip, r.bossChip)
+
+    -- 0.6.15: range checks: everything in their own window.
+    local rangeChip = MakeChip(win, "ForeverRaidFramesRangeOpen", r.rangeChip.label, function()
+        if F.ToggleRangePanel then
+            F.ToggleRangePanel()
+        end
+    end)
+    Place(rangeChip, r.rangeChip)
 
     -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames).
     pinnedBtn = CreateFrame("Button", "ForeverRaidFramesPinnedOnly", win)

@@ -133,10 +133,10 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.6.13", "version is 0.6.13")
+check(type(F.VERSION) == "string" and F.VERSION:match("^%d+%.%d+%.%d+$") ~= nil, "version is a three-part version, got " .. tostring(F.VERSION))
 
 local toc = assert(io.open(ADDON .. "/ForeverRaidFrames.toc", "r")):read("*a")
-check(toc:find("## Version: 0.6.13", 1, true) ~= nil, "toc version is 0.6.13")
+check(toc:find("## Version: " .. tostring(F.VERSION), 1, true) ~= nil, "toc version matches F.VERSION " .. tostring(F.VERSION))
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 local issues = BP.LayoutIssues()

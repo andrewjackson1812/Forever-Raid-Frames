@@ -833,6 +833,8 @@ function L.SettingsRects()
         -- 0.6.0: boss cast flash (right column, free since 0.4.1).
         bossOn = { name = "bossOn", x = 408, y = 296, w = 332, h = 26, label = "Boss cast flash (boss abilities)" },
         bossChip = { name = "bossChip", x = 408, y = 328, w = 180, h = 26, label = "Boss alerts..." },
+        -- 0.6.15: opens the Range checks window (right of Ret rotation helper...).
+        rangeChip = { name = "rangeChip", x = 596, y = 404, w = 144, h = 26, label = "Range checks..." },
         -- 0.5.0: Pinned only, under the help text (the window grows to 586).
         pinnedOnly = { name = "pinnedOnly", x = 20, y = 548, w = 380, h = 26, label = "Pinned only (hide full raid)" },
         clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
@@ -844,7 +846,8 @@ end
 -- Row pitch 20 (a 14 px line plus a 6 px gap; 0.4.1 to 0.5.0: 22). 0.6.0 adds
 -- 3 boss rows; at 20 the 26 rows keep the window at 596 (<= 600). 0.6.1 adds a
 -- 4th boss row; at 19 (gap 5) the 27 rows keep the window at 589.
-L.CMD_ROW_H = 19
+-- 0.6.15 adds 2 range rows; at 18 (gap 4) the 29 rows keep the window at 598.
+L.CMD_ROW_H = 18
 
 function L.SlashWindowRects(n)
     n = n or #L.COMMANDS
@@ -899,8 +902,55 @@ L.COMMANDS = {
     { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
-    { "/frf log, log on, log off, help", "event log; list the commands in chat" },
+    { "/frf range, range options", "every range reading in chat; Range checks window" },
+    { "/frf range boss, players, marks", "on or off; also bands, sound, warn, lock, unlock, reset" },
+    { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
+
+-- 0.6.15: the Range checks window (opened by "Range checks..." in options or
+-- /frf range options). Six check rows, three warning chips, lock and reset.
+function L.RangeRects()
+    local w = 380
+    local rowW = w - 40
+    local y = 40
+    local function row(name, label)
+        local r = { name = name, x = 20, y = y, w = rowW, h = 26, label = label }
+        y = y + 32
+        return r
+    end
+    local t = {}
+    t.window = { name = "window", x = 0, y = 0, w = w, h = 0 }
+    t.titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 }
+    t.title = { name = "title", x = 12, y = 4, w = 200, h = 20, label = "Range checks" }
+    t.close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 }
+    t.boss = row("boss", "Boss 8-yard indicator (target, boss1-5)")
+    t.bands = row("bands", "Show bands 0-8, 8-13, 13+")
+    t.warnLabel = { name = "warnLabel", x = 20, y = y + 4, w = 50, h = 18, label = "Warn:" }
+    t.warnShow = { name = "warnShow", x = 76, y = y, w = 90, h = 26, label = "Just show" }
+    t.warnInside = { name = "warnInside", x = 172, y = y, w = 90, h = 26, label = "Inside 8" }
+    t.warnOutside = { name = "warnOutside", x = 268, y = y, w = 92, h = 26, label = "Outside 8" }
+    y = y + 32
+    t.sound = row("sound", "Sound when a warning starts")
+    t.players = row("players", "Player 8-yard count (spread check)")
+    t.marks = row("marks", "Mark players within 8 (needs the player count)")
+    t.lock = { name = "lock", x = 20, y = y + 4, w = 140, h = 26, label = "Unlock to move" }
+    t.reset = { name = "reset", x = 168, y = y + 4, w = 120, h = 26, label = "Reset place" }
+    y = y + 4 + 26 + 10
+    t.help = { name = "help", x = 20, y = y, w = rowW, h = 70, label = "Bands, not exact yards. Item ranges count the boss's size: with a big boss like Onyxia, inside 8 starts farther from her center. Player counts can show ? in combat in raids. /frf range prints every raw reading." }
+    y = y + 70 + 12
+    t.window.h = y
+    return t
+end
+
+function L.RangeRectList()
+    local t = L.RangeRects()
+    local list = {}
+    for _, k in ipairs({ "titleBar", "boss", "bands", "warnLabel", "warnShow", "warnInside", "warnOutside",
+        "sound", "players", "marks", "lock", "reset", "help" }) do
+        list[#list + 1] = t[k]
+    end
+    return list, t.window.w, t.window.h
+end
 
 -- Per-player spell button picker: player stepper, one check row per spell slot,
 -- three buttons, help, status and the slash command line.

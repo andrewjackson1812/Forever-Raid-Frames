@@ -206,6 +206,16 @@ local function MakeButton(i, parent, frameName)
     ce[4]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
     ce[4]:SetWidth(2)
 
+    -- 0.6.15: range mark (player within 8 yards), our own texture on our own
+    -- square, made here out of combat; Range.lua only shows or hides it.
+    local rangeMark = btn:CreateTexture(nil, "OVERLAY")
+    rangeMark:SetDrawLayer("OVERLAY", 6)
+    rangeMark:SetSize(7, 7)
+    rangeMark:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+    rangeMark:SetColorTexture(1.00, 0.55, 0.10, 1)
+    rangeMark:Hide()
+    btn.rangeMark = rangeMark
+
     local classBar = btn:CreateTexture(nil, "ARTWORK")
     classBar:SetColorTexture(0.60, 0.63, 0.66, 1)
     classBar:Hide()

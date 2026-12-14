@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.13: preview, move, size and opacity before save. Lua 5.1.
+-- ForeverRaidFrames 0.6.14: preview, move, size and opacity before save. Lua 5.1.
 -- Run: lua5.1 tests/cd_preview_0613.lua
 
 local ROOT = arg[0]:match("^(.*)/tests/cd_preview_0613%.lua$") or "."

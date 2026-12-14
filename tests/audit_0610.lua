@@ -331,7 +331,7 @@ local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua",
     "SpellBar.lua", "MemberPick.lua", "Pins.lua", "UnitMenu.lua", "PinsPanel.lua",
     "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "RetBar.lua",
-    "SecureToggle.lua", "BossAlert.lua", "Settings.lua", "MinimapButton.lua",
+    "SecureToggle.lua", "BossAlert.lua", "Range.lua", "Settings.lua", "MinimapButton.lua",
     "IconMenu.lua",
 }
 for i = 1, #order do
@@ -350,7 +350,11 @@ for i = 1, #order do
 end
 
 local F = _G.ForeverRaidFrames
-check(F and F.VERSION == "0.6.13", "version is 0.6.13")
+check(F and type(F.VERSION) == "string" and F.VERSION:match("^%d+%.%d+%.%d+$") ~= nil, "version is a three-part version, got " .. tostring(F and F.VERSION))
+local toc0614 = io.open(ADDON .. "/ForeverRaidFrames.toc", "r")
+local tocText0614 = toc0614 and toc0614:read("*a") or ""
+if toc0614 then toc0614:close() end
+check(F and tocText0614:find("## Version: " .. tostring(F.VERSION), 1, true) ~= nil, "toc version matches F.VERSION " .. tostring(F and F.VERSION))
 
 -- Static scan: the bad lines must not exist, even on a path the tests skip.
 local scanned = 0

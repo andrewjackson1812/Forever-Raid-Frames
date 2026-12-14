@@ -1,5 +1,232 @@
 # Changelog
 
+## 0.6.15 (8-yard range checks for bosses and players)
+- Claude R6 test-runner nit N2: tests/range_0615.lua finds lua5.1, else
+  lua when it reports 5.1; with no Lua 5.1 command it skips the 8 child
+  checks and prints a message instead of failing them.
+
+- New Range.lua (loaded after BossAlert.lua). Off by default; off creates no
+  frames, registers no events and runs no OnUpdate.
+- Boss 8-yard indicator (db.range.boss): for a hostile target and
+  boss1-boss5, C_Item.IsItemInRange (fallback IsItemInRange) with DBM's Era /
+  Forever calibrated items: 8 yd Voodoo Charm 8149, 13 yd Frostwolf Muzzle
+  17626 (also 23 / 28 / 33 / 38 / 48 / 103 yd for /frf range). Optional bands
+  0-8 / 8-13 / 13+ (bands), "?" when the answer is nil or secret. Warning
+  mode (warn) show (default) / inside / outside, optional sound (sound)
+  once per warning start. Movable indicator (locked, pos); readings every
+  0.5 s only while there is a boss unit or hostile target (or group members
+  for the player count), and also while the indicator is unlocked with
+  nothing to read, to show the "Range indicator" placeholder (N2).
+- Player 8-yard count (players): UnitDistanceSquared when its second return
+  is a plain true and the first a plain number (<= 64 = within 8), else the
+  8 yd item when allowed, else unknown. Optional orange marks on the raid
+  squares and pinned frames (marks).
+- Item checks on a unit not known to be hostile are skipped in combat (DBM:
+  friendly unit checks only out of combat). CheckInteractDistance is never
+  called. UnitInRange is only reported as secret / plain by /frf range.
+- /frf range prints every raw reading (all in pcall, safe in combat);
+  /frf range options opens the new Range checks window; also boss, players,
+  marks, bands, sound on|off, warn show|inside|outside, lock, unlock, reset.
+- Options window: "Range checks..." chip. Slash commands window: two range
+  rows; row pitch 19 -> 18 so 29 rows fit in 598 px.
+- Tests: tests/range_0615.lua (new); version pins bumped to 0.6.15;
+  tests/audit_0610.lua also loads and scans Range.lua.
+- Boss alerts without a target (Tim, Dec 13, 2026 22:10 EST: "frames doesnt
+  announce if i dont have boss targeted"). The cast flash only watched boss1-
+  boss5, target and focus, so a boss with no boss unit (old raid bosses such as
+  Onyxia) showed nothing unless targeted. BossAlert.lua now also reads enemy
+  nameplate units (nameplate1..N): a skull level (-1) or world boss casting on
+  a nameplate flashes (any enemy plate with Trash casts on). New setting
+  db.bossAlert.nameplates (default true; a 0.6.14 save without it gets true;
+  saved data version stays 9). NAME_PLATE_UNIT_ADDED / NAME_PLATE_UNIT_REMOVED
+  are registered only while the flash and the setting are both on (off
+  registers nothing). ADDED catches a boss already casting (no raid announce);
+  REMOVED fades its alert because plate tokens are reused. Dedupe: boss1-boss5
+  beat nameplate, nameplate beats target / focus (UnitIsUnit plus the
+  same-moment rule; a secret or erroring answer is never compared). A boss-like
+  nameplate cast counts as a boss for raid announce (same 5 s throttle and
+  chat holds); trash nameplate, target and focus casts still need Announce
+  trash (Claude SF1 kept). New: /frf boss status (boss1 exists, boss-like
+  plates in range, enemy nameplates setting, casts shown per source, last unit
+  that fired), /frf boss nameplates on|off, F.Log "boss" lines naming the unit
+  that fired, F.BossPlateUnits. Range.lua: the boss indicator and /frf range
+  also read boss-like nameplates (plate events only while the boss indicator
+  is on). Boss emotes and whispers are chat events and never needed a target.
+- Tests: tests/boss_untargeted_0615.lua (new).
+- Claude R4 review fixes (PR #8; Claude reviewed commit 51d93e8, no must-fix):
+  - S1: the member-event filter no longer passes "player" (the count never
+    includes you) and has no per-event pcall closure; after the type and
+    issecretvalue checks it uses plain pattern checks.
+  - N2: partypetN and raidpetN no longer pass; only party1-4 / raid1-40.
+  - S2: tests/range_0615.lua runs the issecretvalue(unit) branch.
+  - N1: HANDOFF names the pushed R3 commit 51d93e8; the R4 line names no
+    local hash.
+  - R5 N1: tests/range_0615.lua stops the readings again after each
+    excluded token, so each token is tested on its own stopped ticker.
+- Claude R3 review fixes (PR #8; Claude reviewed commit 1512558):
+  - M1: UNIT_HEALTH / UNIT_CONNECTION while the range ticker runs read
+    nothing (they only restart a stopped ticker), and units other than the
+    player, party or raid are ignored. Before, a stream of health events
+    added readings on top of the 0.5 s ticker.
+  - S1: PlateBossLike reads UnitClassification once.
+  - N1: see the R2 M1 note above.
+  - N2: HANDOFF explains why target / focus keep the looser skull-level rule.
+  - N3: the R2 commit is named by its pushed hash 1512558.
+- Claude R2 review fixes (PR #8; Claude reviewed commit 6707103):
+  - M1: a hostile target that is not boss-like (an Onyxia whelp) is listed
+    after the boss nameplates, so the range box main line stays on the boss.
+    A guard also folds its own plate into the target entry; that case
+    should not come up in game, because a plate only lists when it is
+    boss-like (Claude R3 N1).
+  - M2: a nameplate added mid-cast while the same unit is already shown from
+    target, focus or boss1-boss5 does not catch up, so the cast shows once.
+    An unknown (secret) UnitIsUnit answer also skips the catch-up.
+  - M3: a nameplate that is not boss-like never raid-announces, even with
+    Trash casts and Announce trash both on.
+  - S1: the nameplate entry label is "Boss plate" (fits the 210 px line).
+  - S2: nameplates flash only when boss-like; trash casts come only from
+    target and focus.
+  - S3: /frf boss status shows nameplateMaxDistance; README says raising it
+    helps the nameplate fallback.
+  - S4: a nameplate is boss-like only when worldboss, or skull level and
+    elite. Target and focus keep the old rule.
+  - N1: HANDOFF.md names the R1 commit 6707103 on PR #8.
+  - N2: README limits note: on a restricted map a targeted boss and its own
+    plate can both be listed.
+  - N3: UNIT_HEALTH and UNIT_CONNECTION (only while the player count is on)
+    restart the range readings when a member is resurrected or reconnects.
+- Claude R1 review fixes (PR #8; Claude reviewed commit f3e8a80):
+  - M1: the indicator takes its mouse state from the saved lock setting when
+    it is created, so an indicator left unlocked can be dragged right after
+    a /reload or login.
+  - S1: "Players within 8: ? (in combat)" when nothing is known in combat.
+  - S2: dead, ghost and disconnected members are left out of the player
+    count (UnitIsDeadOrGhost plain true, UnitIsConnected plain false).
+  - S3: no second warning sound within 3 s (RANGE_SOUND_GAP).
+  - S4: when your target is one of the boss units (boss2-5 or a boss
+    nameplate), that unit is first, so the main line follows it.
+  - S5: the indicator's text lines have a width of 210 px inside the 220 px
+    box, so a long second line is cut at the box edge.
+  - N3: events read at most once per 0.1 s (starting the ticker always
+    reads).
+  - N4: unlocking while both checks are off creates no indicator frame.
+  - N5: the marks label reads "Mark players within 8 (needs the player
+    count)".
+  - N1, N2, N6: HANDOFF and CHANGELOG updated.
+
+## 0.6.14 (cooldown countdown fixes)
+- Claude R6 test nit N1: tests/cd_talents_0614.lua gives ordinary mock
+  nodes ranksPurchased equal to their rank (the real-game path), keeps the
+  free-node and no-ranksPurchased fallback cases, and checks the fallback.
+
+- Holy Shock base cooldown 30 -> 10 (WoW Forever: every rank is 10 sec).
+- Lay on Hands base cooldown 3600 -> 1200 (Forever: 20 min). Blessing of
+  Freedom base cooldown 25 -> 20 (Forever: 20 sec). The other ten base
+  cooldowns matched Forever and are unchanged.
+- Holy Shock lists the Forever rank 1 spell id 1311606, in the cooldown list
+  and on the Holy Shock spell button. The Classic ids stay.
+- Live cooldown numbers in combat: the countdown row passes
+  C_Spell.GetSpellCooldownDuration(spellID, true) straight to a Cooldown
+  widget with SetCooldownFromDurationObject, which draws the real time left.
+  The addon never reads, compares or does math on the secret time. Every call
+  is in pcall. Without the API, or if a call fails, the plain clock is used.
+  A live row ends when the spell reads ready, or when the plain clock is past
+  its end and the spell no longer reads cooldown. It stays while the spell
+  still reads cooldown. The addon's own number is hidden only when the game's
+  "Show numbers for cooldowns" option (countdownForCooldowns) is on, because
+  the game draws the number only then; with it off, the addon text and the
+  plain clock stay.
+- Talent cooldowns: talent ranks are read out of combat (trait API, with the
+  classic GetTalentInfo as fallback) on login, SPELLS_CHANGED,
+  PLAYER_TALENT_UPDATE and TRAIT_CONFIG_UPDATED, and the base cooldown is adjusted: Sacred Duty 1/2
+  Divine Shield and Divine Protection -30/-60 sec; Guardian's Favor 1/2
+  Blessing of Protection -60/-120 sec; Improved Hammer of Justice 1/2/3
+  Hammer of Justice -5/-10/-15 sec; Purifying Power 1/2 Exorcism and Holy
+  Wrath -17%/-33%. A learned plain length still wins over the
+  talent-adjusted base.
+- A plain cooldown length seen out of combat is saved per character
+  (db.flash.learned, with the spell id it was learned for) and loaded after a
+  /reload. Secret values are never saved.
+- The countdown row also ends whenever the spell reads ready, even if the
+  clock still shows time left. A Holy Shock cast on a Light's Vigil target
+  triggers no cooldown, so no countdown starts.
+- Review fixes (Claude R1, PR #7):
+  - In combat, isActive true with isOnGCD true ("gcd") no longer counts as
+    ready for a spell already on cooldown, so another cast's global cooldown
+    does not clear a running countdown or fire a false ready flash. The GCD
+    alone still never starts a countdown.
+  - If the first read after a cast is the GCD, the countdown starts from the
+    time isActive first went true, when the cooldown read follows within
+    1.6 s.
+  - A talent change clears the saved learned lengths (a respec can change
+    cooldowns), only when a tracked talent rank actually changed (R2 S1).
+  - A rank change mid-session drops the old in-memory length and loads the
+    saved length for the new rank.
+- Review fixes (Claude R2, PR #7):
+  - M1: the addon's own number is hidden only when the game's "Show numbers for
+    cooldowns" option is on (GetCVarBool("countdownForCooldowns") inside a
+    pcall). If it is off, missing or errors, the addon text stays, driven by
+    the plain clock, and the row ends on the clock as before.
+  - M2: a live row no longer ends just because the plain clock ran out. It
+    ends when the spell reads ready, or when the clock is past its end and the
+    state is not cooldown. Tests call ScanCooldowns and TickCountdowns after the
+    clock runs out.
+  - S1: on PLAYER_TALENT_UPDATE the ranks are compared with the last read, and
+    the saved learned lengths are cleared only when a tracked rank changed. A
+    first read, a login or a point in another talent keeps them.
+  - S2: new `/frf talents` prints the ranks found. Talents match by spell id
+    first (Guardian's Favor 20174, Improved Hammer of Justice 20487), then by
+    name; apostrophe variants (', the curly quotes, the accent and the
+    backtick) and letter case match. Sacred Duty and Purifying Power have no
+    id yet, so they match by name.
+  - S3: talents are read only on PLAYER_ENTERING_WORLD, SPELLS_CHANGED,
+    PLAYER_TALENT_UPDATE and TRAIT_CONFIG_UPDATED, not on roster updates.
+    TRAIT_CONFIG_UPDATED is registered through pcall, so a client without it
+    still loads.
+  - S4: the duration object also goes on the icon's own swipe (pcall; the plain
+    start and length stay as the fallback).
+  - N1: the type check on the duration object happens inside the pcall.
+  - N2: a talent-adjusted base is rounded to whole seconds (Exorcism 12 and
+    10, Holy Wrath 50 and 40).
+  - N3: the live widget is the icon size (48) and centered on the old text
+    spot, so the game's number is readable. Check its size in game.
+  - N4: a GCD start time older than the 1.6 s backdate window is replaced, so
+    another spell's GCD cannot backdate a later cooldown.
+- Review fixes (Claude R3, PR #7):
+  - M1: a live row past the end of the plain clock is no longer ended by a
+    global cooldown read on the per-second tick. A "gcd" read counts as
+    cooldown there, the same as the scan path. A ready or unreadable state
+    still ends it.
+  - S1: a talent change is counted only after at least one tracked rank was
+    read above 0. If the login read finds the tree with every tracked rank
+    still at 0, the real ranks arriving later do not wipe the saved lengths.
+  - S2: the rank 2 and 3 talent spell ids are added (Guardian's Favor 20175;
+    Improved Hammer of Justice 20488 and 20489).
+  - N1: SPELLS_CHANGED no longer reads the talent tree. Talents are read on
+    login (PLAYER_ENTERING_WORLD), PLAYER_TALENT_UPDATE and
+    TRAIT_CONFIG_UPDATED.
+  - N2: a comment in RelayoutCountdowns says why only the first return of
+    ApplyLive is used.
+  - N3: the /frf talents report reads the tracked ranks once.
+- Review fixes (Claude R4, PR #7):
+  - M1: taking a cooldown talent you did not have (for example Guardian's
+    Favor 0 to 2) clears the saved cooldown lengths again. The login guard
+    now skips the change check only when the previous read had no points
+    spent anywhere in the tree (tree not loaded yet), not whenever the
+    tracked talents were all 0. An empty login read followed by the real
+    ranks still keeps the saved lengths.
+  - N1: a test checks that first pick.
+- Review fixes (Claude R5, PR #7):
+  - S1: the login guard counts a talent node as spent by ranksPurchased where
+    the game gives that field, and by currentRank otherwise. A free or granted
+    node (rank 1, nothing bought) no longer makes the tree count as loaded, so
+    the real ranks arriving after such a login read do not clear the saved
+    lengths.
+  - S2: the first line of /frf talents also says "points spent: yes" or
+    "points spent: no".
+  - N1: README wording: "When the "Show numbers for cooldowns" game option is
+    on, the live numbers show".
+
 ## 0.6.13 (cooldown countdown after you cast)
 
 - A spell you ticked in `/frf flash` shows its icon and the seconds left as

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.13 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.15 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.13"
+F.VERSION = "0.6.15"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -923,6 +923,19 @@ local function HandleSlash(msg)
         end
         return
     end
+    -- 0.6.15: range checks. "/frf range" prints every raw reading.
+    if cmd == "range" or string.sub(cmd, 1, 6) == "range " then
+        if F.RangeCommand then
+            F.RangeCommand(string.sub(cmd, 7))
+        end
+        return
+    end
+    if cmd == "talents" then
+        if F.PrintTalents then
+            F.PrintTalents()
+        end
+        return
+    end
     if cmd == "log" then
         PrintLog()
         return
@@ -1034,6 +1047,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- frames are hidden. Off (the master switch) registers nothing.
         if F.ApplyFlashEvents then
             F.ApplyFlashEvents()
+        end
+        -- 0.6.15: range checks have their own switches and event frame; off
+        -- (the default) creates and registers nothing.
+        if F.RangeStart then
+            F.RangeStart()
         end
         -- 0.5.0: secure toggle buttons (Pinned only / in-combat show and hide).
         -- 0.6.4: also the minimap icon's secure left-click (on by default).

@@ -23,15 +23,21 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 -- Paladin cooldowns. ids: every rank, highest first. on: default toggle.
--- cd: base cooldown in seconds on WoW Forever / Classic, used when combat
--- hides the real duration. A plain duration seen out of combat replaces it.
+-- cd: base cooldown in seconds on WoW Forever, used when combat hides the
+-- real duration. A plain duration seen out of combat replaces it, and that
+-- learned length is saved per character (db.flash.learned, 0.6.14).
+-- 0.6.14: checked against WoW Forever data on Dec 13, 2026 (Wowhead Forever
+-- spell tooltips, nether.wowhead.com/tooltip/spell/<id>?dataEnv=16, and
+-- theforeverera.com/en/spells/paladin/<spell>/). Holy Shock 10 (was 30; Forever
+-- adds rank 1, spell 1311606), Lay on Hands 1200 (was 3600), Blessing of
+-- Freedom 20 (was 25).
 F.FLASH_SPELLS = {
     PALADIN = {
-        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473 }, on = true, cd = 30 },
+        { key = "holyshock", name = "Holy Shock", ids = { 20930, 20929, 20473, 1311606 }, on = true, cd = 10 },
         { key = "divinefavor", name = "Divine Favor", ids = { 20216 }, on = true, cd = 120 },
-        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false, cd = 3600 },
+        { key = "layonhands", name = "Lay on Hands", ids = { 10310, 2800, 633 }, on = false, cd = 1200 },
         { key = "bop", name = "Blessing of Protection", ids = { 10278, 5599, 1022 }, on = false, cd = 300 },
-        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false, cd = 25 },
+        { key = "freedom", name = "Blessing of Freedom", ids = { 1044 }, on = false, cd = 20 },
         { key = "divineshield", name = "Divine Shield", ids = { 1020, 642 }, on = false, cd = 300 },
         { key = "divineprotection", name = "Divine Protection", ids = { 5573, 498 }, on = false, cd = 300 },
         { key = "hammerofjustice", name = "Hammer of Justice", ids = { 10308, 5589, 5588, 853 }, on = false, cd = 60 },
@@ -224,19 +230,38 @@ function F.RefreshFlashSpells()
         local key = list[i].key
         local row = Resolve(list[i])
         local old = prev[key]
+        -- N4 (Claude R1): a new rank mid-session drops the old in-memory
+        -- length, so the saved length for the new rank can be loaded below.
+        local rankChanged = type(old) == "table" and old.id ~= nil and row.id ~= nil and old.id ~= row.id
         if type(old) == "table" then
-            if type(old.plainDuration) == "number" then
+            if type(old.plainDuration) == "number" and not rankChanged then
                 row.plainDuration = old.plainDuration
+                row.plainId = old.plainId
             end
             if type(old.cdStart) == "number" then
                 row.cdStart = old.cdStart
+            end
+            if type(old.activeSince) == "number" then
+                row.activeSince = old.activeSince
+            end
+        end
+        if row.plainDuration == nil then
+            -- 0.6.14: nothing learned this session yet; use the length saved on
+            -- this character, if it was learned for the same rank.
+            local saved = F.LoadLearnedLength and F.LoadLearnedLength(key, row.id)
+            if saved then
+                row.plainDuration = saved
+                row.plainId = row.id
             end
         end
         F.flashResolved[key] = row
     end
 end
 
--- "ready" | "cooldown" | nil (cannot tell).
+-- "ready" | "cooldown" | "gcd" | nil (cannot tell).
+-- "gcd" (0.6.14 R1, Claude M1): in combat, isActive == true and isOnGCD ==
+-- true. The spell may be on its own cooldown while the global cooldown from
+-- another cast runs, so this is not treated as ready by itself.
 local function ReadState(id)
     local S = _G.C_Spell
     if type(S) ~= "table" or type(S.GetSpellCooldown) ~= "function" then
@@ -258,13 +283,31 @@ local function ReadState(id)
     -- In combat: NeverSecret fields only.
     local active = Field(info, "isActive")
     local onGCD = Field(info, "isOnGCD")
-    if active == false or onGCD == true then
+    if active == false then
+        return "ready"
+    end
+    if active == true and onGCD == true then
+        return "gcd"
+    end
+    if onGCD == true then
         return "ready"
     end
     if active == true then
         return "cooldown"
     end
     return nil
+end
+
+-- M1: "gcd" counts as the spell's own cooldown only when it was already on
+-- cooldown; otherwise it is just the global cooldown (never starts a countdown).
+local function SettleState(raw, before)
+    if raw ~= "gcd" then
+        return raw
+    end
+    if before == "cooldown" then
+        return "cooldown"
+    end
+    return "ready"
 end
 
 -- ---------------------------------------------------------------- flash frame
@@ -427,9 +470,10 @@ function F.ScanCooldowns(silent)
         local r = F.flashResolved[def.key]
         if r and r.known and F.FlashSpellOn(def.key) then
             local before = state[def.key]
-            local now = ReadState(r.id)
+            local raw = ReadState(r.id)
+            local now = SettleState(raw, before)
             if F.NoteSpellClock then
-                F.NoteSpellClock(def.key, r.id, before, now)
+                F.NoteSpellClock(def.key, r.id, before, now, raw)
             end
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
@@ -440,7 +484,7 @@ function F.ScanCooldowns(silent)
             if state[def.key] == "cooldown" then
                 anyCooldown = true
                 if inCombat and F.FlashCountdownOn() and not F.alertPreview then
-                    F.ShowSpellCountdown(def.key, r)
+                    F.ShowSpellCountdown(def.key, r, now)
                 else
                     F.HideSpellCountdown(def.key)
                 end
@@ -539,6 +583,364 @@ local function PlainCooldown(info)
     return duration, start
 end
 
+-- 0.6.14: Forever paladin talents that change a cooldown on the flash list.
+-- Sources (theforeverera.com talent pages, build 1.60.1.71346):
+--   Sacred Duty rank 1/2: Divine Shield and Divine Protection -30 s / -60 s
+--     https://theforeverera.com/en/talents/paladin/sacred-duty/
+--   Guardian's Favor rank 1/2: Blessing of Protection -60 s / -120 s
+--     https://theforeverera.com/en/talents/paladin/guardians-favor/
+--   Improved Hammer of Justice rank 1/2/3: Hammer of Justice -5 / -10 / -15 s
+--     https://theforeverera.com/en/talents/paladin/improved-hammer-of-justice/
+--   Purifying Power rank 1/2: Exorcism and Holy Wrath -17% / -33%
+--     https://theforeverera.com/en/talents/paladin/purifying-power/
+-- Improved Lay on Hands is not in the Forever trees
+-- (https://theforeverera.com/en/talents/paladin/improved-lay-on-hands/).
+-- Light's Vigil makes the next Holy Shock free; that is handled by the
+-- clear-on-ready rule, not by a length change.
+-- R2 (Claude S2): ids are the rank 1 talent spell ids where Wowhead Forever
+-- lists one (Guardian's Favor 20174, Improved Hammer of Justice 20487; no id
+-- was found for Sacred Duty or Purifying Power). An id match wins, then the
+-- name, compared without case and with any apostrophe variant treated alike.
+local TALENT_CD = {
+    divineshield = { { name = "Sacred Duty", flat = { 30, 60 } } },
+    divineprotection = { { name = "Sacred Duty", flat = { 30, 60 } } },
+    bop = { { name = "Guardian's Favor", ids = { 20174, 20175 }, flat = { 60, 120 } } },
+    hammerofjustice = { { name = "Improved Hammer of Justice", ids = { 20487, 20488, 20489 }, flat = { 5, 10, 15 } } },
+    exorcism = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
+    holywrath = { { name = "Purifying Power", pct = { 0.17, 0.33 } } },
+}
+local talentRanks = {}   -- normalized talent name -> rank last read out of combat
+local talentIds = {}     -- talent spell id -> rank last read out of combat
+local talentRead = false
+local talentAnySpent = false -- R4: the last read had at least one point spent anywhere
+local talentSource = "none"
+
+-- Lower case, and every apostrophe variant (straight, curly, grave, acute) becomes a straight one.
+local function NormName(n)
+    if type(n) ~= "string" then
+        return nil
+    end
+    n = string.lower(n)
+    n = (n:gsub("\226\128\153", "'"))
+    n = (n:gsub("\226\128\152", "'"))
+    n = (n:gsub("\194\180", "'"))
+    n = (n:gsub("`", "'"))
+    return n
+end
+
+local function PlainField(t, k)
+    if type(t) ~= "table" then
+        return nil
+    end
+    local ok, v = pcall(function()
+        return t[k]
+    end)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag == "ok" then
+        return p
+    end
+    return nil
+end
+
+local function SpellNameOf(id)
+    if type(id) ~= "number" then
+        return nil
+    end
+    local S = _G.C_Spell
+    if type(S) == "table" and type(S.GetSpellName) == "function" then
+        local ok, n = pcall(S.GetSpellName, id)
+        local p = ok and Plain(n)
+        if type(p) == "string" and p ~= "" then
+            return p
+        end
+    end
+    if type(_G.GetSpellInfo) == "function" then
+        local ok, n = pcall(_G.GetSpellInfo, id)
+        local p = ok and Plain(n)
+        if type(p) == "string" and p ~= "" then
+            return p
+        end
+    end
+    return nil
+end
+
+-- Forever (camelot) uses trait trees: the active talent config comes from
+-- C_SpecializationInfo.GetCombatConfigIDForSpecGroup(active spec group), the
+-- same call Blizzard_PlayerSpells/Camelot uses. The rank is currentRank.
+local function ReadTraitRanks(out, ids)
+    local SI, T = _G.C_SpecializationInfo, _G.C_Traits
+    if type(SI) ~= "table" or type(T) ~= "table" then
+        return false
+    end
+    if type(SI.GetCombatConfigIDForSpecGroup) ~= "function" or type(T.GetConfigInfo) ~= "function"
+        or type(T.GetTreeNodes) ~= "function" or type(T.GetNodeInfo) ~= "function"
+        or type(T.GetEntryInfo) ~= "function" or type(T.GetDefinitionInfo) ~= "function" then
+        return false
+    end
+    local group = 1
+    if type(SI.GetActiveSpecGroup) == "function" then
+        local ok, g = pcall(SI.GetActiveSpecGroup)
+        g = ok and Plain(g)
+        if type(g) == "number" and g >= 1 then
+            group = g
+        end
+    end
+    local ok, configID = pcall(SI.GetCombatConfigIDForSpecGroup, group)
+    configID = ok and Plain(configID)
+    if type(configID) ~= "number" then
+        return false
+    end
+    local okc, config = pcall(T.GetConfigInfo, configID)
+    local trees = okc and PlainField(config, "treeIDs")
+    if type(trees) ~= "table" then
+        return false
+    end
+    local found = false
+    local spent = false
+    for ti = 1, #trees do
+        local treeID = Plain(trees[ti])
+        local okn, nodes = pcall(T.GetTreeNodes, treeID)
+        if okn and type(nodes) == "table" then
+            for ni = 1, #nodes do
+                local nodeID = Plain(nodes[ni])
+                local oki, node = pcall(T.GetNodeInfo, configID, nodeID)
+                if oki and type(node) == "table" then
+                    local rank = PlainField(node, "currentRank")
+                    -- R4 (Claude M1): any point spent anywhere means the tree is loaded.
+                    -- R5 (Claude S1): a free or granted node has currentRank above 0
+                    -- but ranksPurchased 0, so use ranksPurchased where it exists.
+                    local bought = PlainField(node, "ranksPurchased")
+                    if type(bought) ~= "number" then
+                        bought = rank
+                    end
+                    if type(bought) == "number" and bought > 0 then
+                        spent = true
+                    end
+                    local entries = PlainField(node, "entryIDs")
+                    local active = PlainField(node, "activeEntry")
+                    local entryID = PlainField(active, "entryID")
+                    if entryID == nil and type(entries) == "table" then
+                        entryID = Plain(entries[1])
+                    end
+                    if type(entryID) == "number" then
+                        local oke, entry = pcall(T.GetEntryInfo, configID, entryID)
+                        local defID = oke and PlainField(entry, "definitionID")
+                        if type(defID) == "number" then
+                            local okd, def = pcall(T.GetDefinitionInfo, defID)
+                            local name = okd and PlainField(def, "overrideName")
+                            if type(name) ~= "string" or name == "" then
+                                name = okd and SpellNameOf(PlainField(def, "spellID"))
+                            end
+                            local spellId = okd and PlainField(def, "spellID")
+                            if type(name) == "string" and type(rank) == "number" then
+                                out[NormName(name)] = rank
+                                if type(spellId) == "number" then
+                                    ids[spellId] = rank
+                                end
+                                found = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return found, spent
+end
+
+-- Fallback: the classic tab/index talent API, by name.
+local function ReadClassicTalentRanks(out)
+    local getInfo = _G.GetTalentInfo
+    local CSI = _G.C_SpecializationInfo
+    local found = false
+    local spent = false
+    for tab = 1, 3 do
+        local misses = 0
+        for idx = 1, 40 do
+            local name, rank
+            if type(getInfo) == "function" then
+                local ok, n, _, _, _, r = pcall(getInfo, tab, idx)
+                if ok then
+                    name, rank = Plain(n), Plain(r)
+                end
+            elseif type(CSI) == "table" and type(CSI.GetTalentInfo) == "function" then
+                local ok, info = pcall(CSI.GetTalentInfo, { specializationIndex = tab, talentIndex = idx })
+                if ok and type(info) == "table" then
+                    name, rank = PlainField(info, "name"), PlainField(info, "rank")
+                end
+            end
+            if type(name) == "string" and name ~= "" then
+                misses = 0
+                if type(rank) == "number" then
+                    out[NormName(name)] = rank
+                    found = true
+                    if rank > 0 then
+                        spent = true -- R4 (Claude M1)
+                    end
+                end
+            else
+                misses = misses + 1
+                if misses >= 3 then
+                    break
+                end
+            end
+        end
+    end
+    return found, spent
+end
+
+-- Read talent ranks out of combat only. In combat the last read stays.
+function F.RefreshTalentRanks()
+    if InCombat() then
+        return false
+    end
+    local out, ids = {}, {}
+    local source = "trait"
+    local ok, spent = ReadTraitRanks(out, ids)
+    if not ok then
+        out, ids = {}, {}
+        source = "classic"
+        ok, spent = ReadClassicTalentRanks(out)
+    end
+    if ok then
+        talentRanks = out
+        talentIds = ids
+        talentRead = true
+        talentSource = source
+        talentAnySpent = spent == true
+    end
+    return ok
+end
+
+-- Rank of one talent: by spell id when ids are given and one matches, else by name.
+function F.TalentRank(name, ids)
+    if type(ids) == "table" then
+        for i = 1, #ids do
+            local r = talentIds[ids[i]]
+            if type(r) == "number" then
+                return r > 0 and r or 0
+            end
+        end
+    end
+    local r = talentRanks[NormName(name)]
+    if type(r) == "number" and r > 0 then
+        return r
+    end
+    return 0
+end
+
+-- The ranks of the talents that change a cooldown here, by display name.
+local function TrackedRanks()
+    local out = {}
+    for _, mods in pairs(TALENT_CD) do
+        for i = 1, #mods do
+            out[mods[i].name] = F.TalentRank(mods[i].name, mods[i].ids)
+        end
+    end
+    return out
+end
+
+-- /frf talents: what was read, so a name that does not match shows up.
+function F.TalentReport()
+    local lines = {}
+    local count = 0
+    for _ in pairs(talentRanks) do
+        count = count + 1
+    end
+    -- R5 (Claude S2): show whether the last read found points spent.
+    lines[1] = string.format("talents read: %s (source: %s, %d named talents found, points spent: %s)",
+        talentRead and "yes" or "no", talentSource, count, talentAnySpent and "yes" or "no")
+    -- R3 (Claude N3): read the tracked ranks once.
+    local ranks = TrackedRanks()
+    local names = {}
+    for name in pairs(ranks) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    for i = 1, #names do
+        lines[#lines + 1] = string.format("%s: rank %d", names[i], ranks[names[i]])
+    end
+    return lines
+end
+
+function F.PrintTalents()
+    if F.RefreshTalentRanks then
+        F.RefreshTalentRanks()
+    end
+    local lines = F.TalentReport()
+    for i = 1, #lines do
+        print("Forever Raid Frames: " .. lines[i])
+    end
+end
+
+-- R2 (Claude S1, S3): read the talents on the four talent events only. True
+-- when a tracked rank changed since the last read (a first read is not a change).
+function F.ReadTalentsChanged()
+    local had = talentRead
+    local before = TrackedRanks()
+    local spentBefore = talentAnySpent
+    local ok = F.RefreshTalentRanks()
+    if not ok or not had then
+        return false
+    end
+    -- R4 (Claude R4 M1, narrowing R3 S1): a login read can come back before the
+    -- trait data loads, with no point spent anywhere. Skip the change check
+    -- only then. If the previous read had points spent but no tracked talent,
+    -- a first pick of a tracked talent is a real change and clears the lengths.
+    if not spentBefore then
+        return false
+    end
+    local after = TrackedRanks()
+    for name, rank in pairs(after) do
+        if before[name] ~= rank then
+            return true
+        end
+    end
+    return false
+end
+
+function F.TalentsRead()
+    return talentRead
+end
+
+-- Base cooldown after the talents that change it (never below 0).
+function F.TalentCooldown(key, base)
+    local mods = TALENT_CD[key]
+    if not mods or type(base) ~= "number" then
+        return base
+    end
+    local cd = base
+    for i = 1, #mods do
+        local m = mods[i]
+        local rank = F.TalentRank(m.name, m.ids)
+        if rank > 0 then
+            if m.flat then
+                local v = m.flat[math.min(rank, #m.flat)]
+                if type(v) == "number" then
+                    cd = cd - v
+                end
+            end
+            if m.pct then
+                local v = m.pct[math.min(rank, #m.pct)]
+                if type(v) == "number" then
+                    cd = cd * (1 - v)
+                end
+            end
+        end
+    end
+    if cd ~= base then
+        -- R2 (Claude N2): whole seconds, so the clock never starts at 10.05.
+        cd = math.floor(cd + 0.5)
+    end
+    if cd < 0 then
+        cd = 0
+    end
+    return cd
+end
+
 local function BaseCooldown(key)
     local list = F.FlashList()
     if not list then
@@ -546,28 +948,132 @@ local function BaseCooldown(key)
     end
     for i = 1, #list do
         if list[i].key == key and type(list[i].cd) == "number" then
-            return list[i].cd
+            return F.TalentCooldown(key, list[i].cd)
         end
     end
     return nil
 end
 
+-- S2 (Claude R1): drop every saved and in-memory learned length.
+function F.ClearLearnedLengths()
+    local fdb = F.FlashDB and F.FlashDB()
+    if fdb then
+        fdb.learned = nil
+        if F.Save then
+            F.Save()
+        end
+    end
+    for _, row in pairs(F.flashResolved or {}) do
+        if type(row) == "table" then
+            row.plainDuration = nil
+            row.plainId = nil
+        end
+    end
+end
+
+-- 0.6.14: learned plain lengths, saved per character (SavedVariablesPerCharacter).
+-- Only a plain number read through Field() ever reaches here, so a secret
+-- duration in combat is never stored. Each entry keeps the spell id it was
+-- learned for, so a new rank (a different cooldown) does not reuse it.
+local LEARNED_MAX = 4 * 3600
+
+local function LearnedTable(create)
+    local fdb = F.FlashDB and F.FlashDB()
+    if not fdb then
+        return nil
+    end
+    if type(fdb.learned) ~= "table" then
+        if not create then
+            return nil
+        end
+        fdb.learned = {}
+    end
+    return fdb.learned
+end
+
+local function GoodLength(v)
+    return type(v) == "number" and v == v and v > GCD_MAX and v <= LEARNED_MAX
+end
+
+function F.LoadLearnedLength(key, id)
+    local t = LearnedTable(false)
+    local e = t and t[key]
+    if type(e) ~= "table" or not GoodLength(e.len) then
+        return nil
+    end
+    if id ~= nil and e.id ~= nil and e.id ~= id then
+        return nil
+    end
+    return e.len
+end
+
+function F.SaveLearnedLength(key, id, len)
+    local p = Plain(len)
+    if not GoodLength(p) then
+        return false
+    end
+    local pid = Plain(id)
+    local t = LearnedTable(true)
+    if not t then
+        return false
+    end
+    local e = t[key]
+    if type(e) == "table" and e.len == p and e.id == pid then
+        return false
+    end
+    t[key] = { len = p, id = pid }
+    if F.Save then
+        F.Save()
+    end
+    return true
+end
+
 -- Remember a plain length, and the moment a cooldown starts, without reading
 -- a secret duration or start. Combat uses this plain pair.
-function F.NoteSpellClock(key, id, before, nowState)
+local GCD_BACKDATE = 1.6 -- S1: a GCD seen first can delay the cooldown read by at most this
+
+function F.NoteSpellClock(key, id, before, nowState, rawState)
     local resolved = F.flashResolved and F.flashResolved[key]
     if not resolved then
         return
+    end
+    -- S1 (Claude R1): remember when isActive first went true on the GCD, so a
+    -- cooldown read that comes one GCD later starts from the cast.
+    if rawState == "gcd" and nowState ~= "cooldown" then
+        -- R2 (Claude N4): the GCD of another spell looks the same, so a value
+        -- older than one backdate window (a missed ready read) is replaced,
+        -- which keeps the backdate to at most GCD_BACKDATE seconds.
+        local t0 = Now()
+        local old = resolved.activeSince
+        if type(old) ~= "number" or (type(t0) == "number" and t0 - old > GCD_BACKDATE) then
+            resolved.activeSince = t0
+        end
     end
     local duration, start = PlainCooldown(CooldownInfo(id))
     local plain = type(duration) == "number" and duration > GCD_MAX and type(start) == "number"
     if type(duration) == "number" and duration > GCD_MAX then
         resolved.plainDuration = duration
+        resolved.plainId = id
+        if F.SaveLearnedLength then
+            F.SaveLearnedLength(key, id, duration)
+        end
     end
     if nowState == "ready" then
         resolved.cdStart = nil
+        if rawState ~= "gcd" then
+            resolved.activeSince = nil
+        end
     elseif nowState == "cooldown" and before ~= "cooldown" then
-        resolved.cdStart = plain and start or Now()
+        local t = Now()
+        local since = resolved.activeSince
+        if plain then
+            resolved.cdStart = start
+        elseif type(since) == "number" and type(t) == "number" and t >= since and t - since <= GCD_BACKDATE then
+            resolved.cdStart = since
+        else
+            resolved.cdStart = t
+        end
+        resolved.activeSince = nil
     elseif plain then
         resolved.cdStart = start
     end
@@ -575,9 +1081,23 @@ end
 
 local function ClockLength(key, resolved)
     if resolved and type(resolved.plainDuration) == "number" and resolved.plainDuration > GCD_MAX then
-        return resolved.plainDuration
+        -- A length learned for another rank of the same spell is not used.
+        if not (resolved.plainId ~= nil and resolved.id ~= nil and resolved.plainId ~= resolved.id) then
+            return resolved.plainDuration
+        end
     end
     return BaseCooldown(key)
+end
+
+-- 0.6.14: the row also ends whenever the spell reads ready, even if the plain
+-- clock still shows time left. Only "ready" counts: "gcd" (isActive true and
+-- isOnGCD true) does not end a running row (Claude R1, M1).
+local function ReadsReady(key)
+    local resolved = F.flashResolved and F.flashResolved[key]
+    if not resolved or not resolved.known or resolved.id == nil then
+        return false
+    end
+    return ReadState(resolved.id) == "ready"
 end
 
 local function EnsureHolder()
@@ -644,7 +1164,128 @@ local function PlaceCountdownHolder()
     end
 end
 
+-- ---------------------------------------------------------------- live cooldown numbers (0.6.14)
+-- In combat startTime and duration are secret, so the plain clock can be off.
+-- Forever 1.60.1 (Gethe/wow-ui-source, branch forever, 1.60.1.71346) has
+-- C_Spell.GetSpellCooldownDuration(spellID, ignoreGCD), which returns a
+-- LuaDurationObject and is not marked secret, and
+-- Cooldown:SetCooldownFromDurationObject(duration, clearIfZero). The Cooldown
+-- widget then draws its own countdown numbers, so the addon never reads the
+-- time. ElvUI's Forever build (Interface 16001, tukui-org/ElvUI) sets action
+-- button cooldowns this way (LibActionButton-1.0). The addon passes the
+-- duration object straight to the widget and never compares it or does math
+-- on it. Every call is in pcall. When the API is missing or a call fails, the
+-- plain clock text stays.
+local function LiveCooldownAPI()
+    local S = _G.C_Spell
+    return type(S) == "table" and type(S.GetSpellCooldownDuration) == "function"
+end
+
+local function EnsureLiveCooldown(frame)
+    if not frame then
+        return nil
+    end
+    if frame.live then
+        return frame.live
+    end
+    local ok, live = pcall(CreateFrame, "Cooldown", nil, frame)
+    if not ok or not live or type(live.SetCooldownFromDurationObject) ~= "function" then
+        return nil
+    end
+    -- R2 (Claude N3): the game scales its number to the widget, so the widget is
+    -- icon sized and centered on the old text spot. Check the size in game.
+    pcall(live.SetSize, live, CD_ICON, CD_ICON)
+    pcall(live.SetPoint, live, "CENTER", frame.text or frame.icon or frame, "CENTER", 0, 0)
+    if live.SetDrawSwipe then
+        pcall(live.SetDrawSwipe, live, false)
+    end
+    if live.SetDrawEdge then
+        pcall(live.SetDrawEdge, live, false)
+    end
+    if live.SetDrawBling then
+        pcall(live.SetDrawBling, live, false)
+    end
+    if live.SetHideCountdownNumbers then
+        pcall(live.SetHideCountdownNumbers, live, false)
+    end
+    pcall(live.Hide, live)
+    frame.live = live
+    return live
+end
+
+local function StopLive(frame)
+    if frame and frame.live then
+        if frame.live.Clear then
+            pcall(frame.live.Clear, frame.live)
+        end
+        pcall(frame.live.Hide, frame.live)
+    end
+    if frame and frame.text then
+        pcall(frame.text.Show, frame.text)
+    end
+end
+
+-- R2 (Claude M1): the game draws a Cooldown widget's number only when its
+-- "Show numbers for cooldowns" option (countdownForCooldowns) is on.
+local function CountNumbersOn()
+    if type(_G.GetCVarBool) ~= "function" then
+        return false
+    end
+    local ok, v = pcall(_G.GetCVarBool, "countdownForCooldowns")
+    return ok and v == true
+end
+
+-- Put the spell's real cooldown on the row's swipe and live widget.
+-- Returns liveNumbers, swipeDone. liveNumbers is true only when the game
+-- draws the number; otherwise the addon's own text stays.
+local function ApplyLive(frame, id)
+    if not frame or id == nil or not LiveCooldownAPI() then
+        StopLive(frame)
+        return false, false
+    end
+    -- R2 (Claude N1): the type test happens inside the pcall.
+    local ok, found, dur = pcall(function()
+        local d = _G.C_Spell.GetSpellCooldownDuration(id, true)
+        local t = type(d)
+        if t == "table" or t == "userdata" then
+            return true, d
+        end
+        return false, nil
+    end)
+    if not ok or found ~= true then
+        StopLive(frame)
+        return false, false
+    end
+    -- R2 (Claude S4): the same object on the icon's swipe, so swipe and number agree.
+    local swipeDone = false
+    local swipe = frame.cd
+    if swipe and type(swipe.SetCooldownFromDurationObject) == "function" then
+        swipeDone = pcall(swipe.SetCooldownFromDurationObject, swipe, dur, true) == true
+    end
+    if not CountNumbersOn() then
+        StopLive(frame)
+        return false, swipeDone
+    end
+    local live = EnsureLiveCooldown(frame)
+    if not live then
+        StopLive(frame)
+        return false, swipeDone
+    end
+    local okSet = pcall(live.SetCooldownFromDurationObject, live, dur, true)
+    if not okSet then
+        StopLive(frame)
+        return false, swipeDone
+    end
+    pcall(live.Show, live)
+    if frame.text then
+        pcall(frame.text.Hide, frame.text)
+    end
+    return true, swipeDone
+end
+F.ApplyLiveCountdown = ApplyLive
+
 local function ClearSwipe(frame)
+    StopLive(frame)
     local cd = frame and frame.cd
     if cd and cd.SetCooldown then
         pcall(cd.SetCooldown, cd, 0, 0)
@@ -746,6 +1387,15 @@ local function RelayoutCountdowns()
         f.text:SetText(row.text or "")
         f:Show()
         row.frame = f
+        if row.live then
+            local resolved = F.flashResolved and F.flashResolved[keys[i]]
+            -- R3 (Claude N2): only the first return is used here. ApplyLive has
+            -- already put the duration object on this slot's swipe (second
+            -- return), so the plain swipe must not be applied over it.
+            row.live = ApplyLive(f, resolved and resolved.id)
+        else
+            StopLive(f)
+        end
     end
     for i = 1, #slotFrames do
         if not used[i] then
@@ -770,6 +1420,20 @@ local function RelayoutCountdowns()
     end
 end
 
+local function LiveRowEnds(key, left)
+    local resolved = F.flashResolved and F.flashResolved[key]
+    if not resolved or not resolved.known or resolved.id == nil then
+        return left <= 0
+    end
+    local st = ReadState(resolved.id)
+    if st == "ready" then
+        return true
+    end
+    -- R3 (Claude M1): "gcd" counts as cooldown, as the scan path settles it,
+    -- so a GCD read after the plain clock ran out does not end the row.
+    return left <= 0 and st ~= "cooldown" and st ~= "gcd"
+end
+
 function F.TickCountdowns()
     local now = Now()
     if not now then
@@ -779,9 +1443,19 @@ function F.TickCountdowns()
     for key, row in pairs(cdRows) do
         if type(row.endAt) == "number" then
             local left = row.endAt - now
-            if left <= 0 then
+            local liveRow = row.live and not row.preview and not row.test
+            -- A live row ends when the spell reads ready, or when the clock is past
+            -- its end and the state is not cooldown (R2, Claude M2). While it still
+            -- reads cooldown, the live widget draws the time.
+            local ends
+            if liveRow then
+                ends = LiveRowEnds(key, left)
+            else
+                ends = left <= 0 or (not row.preview and not row.test and ReadsReady(key))
+            end
+            if ends then
                 drop[#drop + 1] = key
-            elseif row.frame and row.frame.text then
+            elseif not liveRow and row.frame and row.frame.text then
                 row.frame.text:SetText(F.FormatCountdown(left))
             end
         end
@@ -878,7 +1552,8 @@ function F.ShowPreviewCountdowns()
     end)
 end
 
-function F.ShowSpellCountdown(key, resolved)
+-- state: the state ScanCooldowns just read (N3: no second GetSpellCooldown).
+function F.ShowSpellCountdown(key, resolved, state)
     if F.alertPreview or not resolved then
         return
     end
@@ -894,13 +1569,18 @@ function F.ShowSpellCountdown(key, resolved)
         return
     end
     local left = startAt + length - now
-    if left <= 0 then
+    local row = cdRows[key]
+    -- R2 (Claude M2): a live row shows the game's real time, so the plain clock
+    -- running out does not end it while the spell still reads cooldown. It ends
+    -- when the spell reads ready, or when the clock is past its end and the
+    -- state is not cooldown (for example when the state cannot be read).
+    local wasLive = row ~= nil and row.live == true and not row.preview and not row.test
+    if state == "ready" or (left <= 0 and not (wasLive and state == "cooldown")) then
         F.HideSpellCountdown(key)
         return
     end
     local text = F.FormatCountdown(left)
     local info = CooldownInfo(resolved.id)
-    local row = cdRows[key]
     if row and row.frame and not row.preview and not row.test then
         row.endAt = startAt + length
         row.name = resolved.name
@@ -909,13 +1589,24 @@ function F.ShowSpellCountdown(key, resolved)
         if row.frame.text then
             row.frame.text:SetText(text)
         end
-        ApplySwipe(row.frame, startAt, length, info)
+        local liveNow, swipeDone = ApplyLive(row.frame, resolved.id)
+        if not swipeDone then
+            ApplySwipe(row.frame, startAt, length, info)
+        end
+        row.live = liveNow
+        if left <= 0 and not liveNow then
+            F.HideSpellCountdown(key)
+        end
         return
     end
     cdRows[key] = { endAt = startAt + length, name = resolved.name, icon = resolved.icon, text = text }
     RelayoutCountdowns()
     if cdRows[key] and cdRows[key].frame then
-        ApplySwipe(cdRows[key].frame, startAt, length, info)
+        local liveNow, swipeDone = ApplyLive(cdRows[key].frame, resolved.id)
+        if not swipeDone then
+            ApplySwipe(cdRows[key].frame, startAt, length, info)
+        end
+        cdRows[key].live = liveNow
     end
 end
 
@@ -953,6 +1644,12 @@ function F.ShowTestCountdown()
     end
 end
 
+-- The frame showing one spell's countdown row, or nil (used by the tests).
+function F.CountdownRowFrame(key)
+    local row = cdRows[key]
+    return row and row.frame or nil
+end
+
 function F.CountdownShown(key)
     local row = cdRows[key]
     return row and row.frame and row.frame:IsShown()
@@ -968,6 +1665,8 @@ function F.StopCooldownFlash()
 end
 
 function F.StartCooldownFlash()
+    -- R2 (Claude S3): talents are read on the talent events, not here, because
+    -- this also runs on every roster update.
     F.RefreshFlashSpells()
     F.ScanCooldowns(true)
 end
@@ -1004,7 +1703,10 @@ local FLASH_EVENTS = {
     "PLAYER_ENTERING_WORLD",
     "GROUP_ROSTER_UPDATE",
     "RAID_ROSTER_UPDATE",
+    "PLAYER_TALENT_UPDATE", -- S2: a respec can change cooldowns
 }
+-- Registered with pcall: a client without this event must not stop the rest.
+local OPTIONAL_EVENTS = { "TRAIT_CONFIG_UPDATED" }
 
 local function ClassHasAlerts()
     local spells = F.FlashList and F.FlashList()
@@ -1027,12 +1729,18 @@ function F.ApplyFlashEvents()
             for i = 1, #FLASH_EVENTS do
                 flashEv:RegisterEvent(FLASH_EVENTS[i])
             end
+            for i = 1, #OPTIONAL_EVENTS do
+                pcall(flashEv.RegisterEvent, flashEv, OPTIONAL_EVENTS[i])
+            end
             if flashEv.RegisterUnitEvent then
                 flashEv:RegisterUnitEvent("UNIT_AURA", "player")
             else
                 flashEv:RegisterEvent("UNIT_AURA")
             end
             flashEventsOn = true
+        end
+        if F.RefreshTalentRanks then
+            F.RefreshTalentRanks()
         end
         F.StartCooldownFlash()
         if F.ScanProcs then
@@ -1096,13 +1804,41 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         if F.ClearAuraBlock then
             F.ClearAuraBlock()
         end
+        local changed = F.ReadTalentsChanged()
+        F.StartCooldownFlash()
+        if changed and F.ClearLearnedLengths then
+            F.ClearLearnedLengths()
+        end
+        if F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    -- R3 (Claude N1): SPELLS_CHANGED no longer walks the talent tree; the
+    -- talent events and PLAYER_ENTERING_WORLD do.
+    if event == "SPELLS_CHANGED" then
         F.StartCooldownFlash()
         if F.ScanProcs then
             F.ScanProcs()
         end
         return
     end
-    if event == "SPELLS_CHANGED" or event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+    if event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
+        -- R2 (Claude S1): the saved lengths are dropped only when a rank that
+        -- changes a cooldown really changed. This event also fires at login
+        -- and when a talent point is gained, which must not wipe them.
+        local changed = F.ReadTalentsChanged()
+        F.StartCooldownFlash()
+        -- After the refresh, which carries in-memory lengths over.
+        if changed and F.ClearLearnedLengths then
+            F.ClearLearnedLengths()
+        end
+        if event == "SPELLS_CHANGED" and F.ScanProcs then
+            F.ScanProcs()
+        end
+        return
+    end
+    if event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
         F.StartCooldownFlash()
         if F.ScanProcs then
             F.ScanProcs()
