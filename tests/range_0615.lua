@@ -838,12 +838,51 @@ ck(ev._scripts.OnUpdate ~= nil, "R2 N3: a member resurrected (UNIT_HEALTH) resta
 dead = true
 TIME = 2002
 ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
-ck(ev._scripts.OnUpdate == nil, "R2 N3: dead again stops it")
+-- Claude R3 M1: a member event while the ticker runs reads nothing; the
+-- next ticker tick sees the death and stops it.
+ck(ev._scripts.OnUpdate ~= nil, "R3 M1: UNIT_HEALTH while running does not read")
+if ev._scripts.OnUpdate then ev._scripts.OnUpdate(ev, 0.5) end
+ck(ev._scripts.OnUpdate == nil, "R2 N3: dead again stops it on the next tick")
 dead = false
 TIME = 2003
 ev._scripts.OnEvent(ev, "UNIT_CONNECTION", "party1")
 ck(ev._scripts.OnUpdate ~= nil, "R2 N3: a member back online (UNIT_CONNECTION) restarts the ticker")
 ]]), "R2 N3 restart child process passed")
+    check(child([[
+F.db.range = { players = true, locked = true }
+function GetNumGroupMembers() return 2 end
+UNITS.party1 = true
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+ck(ev._scripts.OnUpdate ~= nil and F.rangeRunning == true, "R3 M1 setup: ticker running")
+TIME = 3000
+local t0 = F.rangeTicks or 0
+for i = 1, 60 do
+    TIME = 3000 + i / 60
+    ev._scripts.OnEvent(ev, "UNIT_HEALTH", (i % 2 == 0) and "raid7" or "nameplate3")
+end
+ck((F.rangeTicks or 0) - t0 == 0, "R3 M1: 60 UNIT_HEALTH events over 1 s with the ticker running add 0 readings, got " .. ((F.rangeTicks or 0) - t0))
+]]), "R3 M1 stream child process passed")
+    check(child([[
+F.db.range = { players = true, locked = true }
+function GetNumGroupMembers() return 2 end
+UNITS.party1 = true
+local dead = true
+function UnitIsDeadOrGhost(u) return u == "party1" and dead end
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+ck(ev._scripts.OnUpdate == nil, "R3 M1 setup: only other member dead, ticker stopped")
+dead = false
+TIME = 4000
+ev._scripts.OnEvent(ev, "UNIT_HEALTH", "nameplate2")
+ck(ev._scripts.OnUpdate == nil, "R3 M1: a nameplate UNIT_HEALTH does not restart the stopped ticker")
+TIME = 4001
+local okS = pcall(function() ev._scripts.OnEvent(ev, "UNIT_HEALTH", nil) end)
+ck(okS and ev._scripts.OnUpdate == nil, "R3 M1: a nil unit token is ignored without error")
+TIME = 4002
+ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
+ck(ev._scripts.OnUpdate ~= nil, "R3 M1: a stopped ticker still restarts on UNIT_HEALTH after the dead member is rezzed")
+]]), "R3 M1 restart child process passed")
 end
 io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

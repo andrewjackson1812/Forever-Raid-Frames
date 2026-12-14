@@ -50,10 +50,21 @@
   also read boss-like nameplates (plate events only while the boss indicator
   is on). Boss emotes and whispers are chat events and never needed a target.
 - Tests: tests/boss_untargeted_0615.lua (new).
-- Claude R2 review fixes (PR #8; Claude reviewed commit 6707103 = local b8bfb09):
+- Claude R3 review fixes (PR #8; Claude reviewed commit 1512558):
+  - M1: UNIT_HEALTH / UNIT_CONNECTION while the range ticker runs read
+    nothing (they only restart a stopped ticker), and units other than the
+    player, party or raid are ignored. Before, a stream of health events
+    added readings on top of the 0.5 s ticker.
+  - S1: PlateBossLike reads UnitClassification once.
+  - N1: see the R2 M1 note above.
+  - N2: HANDOFF explains why target / focus keep the looser skull-level rule.
+  - N3: the R2 commit is named by its pushed hash 1512558.
+- Claude R2 review fixes (PR #8; Claude reviewed commit 6707103):
   - M1: a hostile target that is not boss-like (an Onyxia whelp) is listed
     after the boss nameplates, so the range box main line stays on the boss.
-    Its own plate is still folded into the target entry.
+    A guard also folds its own plate into the target entry; that case
+    should not come up in game, because a plate only lists when it is
+    boss-like (Claude R3 N1).
   - M2: a nameplate added mid-cast while the same unit is already shown from
     target, focus or boss1-boss5 does not catch up, so the cast shows once.
     An unknown (secret) UnitIsUnit answer also skips the catch-up.

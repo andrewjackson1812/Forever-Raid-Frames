@@ -916,7 +916,28 @@ function F.RangeApply()
     end
     if not evFrame then
         evFrame = CreateFrame("Frame", "ForeverRaidFramesRangeEvents", UIParent)
-        evFrame:SetScript("OnEvent", function()
+        evFrame:SetScript("OnEvent", function(_, event, unit)
+            -- Claude R3 M1: UNIT_HEALTH fires for every unit, many times a second
+            -- in a raid. The member events only restart a stopped ticker, so
+            -- while it runs they read nothing. Units other than the player,
+            -- party or raid are ignored; a secret unit token never errors.
+            if event == "UNIT_HEALTH" or event == "UNIT_CONNECTION" then
+                if F.rangeRunning then
+                    return
+                end
+                if type(unit) ~= "string" then
+                    return
+                end
+                if _G.issecretvalue and _G.issecretvalue(unit) == true then
+                    return
+                end
+                local ok, member = pcall(function()
+                    return unit == "player" or unit:sub(1, 5) == "party" or unit:sub(1, 4) == "raid"
+                end)
+                if not ok or not member then
+                    return
+                end
+            end
             F.RangeRefresh()
         end)
         F.rangeEventFrame = evFrame

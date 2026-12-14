@@ -1489,10 +1489,12 @@ end
 -- above you", so a plate is boss-like only when it is a world boss, or skull
 -- level and elite. Target / focus keep BossLike.
 local function PlateBossLike(unit)
-    if PlainCall(_G.UnitClassification, unit) == "worldboss" then
+    -- Claude R3 S1: read the classification once.
+    local class = PlainCall(_G.UnitClassification, unit)
+    if class == "worldboss" then
         return true
     end
-    return PlainCall(_G.UnitLevel, unit) == -1 and PlainCall(_G.UnitClassification, unit) == "elite"
+    return PlainCall(_G.UnitLevel, unit) == -1 and class == "elite"
 end
 
 -- A bossN slot (and, with includePlates, a nameplate slot) that started this
