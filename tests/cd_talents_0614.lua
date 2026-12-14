@@ -578,5 +578,20 @@ check(F.db.flash.learned ~= nil, "R5 S1: real ranks after a login read with only
 check(F.TalentReport()[1]:find("points spent: yes", 1, true) ~= nil, "R5 S2: once the real ranks load, the report says points spent: yes")
 _G.__freeNode = false
 
+-- R6 N1: the fallback still works for nodes with no ranksPurchased field.
+F = loadAddon()
+F.InitDB()
+F.started = true
+_G.__noPurchased = true
+rankOf = { ["Holy Shock"] = 1, ["Guardian's Favor"] = 2 }
+F.SetFlashEnabled(true)
+local evN = F.cooldownEventFrame
+evN:GetScript("OnEvent")(evN, "PLAYER_ENTERING_WORLD")
+check(F.TalentReport()[1]:find("points spent: yes", 1, true) ~= nil, "R6 N1: nodes with no ranksPurchased fall back to currentRank, points spent: yes, got " .. tostring(F.TalentReport()[1]))
+rankOf = {}
+evN:GetScript("OnEvent")(evN, "TRAIT_CONFIG_UPDATED")
+check(F.TalentReport()[1]:find("points spent: no", 1, true) ~= nil, "R6 N1: nodes with no ranksPurchased and rank 0 say points spent: no, got " .. tostring(F.TalentReport()[1]))
+_G.__noPurchased = false
+
 io.stdout:write(string.format("cd_talents_0614: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

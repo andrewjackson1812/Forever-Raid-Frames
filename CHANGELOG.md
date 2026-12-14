@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.6.14 (cooldown countdown fixes)
+- Claude R6 test nit N1: tests/cd_talents_0614.lua gives ordinary mock
+  nodes ranksPurchased equal to their rank (the real-game path), keeps the
+  free-node and no-ranksPurchased fallback cases, and checks the fallback.
 
 - Holy Shock base cooldown 30 -> 10 (WoW Forever: every rank is 10 sec).
 - Lay on Hands base cooldown 3600 -> 1200 (Forever: 20 min). Blessing of
