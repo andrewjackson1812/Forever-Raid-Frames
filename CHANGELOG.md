@@ -50,6 +50,14 @@
   also read boss-like nameplates (plate events only while the boss indicator
   is on). Boss emotes and whispers are chat events and never needed a target.
 - Tests: tests/boss_untargeted_0615.lua (new).
+- Claude R4 review fixes (PR #8; Claude reviewed commit 51d93e8, no must-fix):
+  - S1: the member-event filter no longer passes "player" (the count never
+    includes you) and has no per-event pcall closure; after the type and
+    issecretvalue checks it uses plain pattern checks.
+  - N2: partypetN and raidpetN no longer pass; only party1-4 / raid1-40.
+  - S2: tests/range_0615.lua runs the issecretvalue(unit) branch.
+  - N1: HANDOFF names the pushed R3 commit 51d93e8; the R4 line names no
+    local hash.
 - Claude R3 review fixes (PR #8; Claude reviewed commit 1512558):
   - M1: UNIT_HEALTH / UNIT_CONNECTION while the range ticker runs read
     nothing (they only restart a stopped ticker), and units other than the

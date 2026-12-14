@@ -883,6 +883,33 @@ TIME = 4002
 ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
 ck(ev._scripts.OnUpdate ~= nil, "R3 M1: a stopped ticker still restarts on UNIT_HEALTH after the dead member is rezzed")
 ]]), "R3 M1 restart child process passed")
+    check(child([[
+F.db.range = { players = true, locked = true }
+function GetNumGroupMembers() return 2 end
+UNITS.party1 = true
+local dead = true
+function UnitIsDeadOrGhost(u) return u == "party1" and dead end
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+ck(ev._scripts.OnUpdate == nil, "R4 setup: only other member dead, ticker stopped")
+dead = false
+local n = 0
+for _, u in ipairs({ "player", "partypet1", "raidpet7", "raid", "party", "raid7target" }) do
+    n = n + 1
+    TIME = 5000 + n
+    ev._scripts.OnEvent(ev, "UNIT_HEALTH", u)
+    ck(ev._scripts.OnUpdate == nil, "R4 S1/N2: UNIT_HEALTH for " .. u .. " does not restart the ticker")
+end
+-- R4 S2: a secret unit token (issecretvalue true) is dropped
+issecretvalue = function(v) return v == "raid7" end
+TIME = 5100
+local okS = pcall(function() ev._scripts.OnEvent(ev, "UNIT_HEALTH", "raid7") end)
+ck(okS and ev._scripts.OnUpdate == nil, "R4 S2: a secret unit token (issecretvalue) is ignored")
+issecretvalue = nil
+TIME = 5101
+ev._scripts.OnEvent(ev, "UNIT_CONNECTION", "raid7")
+ck(ev._scripts.OnUpdate ~= nil, "R4 N2: a real raidN member token still restarts the ticker")
+]]), "R4 member filter child process passed")
 end
 io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

@@ -919,8 +919,10 @@ function F.RangeApply()
         evFrame:SetScript("OnEvent", function(_, event, unit)
             -- Claude R3 M1: UNIT_HEALTH fires for every unit, many times a second
             -- in a raid. The member events only restart a stopped ticker, so
-            -- while it runs they read nothing. Units other than the player,
-            -- party or raid are ignored; a secret unit token never errors.
+            -- while it runs they read nothing. Only party1-4 and raid1-40
+            -- member tokens go on (Claude R4 S1/N2: not the player, whom the
+            -- count never includes, and not partypetN / raidpetN); a secret
+            -- unit token is dropped before any compare.
             if event == "UNIT_HEALTH" or event == "UNIT_CONNECTION" then
                 if F.rangeRunning then
                     return
@@ -931,10 +933,8 @@ function F.RangeApply()
                 if _G.issecretvalue and _G.issecretvalue(unit) == true then
                     return
                 end
-                local ok, member = pcall(function()
-                    return unit == "player" or unit:sub(1, 5) == "party" or unit:sub(1, 4) == "raid"
-                end)
-                if not ok or not member then
+                -- a plain string here, so the prefix checks cannot error
+                if not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then
                     return
                 end
             end
