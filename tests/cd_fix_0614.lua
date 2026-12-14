@@ -466,10 +466,15 @@ local onEvent = ev:GetScript("OnEvent")
 check(type(onEvent) == "function", "S2: the cooldown event frame has an OnEvent script")
 -- R2 (Claude S1): a respec that changes a tracked rank clears the saved lengths;
 -- the same event with no rank change (login, a gained point) does not.
-_G.__sdRank = 1
+-- R4 (Claude M1): start at Sacred Duty 0 again (the first-pick case the R3
+-- change hid). Another talent, Holy Shock, has a point, so the tree is loaded.
+_G.__sdRank = 0
 _G.GetTalentInfo = function(tab, idx)
     if tab == 1 and idx == 1 then
         return "Sacred Duty", 1, 1, 1, _G.__sdRank, 2
+    end
+    if tab == 1 and idx == 2 then
+        return "Holy Shock", 1, 1, 2, 1, 1
     end
     return nil
 end
@@ -483,7 +488,7 @@ _G.__sdRank = 2
 if type(onEvent) == "function" then
     onEvent(ev, "PLAYER_TALENT_UPDATE")
 end
-check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE with a changed rank clears db.flash.learned")
+check(F.db.flash.learned == nil, "S2: PLAYER_TALENT_UPDATE with a changed rank (Sacred Duty 0 -> 2, first pick) clears db.flash.learned")
 check(F.flashResolved.holyshock.plainDuration == nil, "S2: and drops the in-memory learned length")
 _G.GetTalentInfo = nil
 F.SetFlashEnabled(false)

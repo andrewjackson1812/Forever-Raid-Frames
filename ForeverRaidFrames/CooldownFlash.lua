@@ -612,6 +612,7 @@ local TALENT_CD = {
 local talentRanks = {}   -- normalized talent name -> rank last read out of combat
 local talentIds = {}     -- talent spell id -> rank last read out of combat
 local talentRead = false
+local talentAnySpent = false -- R4: the last read had at least one point spent anywhere
 local talentSource = "none"
 
 -- Lower case, and every apostrophe variant (straight, curly, grave, acute) becomes a straight one.
@@ -698,6 +699,7 @@ local function ReadTraitRanks(out, ids)
         return false
     end
     local found = false
+    local spent = false
     for ti = 1, #trees do
         local treeID = Plain(trees[ti])
         local okn, nodes = pcall(T.GetTreeNodes, treeID)
@@ -707,6 +709,10 @@ local function ReadTraitRanks(out, ids)
                 local oki, node = pcall(T.GetNodeInfo, configID, nodeID)
                 if oki and type(node) == "table" then
                     local rank = PlainField(node, "currentRank")
+                    -- R4 (Claude M1): any point spent anywhere means the tree is loaded.
+                    if type(rank) == "number" and rank > 0 then
+                        spent = true
+                    end
                     local entries = PlainField(node, "entryIDs")
                     local active = PlainField(node, "activeEntry")
                     local entryID = PlainField(active, "entryID")
@@ -736,7 +742,7 @@ local function ReadTraitRanks(out, ids)
             end
         end
     end
-    return found
+    return found, spent
 end
 
 -- Fallback: the classic tab/index talent API, by name.
@@ -744,6 +750,7 @@ local function ReadClassicTalentRanks(out)
     local getInfo = _G.GetTalentInfo
     local CSI = _G.C_SpecializationInfo
     local found = false
+    local spent = false
     for tab = 1, 3 do
         local misses = 0
         for idx = 1, 40 do
@@ -764,6 +771,9 @@ local function ReadClassicTalentRanks(out)
                 if type(rank) == "number" then
                     out[NormName(name)] = rank
                     found = true
+                    if rank > 0 then
+                        spent = true -- R4 (Claude M1)
+                    end
                 end
             else
                 misses = misses + 1
@@ -773,7 +783,7 @@ local function ReadClassicTalentRanks(out)
             end
         end
     end
-    return found
+    return found, spent
 end
 
 -- Read talent ranks out of combat only. In combat the last read stays.
@@ -783,17 +793,18 @@ function F.RefreshTalentRanks()
     end
     local out, ids = {}, {}
     local source = "trait"
-    local ok = ReadTraitRanks(out, ids)
+    local ok, spent = ReadTraitRanks(out, ids)
     if not ok then
         out, ids = {}, {}
         source = "classic"
-        ok = ReadClassicTalentRanks(out)
+        ok, spent = ReadClassicTalentRanks(out)
     end
     if ok then
         talentRanks = out
         talentIds = ids
         talentRead = true
         talentSource = source
+        talentAnySpent = spent == true
     end
     return ok
 end
@@ -863,21 +874,16 @@ end
 function F.ReadTalentsChanged()
     local had = talentRead
     local before = TrackedRanks()
+    local spentBefore = talentAnySpent
     local ok = F.RefreshTalentRanks()
     if not ok or not had then
         return false
     end
-    -- R3 (Claude S1): a login read can find the tree with every tracked rank
-    -- still 0 before the trait data loads. Until one tracked rank has been read
-    -- above 0, a later change is not counted, so it cannot wipe learned lengths.
-    local seenAny = false
-    for _, rank in pairs(before) do
-        if type(rank) == "number" and rank > 0 then
-            seenAny = true
-            break
-        end
-    end
-    if not seenAny then
+    -- R4 (Claude R4 M1, narrowing R3 S1): a login read can come back before the
+    -- trait data loads, with no point spent anywhere. Skip the change check
+    -- only then. If the previous read had points spent but no tracked talent,
+    -- a first pick of a tracked talent is a real change and clears the lengths.
+    if not spentBefore then
         return false
     end
     local after = TrackedRanks()

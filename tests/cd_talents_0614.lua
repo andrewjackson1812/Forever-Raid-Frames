@@ -386,6 +386,68 @@ F.FlashDB().learned = { divineshield = { len = 250, id = 642 } }
 rankOf = { ["Sacred Duty"] = 1, ["Guardian's Favor"] = 2 }
 onL(evL, "PLAYER_TALENT_UPDATE")
 check(F.db.flash.learned == nil, "R3 S1: a later real change (Sacred Duty 2 -> 1) still clears them")
+
+-- R4 M1 / N1: a first pick of a tracked talent from an empty tracked set, with
+-- other points spent, clears the saved lengths.
+F = loadAddon()
+F.InitDB()
+F.started = true
+rankOf = { ["Holy Shock"] = 1 }
+F.SetFlashEnabled(true)
+local evP = F.cooldownEventFrame
+local onP = evP:GetScript("OnEvent")
+onP(evP, "PLAYER_ENTERING_WORLD")
+check(F.TalentRank("Guardian's Favor") == 0, "R4 M1: no tracked talent at the start")
+F.FlashDB().learned = { bop = { len = 300, id = 1022 } }
+F.RefreshFlashSpells()
+rankOf = { ["Holy Shock"] = 1, ["Guardian's Favor"] = 2 }
+onP(evP, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned == nil, "R4 N1: a first pick (Guardian's Favor 0 -> 2) with other points spent clears the lengths")
+check(cdOf("bop") == 180, "R4 M1: Blessing of Protection then uses 180, got " .. tostring(cdOf("bop")))
+-- The same first pick with the classic GetTalentInfo fallback.
+F = loadAddon()
+F.InitDB()
+F.started = true
+local savedTraits4 = _G.C_Traits
+_G.C_Traits = nil
+_G.__gfRank = 0
+_G.GetTalentInfo = function(tab, idx)
+    if tab == 2 and idx == 1 then return "Holy Shock", 1, 2, 1, 1, 1 end
+    if tab == 2 and idx == 2 then return "Guardian's Favor", 1, 2, 2, _G.__gfRank, 2 end
+    return nil
+end
+F.SetFlashEnabled(true)
+local evC = F.cooldownEventFrame
+local onC = evC:GetScript("OnEvent")
+onC(evC, "PLAYER_ENTERING_WORLD")
+F.FlashDB().learned = { bop = { len = 300, id = 1022 } }
+_G.__gfRank = 2
+onC(evC, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned == nil, "R4 M1: classic fallback: first pick with other points spent clears the lengths")
+-- Classic fallback, empty login read (nothing spent), then the real ranks: keep.
+F = loadAddon()
+F.InitDB()
+F.started = true
+_G.__emptyLogin = true
+_G.GetTalentInfo = function(tab, idx)
+    if _G.__emptyLogin then
+        if tab == 2 and (idx == 1 or idx == 2) then return (idx == 1) and "Holy Shock" or "Guardian's Favor", 1, 2, idx, 0, 2 end
+        return nil
+    end
+    if tab == 2 and idx == 1 then return "Holy Shock", 1, 2, 1, 1, 1 end
+    if tab == 2 and idx == 2 then return "Guardian's Favor", 1, 2, 2, 2, 2 end
+    return nil
+end
+F.SetFlashEnabled(true)
+local evE = F.cooldownEventFrame
+local onE = evE:GetScript("OnEvent")
+onE(evE, "PLAYER_ENTERING_WORLD")
+F.FlashDB().learned = { bop = { len = 180, id = 1022 } }
+_G.__emptyLogin = false
+onE(evE, "PLAYER_TALENT_UPDATE")
+check(F.db.flash.learned ~= nil, "R4 M1: classic fallback: an empty login read then the real ranks keeps the lengths")
+_G.GetTalentInfo = nil
+_G.C_Traits = savedTraits4
 -- Reset for the S1 block below.
 F = loadAddon()
 F.InitDB()

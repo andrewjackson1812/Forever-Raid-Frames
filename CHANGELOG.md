@@ -91,6 +91,14 @@
   - N2: a comment in RelayoutCountdowns says why only the first return of
     ApplyLive is used.
   - N3: the /frf talents report reads the tracked ranks once.
+- Review fixes (Claude R4, PR #7):
+  - M1: taking a cooldown talent you did not have (for example Guardian's
+    Favor 0 to 2) clears the saved cooldown lengths again. The login guard
+    now skips the change check only when the previous read had no points
+    spent anywhere in the tree (tree not loaded yet), not whenever the
+    tracked talents were all 0. An empty login read followed by the real
+    ranks still keeps the saved lengths.
+  - N1: a test checks that first pick.
 
 ## 0.6.13 (cooldown countdown after you cast)
 
