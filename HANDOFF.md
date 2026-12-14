@@ -5,7 +5,7 @@ Updated Dec 13, 2026, 18:59 EST. Times are 24-hour EST.
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.14. TOC `## Version: 0.6.14`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.14 adds the optional per-character table `db.flash.learned`.
 - **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
-- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). Claude's R3 review (one must-fix, two suggestions, three nits) is fixed in the R3 commit (see the R3 section). Claude's R4 review (one must-fix, one nit) is fixed in the R4 commit (see the R4 section). It is not installed.
+- **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). Claude's R3 review (one must-fix, two suggestions, three nits) is fixed in the R3 commit (see the R3 section). Claude's R4 review (one must-fix, one nit) is fixed in the R4 commit (see the R4 section). Claude's R5 review cleared the code (no must-fix) and listed two suggestions and one nit, fixed in the R5 commit (see the R5 section). It is not installed.
 - 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
 
 ## What the addon does
@@ -109,6 +109,13 @@ Review text: Drive WoW > Claude, REVIEW_FRF_0.6.14_PR7_R4_FROM_CLAUDE.md (GitHub
 - **Test fix:** tests/cd_fix_0614.lua starts the respec test at Sacred Duty 0 again (R3 had moved it to 1), with Holy Shock rank 1 so the tree is loaded.
 - **Checked:** with the old CooldownFlash.lua from 6a578fa, the changed cd_fix_0614 fails 2 checks and cd_talents_0614 fails 2 checks.
 - **Trade-off:** a character with no talent points spent at all (below the level where talents start) that then spends its first point in a tracked talent does not get the lengths cleared by that change.
+
+### 0.6.14 review fixes (Claude R5, PR #7)
+Review text: Drive REVIEW_FRF_0.6.14_PR7_R5_FROM_CLAUDE.md (id 1ei9q3-xnZDtQNutWGsU9UhCijwEAXQpF; GitHub head d1b5b3f = local c9b8bb3). Claude found no must-fix and cleared the code, but said it is ready for Tim's in-game screenshot checks, not ready to install, until those look right. Both suggestions and the nit are fixed; nothing is installed.
+- **S1 (free talent nodes):** in ReadTraitRanks, spent uses PlainField(node, "ranksPurchased") when it is a number, else currentRank. The tracked rank itself still comes from currentRank. ranksPurchased appears in the Forever UI source (Blizzard_SharedTalentUI, Blizzard_TieredEntranceTraits). Not checked in game whether Forever's class talent nodes return it or have free nodes.
+- **S2:** F.TalentReport() first line ends with ", points spent: yes" or ", points spent: no" from talentAnySpent.
+- **N1:** README wording changed in ForeverRaidFrames/README.md and the top-level README.md.
+- **Tests:** cd_talents_0614 adds a free node to the mock tree (only while a flag is set): a login read with only that node reports points spent: no, and the real ranks arriving later keep the lengths. With CooldownFlash.lua from c9b8bb3, 4 checks fail there.
 
 ### 0.6.14 spell audit (Tim: "review all my spells make sure this is the only one")
 Checked Dec 13, 2026 against the Wowhead Forever spell tooltips (`https://nether.wowhead.com/tooltip/spell/<id>?dataEnv=16&locale=0`) and `https://theforeverera.com/en/spells/paladin/<spell>/`. The wowhead.com/forever pages themselves returned 403 to the box.
@@ -252,7 +259,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 
 ## Open items
 - 0.6.11, 0.6.12 and 0.6.13 are merged to main (PRs #4, #5 and #6); main is the installed 0.6.13.
-- 0.6.14 is in pull request #7, with Claude's R1, R2, R3 and R4 fixes applied. It is not installed. Tim's in-game check of 0.6.14: live cooldown numbers with the game's cooldown-number option on and off, the number size, and `/frf talents`.
+- 0.6.14 is in pull request #7, with Claude's R1 to R5 fixes applied. It is not installed. Tim's in-game check of 0.6.14: live cooldown numbers with the game's cooldown-number option on and off, the number size, and `/frf talents`.
 - Tim's in-game check of 0.6.11 (a raid boss emote such as a deep breath, a boss whisper, Test Emote, and Announce emotes).
 - Tim's in-game check of 0.6.12: cooldown flashes and the proc alert with the raid frames hidden, in a party or raid, in combat.
 - Tim's in-game check of 0.6.13: cast a ticked spell in a fight and watch the countdown, then use Preview and move, Save, and Cancel.

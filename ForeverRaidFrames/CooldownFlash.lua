@@ -710,7 +710,13 @@ local function ReadTraitRanks(out, ids)
                 if oki and type(node) == "table" then
                     local rank = PlainField(node, "currentRank")
                     -- R4 (Claude M1): any point spent anywhere means the tree is loaded.
-                    if type(rank) == "number" and rank > 0 then
+                    -- R5 (Claude S1): a free or granted node has currentRank above 0
+                    -- but ranksPurchased 0, so use ranksPurchased where it exists.
+                    local bought = PlainField(node, "ranksPurchased")
+                    if type(bought) ~= "number" then
+                        bought = rank
+                    end
+                    if type(bought) == "number" and bought > 0 then
                         spent = true
                     end
                     local entries = PlainField(node, "entryIDs")
@@ -844,8 +850,9 @@ function F.TalentReport()
     for _ in pairs(talentRanks) do
         count = count + 1
     end
-    lines[1] = string.format("talents read: %s (source: %s, %d named talents found)",
-        talentRead and "yes" or "no", talentSource, count)
+    -- R5 (Claude S2): show whether the last read found points spent.
+    lines[1] = string.format("talents read: %s (source: %s, %d named talents found, points spent: %s)",
+        talentRead and "yes" or "no", talentSource, count, talentAnySpent and "yes" or "no")
     -- R3 (Claude N3): read the tracked ranks once.
     local ranks = TrackedRanks()
     local names = {}

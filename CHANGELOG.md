@@ -99,6 +99,16 @@
     tracked talents were all 0. An empty login read followed by the real
     ranks still keeps the saved lengths.
   - N1: a test checks that first pick.
+- Review fixes (Claude R5, PR #7):
+  - S1: the login guard counts a talent node as spent by ranksPurchased where
+    the game gives that field, and by currentRank otherwise. A free or granted
+    node (rank 1, nothing bought) no longer makes the tree count as loaded, so
+    the real ranks arriving after such a login read do not clear the saved
+    lengths.
+  - S2: the first line of /frf talents also says "points spent: yes" or
+    "points spent: no".
+  - N1: README wording: "When the "Show numbers for cooldowns" game option is
+    on, the live numbers show".
 
 ## 0.6.13 (cooldown countdown after you cast)
 

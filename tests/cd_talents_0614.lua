@@ -190,13 +190,19 @@ _G.C_SpecializationInfo = {
 }
 _G.C_Traits = {
     GetConfigInfo = function(c) return { ID = c, treeIDs = { 5, 6, 7 } } end,
-    GetTreeNodes = function(t) if t == 5 then local n = {}; for i = 1, #TALENTS do n[i] = 100 + i end; return n end; return {} end,
+    GetTreeNodes = function(t) if t == 5 then local n = {}; for i = 1, 6 do n[i] = 100 + i end; return n end; return {} end,
     GetNodeInfo = function(c, n)
         local i = n - 100
+        if i == 6 then -- R5 S1: a free node, granted with nothing bought
+            if _G.__freeNode then
+                return { currentRank = 1, ranksPurchased = 0, entryIDs = { 206 }, activeEntry = nil }
+            end
+            return nil
+        end
         return { currentRank = rankOf[TALENTS[i].name] or 0, entryIDs = { 200 + i }, activeEntry = nil }
     end,
     GetEntryInfo = function(c, e) return { definitionID = 300 + (e - 200) } end,
-    GetDefinitionInfo = function(d) return { spellID = TALENTS[d - 300].spell } end,
+    GetDefinitionInfo = function(d) if d == 306 then return { spellID = 900006 } end; return { spellID = TALENTS[d - 300].spell } end,
 }
 _G.C_Spell.GetSpellName = function(id)
     for i = 1, #TALENTS do if TALENTS[i].spell == id then return TALENTS[i].name end end
@@ -521,6 +527,7 @@ F.RefreshTalentRanks()
 local lines = F.TalentReport()
 local joined = table.concat(lines, "\n")
 check(lines[1]:find("talents read: yes", 1, true) ~= nil, "R2 S2: the report says talents were read")
+check(lines[1]:find("points spent: yes", 1, true) ~= nil, "R5 S2: the report says points are spent, got " .. tostring(lines[1]))
 check(joined:find("Sacred Duty: rank 1", 1, true) ~= nil and joined:find("Guardian's Favor: rank 2", 1, true) ~= nil, "R2 S2: the report lists the ranks found")
 check(joined:find("Purifying Power: rank 0", 1, true) ~= nil, "R2 S2: and shows a talent with no rank as 0")
 local printed = {}
@@ -551,6 +558,25 @@ for _, id in ipairs({ 20488, 20489 }) do
 end
 TALENTS[3].name = "Improved Hammer of Justice"
 TALENTS[3].spell = 20487
+
+
+-- R5 S1: a login read with only a free node (currentRank 1, ranksPurchased 0), then the real ranks.
+F = loadAddon()
+F.InitDB()
+F.started = true
+_G.__freeNode = true
+rankOf = {}
+F.SetFlashEnabled(true)
+local evF = F.cooldownEventFrame
+local onF = evF:GetScript("OnEvent")
+onF(evF, "PLAYER_ENTERING_WORLD")
+check(F.TalentReport()[1]:find("points spent: no", 1, true) ~= nil, "R5 S1: a free node alone does not count as points spent")
+F.FlashDB().learned = { bop = { len = 180, id = 1022 } }
+rankOf = { ["Holy Shock"] = 1, ["Guardian's Favor"] = 2 }
+onF(evF, "TRAIT_CONFIG_UPDATED")
+check(F.db.flash.learned ~= nil, "R5 S1: real ranks after a login read with only a free node keep the lengths")
+check(F.TalentReport()[1]:find("points spent: yes", 1, true) ~= nil, "R5 S2: once the real ranks load, the report says points spent: yes")
+_G.__freeNode = false
 
 io.stdout:write(string.format("cd_talents_0614: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end
