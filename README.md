@@ -1,6 +1,24 @@
-# Forever Raid Frames 0.6.14
+# Forever Raid Frames 0.6.15
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.15 (8-yard range checks for bosses and players)
+
+Two new range checks, both off by default. Open them with "Range checks..." in options or `/frf range options`.
+
+- **Boss 8-yard indicator.** For your target (if it is an enemy) and the boss units boss1 to boss5, a small movable box says "inside 8" or "outside 8". With "Show bands" on it also says 0-8, 8-13 or 13+. "?" means the game gave no answer. You can have it just show the state, warn (red) when you are inside 8 yards, or warn when you are outside 8 yards, with an optional sound when a warning starts. It works in combat.
+- **Player 8-yard count (spread check).** For your party or raid, the box says how many players are within 8 yards of you, and "Mark players within 8 on the raid frames" puts a small orange dot on their squares (and on pinned frames).
+- **`/frf range`** prints every raw reading for your target, boss1 to boss5 and up to 5 group members, so you can run it at Onyxia in and out of combat and see what works. It is safe to run in combat.
+
+How it works: like DBM's boss distance, the addon asks the game whether certain items would be in range of the unit. Each item reaches a known distance (8 yards: Voodoo Charm; 13 yards: Frostwolf Muzzle), calibrated by DBM on Era and Forever to within half a yard. For players it uses the game's distance to group members when the game gives a plain, checked number, and the 8-yard item otherwise.
+
+Limits, plainly:
+- These are bands, not exact yards. The addon never knows "7.4 yards".
+- Item ranges count the boss's size. A boss with a huge hitbox like Onyxia counts as "inside 8" while you are much farther than 8 yards from her center.
+- The game blocks item range checks on friendly players in combat, so the addon skips them then. Inside raids the game usually hides player distances too, so in combat in a raid the player count can show "?". Out of combat it works.
+- None of this is tested in game yet. `/frf range` at Onyxia, in and out of combat, will show which readings Forever really gives.
+
+Slash commands: `/frf range` (readings), `/frf range options` (window), `/frf range boss on|off`, `/frf range players on|off`, `/frf range marks on|off`, `/frf range bands on|off`, `/frf range sound on|off`, `/frf range warn show|inside|outside`, `/frf range unlock`, `/frf range lock`, `/frf range reset`.
 
 ## 0.6.14 (cooldown countdown fixes)
 

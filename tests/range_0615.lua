@@ -1,0 +1,562 @@
+-- ForeverRaidFrames 0.6.15: range checks (boss 8-yard indicator, player
+-- 8-yard count, /frf range readings). Lua 5.1.
+-- Run: lua5.1 tests/range_0615.lua
+
+local ROOT = arg[0]:match("^(.*)/tests/range_0615%.lua$") or "."
+local ADDON = ROOT .. "/ForeverRaidFrames"
+
+local fails, checks = 0, 0
+local function check(cond, msg)
+    checks = checks + 1
+    if not cond then
+        fails = fails + 1
+        io.stderr:write("FAIL: " .. msg .. "\n")
+    end
+end
+
+-- ---------------------------------------------------------------- secret proxy
+-- Errors on compare, arithmetic, concat, index and tostring (like audit_0610).
+local secrets = setmetatable({}, { __mode = "k" })
+local function boom(what) return function() error("secret " .. what, 2) end end
+local secret_mt = {
+    __eq = boom("compare"), __lt = boom("compare"), __le = boom("compare"),
+    __add = boom("arithmetic"), __sub = boom("arithmetic"), __mul = boom("arithmetic"),
+    __div = boom("arithmetic"), __pow = boom("arithmetic"), __unm = boom("arithmetic"),
+    __concat = boom("concat"), __len = boom("len"), __index = boom("index"),
+    __newindex = boom("assign"), __call = boom("call"), __tostring = boom("tostring"),
+}
+local function Secret()
+    local s = setmetatable({}, secret_mt)
+    secrets[s] = true
+    return s
+end
+function _G.issecretvalue(v)
+    return secrets[v] == true
+end
+
+-- ---------------------------------------------------------------- widgets
+local created = {}
+local function widget(kind)
+    local w = { _kind = kind, _shown = false, _scripts = {}, _events = {}, _text = "" }
+    local mt = {}
+    function mt.__index(_, key)
+        if type(key) ~= "string" or not key:match("^[A-Z]") then
+            return nil
+        end
+        return function(self, a, b, c, d, e)
+            if key == "SetScript" then
+                self._scripts[a] = b
+            elseif key == "GetScript" then
+                return self._scripts[a]
+            elseif key == "Show" then
+                self._shown = true
+            elseif key == "Hide" then
+                self._shown = false
+            elseif key == "IsShown" then
+                return self._shown == true
+            elseif key == "SetText" then
+                self._text = a
+            elseif key == "GetText" then
+                return self._text
+            elseif key == "SetPoint" then
+                self._point = { a, b, c, d, e }
+            elseif key == "GetPoint" then
+                local p = self._point or {}
+                return p[1], p[2], p[3], p[4], p[5]
+            elseif key == "SetTextColor" then
+                self._color = { a, b, c, d }
+            elseif key == "EnableMouse" then
+                self._mouse = a
+            elseif key == "CreateTexture" or key == "CreateFontString" then
+                return widget(key)
+            elseif key == "RegisterEvent" or key == "RegisterUnitEvent" then
+                self._events[a] = true
+            elseif key == "UnregisterEvent" then
+                self._events[a] = nil
+            elseif key == "UnregisterAllEvents" then
+                self._events = {}
+            elseif key == "GetWidth" then
+                return 100
+            elseif key == "GetHeight" then
+                return 40
+            elseif key == "GetFrameLevel" then
+                return 1
+            end
+            return nil
+        end
+    end
+    setmetatable(w, mt)
+    return w
+end
+
+function _G.CreateFrame(kind, name)
+    local f = widget(kind)
+    f._name = name
+    if type(name) == "string" then
+        _G[name] = f
+        created[name] = (created[name] or 0) + 1
+    end
+    return f
+end
+
+_G.UIParent = _G.CreateFrame("Frame", "UIParent")
+_G.UISpecialFrames = {}
+_G.SlashCmdList = {}
+local printed = {}
+function _G.print(s) printed[#printed + 1] = tostring(s) end
+function _G.UnitClass() return "Paladin", "PALADIN" end
+function _G.IsInGroup() return _G.__group == true end
+function _G.GetTime() return _G.__time or 1000 end
+function _G.time() return 1000 end
+_G.C_Spell = { GetSpellCooldown = function() return nil end, GetSpellInfo = function() return nil end }
+_G.C_SpellBook = { IsSpellKnown = function() return false end }
+
+-- ---------------------------------------------------------------- world model
+-- units[u] = { exists, hostile, items = { [itemId] = true/false/nil/"secret"/"error" }, d2, checked, uir }
+local W = {}
+local calls = { item = {}, interact = 0, request = {}, sound = 0 }
+local function reset_world()
+    W = { lock = false, units = {}, group = 0, raid = false, pos = 1 }
+    calls = { item = {}, interact = 0, request = {}, sound = 0 }
+end
+reset_world()
+
+function _G.InCombatLockdown()
+    if W.lockSecret then return Secret() end
+    return W.lock == true
+end
+function _G.UnitExists(u) local x = W.units[u]; return x ~= nil and x.exists ~= false end
+function _G.UnitCanAttack(a, u)
+    if a ~= "player" then error("UnitCanAttack needs two unit tokens") end
+    local x = W.units[u]
+    if not x then return false end
+    if x.hostile == "secret" then return Secret() end
+    if x.hostile == "error" then error("boom") end
+    return x.hostile
+end
+function _G.UnitIsUnit(a, b)
+    local x = W.units[a]
+    return x ~= nil and x.same == b
+end
+function _G.GetNumGroupMembers() if W.groupSecret then return Secret() end return W.group end
+function _G.IsInRaid() return W.raid == true end
+function _G.UnitDistanceSquared(u)
+    local x = W.units[u]
+    if not x then return 0, false end
+    if x.d2 == "error" then error("boom") end
+    if x.d2 == "secret" then return Secret(), Secret() end
+    return x.d2 or 0, x.checked == true
+end
+function _G.UnitInRange(u)
+    local x = W.units[u]
+    if x and x.uir == "secret" then return Secret(), Secret() end
+    if x and x.uir == "error" then error("boom") end
+    return true, true
+end
+function _G.UnitPosition(u)
+    if W.pos == "secret" then return Secret() end
+    if W.pos == nil then return nil end
+    return 1, 2, 0, 1
+end
+function _G.CheckInteractDistance()
+    calls.interact = calls.interact + 1
+    error("CheckInteractDistance must not be called")
+end
+function _G.PlaySound() calls.sound = calls.sound + 1 end
+_G.C_Item = {
+    IsItemInRange = function(id, u)
+        calls.item[#calls.item + 1] = { id = id, unit = u, lock = W.lock }
+        local x = W.units[u]
+        if not x then return nil end
+        local v = x.items and x.items[id]
+        if v == "secret" then return Secret() end
+        if v == "error" then error("boom") end
+        return v
+    end,
+    RequestLoadItemDataByID = function(id) calls.request[#calls.request + 1] = id end,
+}
+
+local order = {
+    "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua",
+    "SpellBar.lua", "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "Range.lua", "Settings.lua",
+}
+for i = 1, #order do
+    local fn, err = loadfile(ADDON .. "/" .. order[i])
+    if not fn then io.stderr:write("LOAD FAIL " .. tostring(err) .. "\n"); os.exit(1) end
+    local ok, runerr = pcall(fn)
+    if not ok then io.stderr:write("RUN FAIL " .. order[i] .. " " .. tostring(runerr) .. "\n"); os.exit(1) end
+end
+local F = _G.ForeverRaidFrames
+local L = _G.ForeverRaidFrames_Layout
+F.InitDB()
+check(F.VERSION == "0.6.15", "version is 0.6.15")
+
+local function itemCallsOn(unit)
+    local n = 0
+    for i = 1, #calls.item do if calls.item[i].unit == unit then n = n + 1 end end
+    return n
+end
+
+-- ---------------------------------------------------------------- options defaults
+do
+    local d = F.RangeDefaults()
+    check(d.boss == false and d.players == false and d.marks == false and d.bands == false, "defaults: every feature off")
+    check(d.sound == false and d.warn == "show" and d.locked == true, "defaults: no sound, just show, locked")
+    F.db.range = { boss = "yes", warn = "loud", locked = 0, pos = { point = 5 } }
+    local r = F.RangeDB()
+    check(r.boss == false and r.warn == "show" and r.locked == true and r.pos == nil, "bad saved values fall back to defaults")
+    check(F.RangeOn() == false, "RangeOn is false by default")
+    F.db.range = nil
+    F.RangeStart()
+    check(created.ForeverRaidFramesRangeEvents == nil, "off: no range event frame is created at login")
+    check(created.ForeverRaidFramesRangeIndicator == nil, "off: no indicator is created at login")
+end
+
+-- ---------------------------------------------------------------- item bands
+do
+    reset_world()
+    W.units.target = { hostile = true, items = { [8149] = true } }
+    check(F.RangeBand("target", true) == "in8", "8 yd item in range: in8")
+    W.units.target.items = { [8149] = false, [17626] = true }
+    check(F.RangeBand("target", true) == "8to13", "8 out, 13 in: 8to13")
+    W.units.target.items = { [8149] = false, [17626] = false }
+    check(F.RangeBand("target", true) == "out13", "8 out, 13 out: out13")
+    W.units.target.items = { [8149] = false }
+    check(F.RangeBand("target", true) == "out8", "8 out, 13 unknown: out8")
+    calls.item = {}
+    W.units.target.items = { [8149] = false, [17626] = true }
+    check(F.RangeBand("target", false) == "out8", "bands off: 8 out is out8")
+    check(#calls.item == 1, "bands off: only the 8 yd item is checked, got " .. #calls.item)
+    W.units.target.items = { [8149] = 1 }
+    check(F.RangeBand("target", true) == "in8", "a 1 answer counts as in range")
+    W.units.target.items = { [8149] = 0, [17626] = 0 }
+    check(F.RangeBand("target", true) == "out13", "0 answers count as out of range")
+    check(F.RangeBandText("in8") == "0-8" and F.RangeBandText("8to13") == "8-13" and F.RangeBandText("out13") == "13+", "band text")
+    check(F.RangeBandText(nil) == "?", "unknown band text is ?")
+    check(F.RANGE_ITEM_8 == 8149 and F.RANGE_ITEM_13 == 17626 and #F.RANGE_ITEMS == 8, "DBM item table: 8149, 17626, 8 items")
+    local yds = {}
+    for i = 1, #F.RANGE_ITEMS do yds[#yds + 1] = F.RANGE_ITEMS[i].yd end
+    check(table.concat(yds, ",") == "8,13,23,28,33,38,48,103", "DBM classic ranges " .. table.concat(yds, ","))
+end
+
+-- ---------------------------------------------------------------- nil / unknown
+do
+    reset_world()
+    F.RangeResetRequests()
+    W.units.target = { hostile = true, items = {} }
+    local band, why = F.RangeBand("target", true)
+    check(band == nil and why == "unknown", "nil 8 yd answer: unknown")
+    check(#calls.request == 1 and calls.request[1] == 8149, "nil answer requests the item data once")
+    F.RangeBand("target", true)
+    check(#calls.request == 1, "the item data is requested only once per session")
+    W.units.target.items = { [8149] = "secret" }
+    local v, tag = F.RangeItemCheck(8149, "target")
+    check(v == nil and tag == "secret", "secret item answer is unknown")
+    W.units.target.items = { [8149] = "error" }
+    v, tag = F.RangeItemCheck(8149, "target")
+    check(v == nil and tag == "error", "an item API error is unknown")
+    local saved = _G.C_Item
+    _G.C_Item = nil
+    v, tag = F.RangeItemCheck(8149, "target")
+    check(v == nil and tag == "noapi", "no item API: unknown")
+    _G.C_Item = saved
+    check(F.RangeBand("focus", true) == nil, "missing unit: no band")
+end
+
+-- ---------------------------------------------------------------- friendly in combat
+do
+    reset_world()
+    W.lock = true
+    W.units.party1 = { hostile = false, items = { [8149] = true } }
+    local band, why = F.RangeBand("party1", true)
+    check(band == nil and why == "skipped", "friendly unit in combat: skipped")
+    check(itemCallsOn("party1") == 0, "friendly unit in combat: no item call")
+    local st, how = F.RangeMemberState("party1")
+    check(st == nil and how == "skipped", "member in combat with no distance: skipped, got " .. tostring(how))
+    check(itemCallsOn("party1") == 0, "member in combat: still no item call")
+    W.units.target = { hostile = true, items = { [8149] = true } }
+    check(F.RangeBand("target", true) == "in8", "hostile unit in combat: item check allowed")
+    for _, h in ipairs({ "secret", "error" }) do
+        W.units.boss1 = { hostile = h, items = { [8149] = true } }
+        calls.item = {}
+        check(F.RangeBand("boss1", true) == nil, "hostility " .. h .. " in combat: skipped")
+        check(itemCallsOn("boss1") == 0, "hostility " .. h .. " in combat: no item call")
+    end
+    W.lockSecret = true
+    W.lock = false
+    calls.item = {}
+    check(F.RangeBand("party1", true) == nil and itemCallsOn("party1") == 0, "secret lockdown counts as combat")
+    W.lockSecret = false
+    check(F.RangeBand("party1", true) == "in8", "friendly unit out of combat: item check allowed")
+end
+
+-- ---------------------------------------------------------------- UnitDistanceSquared
+do
+    reset_world()
+    W.units.party1 = { hostile = false, d2 = 49, checked = true, items = { [8149] = false } }
+    local st, how = F.RangeMemberState("party1")
+    check(st == "in" and how == "dist", "plain checked 7 yd: in by dist")
+    W.units.party1.d2 = 64
+    check(F.RangeMemberState("party1") == "in", "exactly 8 yd: in")
+    W.units.party1.d2 = 64.5
+    check(F.RangeMemberState("party1") == "out", "8.03 yd: out")
+    W.units.party1.d2 = "secret"
+    st, how = F.RangeMemberState("party1")
+    check(st == "out" and how == "item", "secret distance out of combat: falls back to the 8 yd item")
+    local d2, tag = F.RangeDistanceSq("party1")
+    check(d2 == nil and tag == "secret", "secret distance is never used")
+    W.lock = true
+    st, how = F.RangeMemberState("party1")
+    check(st == nil, "secret distance in combat: unknown")
+    W.lock = false
+    W.units.party1.d2 = 4
+    W.units.party1.checked = false
+    st, how = F.RangeMemberState("party1")
+    check(how == "item", "unchecked distance (restricted map) is not used")
+    W.units.party1.d2 = "error"
+    check(F.RangeDistanceSq("party1") == nil, "distance error is unknown")
+    W.units.party1.d2 = 0
+    W.units.party1.checked = true
+    W.units.party1.items = {}
+    check(F.RangeMemberState("party1") == "in", "plain 0 checked distance: in")
+end
+
+-- ---------------------------------------------------------------- reading, count, marks
+do
+    reset_world()
+    W.group, W.raid = 4, true
+    W.units.raid1 = { hostile = false, d2 = 9, checked = true, same = "player" }
+    W.units.raid2 = { hostile = false, d2 = 25, checked = true }
+    W.units.raid3 = { hostile = false, d2 = 400, checked = true }
+    W.units.raid4 = { hostile = false, checked = false, items = {} }
+    local units = F.RangeGroupUnits()
+    check(#units == 3, "raid units skip the player, got " .. #units)
+    -- UnitIsUnit secret on a restricted map: the raid index from UnitInRaid still skips the player.
+    local keepUIU = _G.UnitIsUnit
+    _G.UnitIsUnit = function() return Secret() end
+    _G.UnitInRaid = function(u) if u == "player" then return 1 end return nil end
+    units = F.RangeGroupUnits()
+    check(#units == 3 and units[1] == "raid2", "UnitInRaid index skips the player when UnitIsUnit is secret")
+    _G.UnitInRaid = function() return Secret() end
+    _G.UnitIsUnit = keepUIU
+    units = F.RangeGroupUnits()
+    check(#units == 3, "secret UnitInRaid: UnitIsUnit fallback skips the player")
+    _G.UnitInRaid = nil
+    F.db.range = { players = true, marks = true }
+    local reading = F.RangeRead()
+    check(reading.players.near == 1 and reading.players.known == 2 and reading.players.unknown == 1, "count: 1 near, 2 known, 1 unknown")
+    local _, _, ptxt = F.RangeTexts(reading)
+    check(ptxt == "Players within 8: 1 (1 ?)", "players line: " .. tostring(ptxt))
+    local b2, b3 = { _unit = "raid2", rangeMark = widget("Texture") }, { _unit = "raid3", rangeMark = widget("Texture") }
+    F.buttons = { b2, b3 }
+    F.RangeTick()
+    check(b2.rangeMark:IsShown() and not b3.rangeMark:IsShown(), "marks: only the player within 8 is marked")
+    F.db.range.marks = false
+    F.RangeTick()
+    check(not b2.rangeMark:IsShown(), "marks off: marks hidden")
+    W.groupSecret = true
+    check(#F.RangeGroupUnits() == 0, "secret group size: no units")
+    W.groupSecret = false
+    W.group, W.raid = 3, false
+    W.units.party1, W.units.party2 = { checked = false }, { checked = false }
+    check(#F.RangeGroupUnits() == 2, "party: party1-party2")
+    F.buttons = {}
+end
+
+-- ---------------------------------------------------------------- boss units and warn
+do
+    reset_world()
+    F.db.range = { boss = true, bands = true, warn = "inside", sound = true }
+    W.units.boss1 = { hostile = true, items = { [8149] = true } }
+    W.units.target = { hostile = true, items = { [8149] = false, [17626] = false }, same = "boss1" }
+    local list = F.RangeBossUnits()
+    check(#list == 1 and list[1].unit == "boss1", "target that is boss1 is not listed twice")
+    W.units.target.same = nil
+    list = F.RangeBossUnits()
+    check(#list == 2 and list[2].unit == "target", "boss1 first, then the target")
+    W.units.target.hostile = false
+    check(#F.RangeBossUnits() == 1, "a friendly target is not a boss unit")
+    W.units.target.hostile = true
+    local reading = F.RangeRead()
+    local main, detail, _, warn = F.RangeTexts(reading)
+    check(main == "Boss 1: inside 8 (0-8)", "main line: " .. main)
+    check(detail == "Target 13+", "detail line: " .. detail)
+    check(warn == true, "warn inside: warning while inside")
+    check(F.RangeWarn("outside", "in8") == false and F.RangeWarn("outside", "8to13") == true, "warn outside")
+    check(F.RangeWarn("outside", nil) == false and F.RangeWarn("inside", nil) == false, "unknown never warns")
+    check(F.RangeWarn("show", "in8") == false, "just show never warns")
+    W.units.boss1.items = {}
+    main = F.RangeTexts(F.RangeRead())
+    check(main == "Boss 1: ?", "unknown boss band shows ?: " .. main)
+    -- sound once per warning start
+    W.units.boss1.items = { [8149] = true }
+    F.RangeTick(); F.RangeTick()
+    check(calls.sound == 1, "sound plays once when the warning starts, got " .. calls.sound)
+    W.units.boss1.items = { [8149] = false, [17626] = true }
+    F.RangeTick()
+    W.units.boss1.items = { [8149] = true }
+    F.RangeTick()
+    check(calls.sound == 2, "sound again on the next warning start")
+    F.db.range.sound = false
+    W.units.boss1.items = { [8149] = false }
+    F.RangeTick()
+    W.units.boss1.items = { [8149] = true }
+    F.RangeTick()
+    check(calls.sound == 2, "sound off: no sound")
+end
+
+-- ---------------------------------------------------------------- throttle and on/off
+do
+    reset_world()
+    F.db.range = nil
+    local slash = _G.SlashCmdList.FOREVERRAIDFRAMES
+    check(type(slash) == "function", "slash handler registered")
+    W.units.target = { hostile = true, items = { [8149] = true } }
+    slash("range boss on")
+    check(F.RangeDB().boss == true, "/frf range boss on")
+    local ev = _G.ForeverRaidFramesRangeEvents
+    check(ev ~= nil and ev._events.PLAYER_TARGET_CHANGED == true, "on: target event registered")
+    check(ev._scripts.OnUpdate ~= nil, "on with a hostile target: OnUpdate runs")
+    local before = F.rangeTicks or 0
+    check(F.RangeOnUpdate(nil, 0.2) == false and F.RangeOnUpdate(nil, 0.2) == false, "no reading before 0.5 s")
+    check(F.RangeOnUpdate(nil, 0.2) == true, "a reading after 0.6 s")
+    check((F.rangeTicks or 0) == before + 1, "one reading per throttle window")
+    check(F.RangeOnUpdate(nil, 0.1) == false, "throttle restarts after a reading")
+    check(F.RangeOnUpdate(nil, nil) == false, "nil dt does not error")
+    W.units.target = nil
+    ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
+    check(ev._scripts.OnUpdate == nil, "no target: OnUpdate stops")
+    check(not _G.ForeverRaidFramesRangeIndicator:IsShown(), "no target: indicator hidden")
+    W.units.target = { hostile = true, items = { [8149] = true } }
+    ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
+    check(ev._scripts.OnUpdate ~= nil and _G.ForeverRaidFramesRangeIndicator:IsShown(), "target again: running and shown")
+    slash("range unlock")
+    check(F.RangeDB().locked == false and _G.ForeverRaidFramesRangeIndicator._mouse == true, "unlock: indicator takes the mouse")
+    slash("range lock")
+    check(F.RangeDB().locked == true and _G.ForeverRaidFramesRangeIndicator._mouse == false, "lock: click-through")
+    slash("range warn outside")
+    check(F.RangeDB().warn == "outside", "/frf range warn outside")
+    slash("range bands on"); slash("range sound on"); slash("range players on"); slash("range marks on")
+    local r = F.RangeDB()
+    check(r.bands and r.sound and r.players and r.marks, "bands, sound, players, marks on by slash")
+    slash("range boss off"); slash("range players off")
+    check(next(ev._events) == nil, "both off: no events registered")
+    check(ev._scripts.OnUpdate == nil, "both off: no OnUpdate")
+    check(not _G.ForeverRaidFramesRangeIndicator:IsShown(), "both off: indicator hidden")
+    printed = {}
+    slash("range nonsense")
+    check(printed[1] and printed[1]:find("/frf range", 1, true) ~= nil, "unknown range command prints the usage")
+    slash("range options")
+    check(_G.ForeverRaidFramesRangePanel and _G.ForeverRaidFramesRangePanel:IsShown(), "/frf range options opens the window")
+    _G.ForeverRaidFramesRangeBoss._scripts.OnClick()
+    check(F.RangeDB().boss == true, "window: Boss check turns it on")
+    _G.ForeverRaidFramesRangeBoss._scripts.OnClick()
+    check(F.RangeDB().boss == false, "window: Boss check turns it off")
+    _G.ForeverRaidFramesRangeWarnInside._scripts.OnClick()
+    check(F.RangeDB().warn == "inside", "window: Inside 8 chip")
+    _G.ForeverRaidFramesRangePanelClose._scripts.OnClick()
+    check(not _G.ForeverRaidFramesRangePanel:IsShown(), "window: X closes it")
+    local inSpecial = false
+    for _, n in ipairs(_G.UISpecialFrames) do if n == "ForeverRaidFramesRangePanel" then inSpecial = true end end
+    check(inSpecial, "window closes on Escape (UISpecialFrames)")
+end
+
+-- ---------------------------------------------------------------- /frf range never errors
+do
+    local slash = _G.SlashCmdList.FOREVERRAIDFRAMES
+    local function diag(label)
+        printed = {}
+        local ok, err = pcall(slash, "range")
+        check(ok, label .. ": /frf range raised " .. tostring(err))
+        check(#printed >= 2, label .. ": printed " .. #printed .. " lines")
+        check(calls.interact == 0, label .. ": CheckInteractDistance never called")
+        return table.concat(printed, "\n")
+    end
+    reset_world()
+    local out = diag("nothing to read")
+    check(out:find("No target, boss or group member", 1, true) ~= nil, "nothing to read: says so")
+    check(out:find("Map restricted: no", 1, true) ~= nil, "UnitPosition answered: not restricted")
+    -- every API missing
+    local keep = {}
+    for _, n in ipairs({ "UnitExists", "UnitCanAttack", "UnitDistanceSquared", "UnitInRange", "UnitPosition",
+        "GetNumGroupMembers", "IsInRaid", "UnitIsUnit", "InCombatLockdown", "C_Item" }) do
+        keep[n] = _G[n]
+        _G[n] = nil
+    end
+    out = diag("every API missing")
+    check(out:find("Item API: none", 1, true) ~= nil, "every API missing: item API none")
+    for n, v in pairs(keep) do _G[n] = v end
+    -- every API errors
+    reset_world()
+    W.pos = "secret"
+    W.group, W.raid = 3, false
+    W.units.target = { hostile = true, items = { [8149] = "error" }, d2 = "error", uir = "error" }
+    W.units.boss1 = { hostile = "error", items = {}, d2 = "secret", uir = "secret" }
+    W.units.party1 = { hostile = false, d2 = "secret", uir = "secret", items = { [8149] = "secret" } }
+    W.units.party2 = { hostile = false, d2 = 16, checked = true, uir = "secret" }
+    out = diag("errors and secrets")
+    check(out:find("Map restricted: unknown (UnitPosition secret)", 1, true) ~= nil, "secret UnitPosition reported")
+    check(out:find("UnitInRange secret", 1, true) ~= nil, "UnitInRange shown as secret")
+    check(out:find("UnitInRange error", 1, true) ~= nil, "UnitInRange error shown")
+    check(out:find("8=error", 1, true) ~= nil, "item error shown")
+    check(out:find("within 8: in by dist", 1, true) ~= nil, "plain distance shown for party2")
+    -- in combat, restricted map, friendly members: no friendly item calls
+    reset_world()
+    W.lock, W.pos = true, nil
+    W.group, W.raid = 7, true
+    W.units.target = { hostile = true, items = { [8149] = false, [17626] = true }, uir = "secret" }
+    for i = 1, 6 do W.units["raid" .. i] = { hostile = false, checked = false, uir = "secret", items = { [8149] = true } } end
+    out = diag("in combat")
+    check(out:find("In combat: yes", 1, true) ~= nil, "in combat reported")
+    check(out:find("Map restricted: yes (UnitPosition nil)", 1, true) ~= nil, "restricted map reported")
+    check(out:find("items skipped (friendly unit in combat)", 1, true) ~= nil, "friendly items skipped in combat")
+    check(out:find("band 8-13", 1, true) ~= nil, "hostile target band in combat")
+    for i = 1, 6 do check(itemCallsOn("raid" .. i) == 0, "in combat: no item call on raid" .. i) end
+    local members = 0
+    for line in out:gmatch("[^\n]+") do if line:find("^raid%d") then members = members + 1 end end
+    check(members == F.RANGE_DIAG_MEMBERS, "at most 5 group members listed, got " .. members)
+    -- out of combat, all 8 items are read for the target
+    reset_world()
+    W.units.target = { hostile = true, items = { [8149] = false, [17626] = false, [17757] = true } }
+    out = diag("out of combat")
+    check(out:find("8=out 13=out 23=in", 1, true) ~= nil, "item readings listed: " .. out)
+    check(itemCallsOn("target") >= 8, "every item read for the target")
+end
+
+-- ---------------------------------------------------------------- layout
+do
+    local list, w, h = L.RangeRectList()
+    local issues = L.RectIssues(list, w, h)
+    check(#issues == 0, "Range checks window rects: " .. table.concat(issues, "; "))
+    local s = L.SettingsRects()
+    local slist = {}
+    for k, v in pairs(s) do
+        if type(v) == "table" and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" then
+            slist[#slist + 1] = v
+        end
+    end
+    local si = L.RectIssues(slist, s.window.w, s.window.h)
+    check(#si == 0, "options window rects with the Range checks chip: " .. table.concat(si, "; "))
+    check(L.SlashWindowRects(#L.COMMANDS).window.h < 600, "Slash commands window under 600 px: " .. L.SlashWindowRects(#L.COMMANDS).window.h)
+    check(L.CMD_ROW_H - 14 >= 4, "slash row gap at least 4 px")
+    local found = 0
+    for _, c in ipairs(L.COMMANDS) do if c[1]:find("^/frf range") then found = found + 1 end end
+    check(found == 2, "two /frf range rows in the command list")
+end
+
+-- ---------------------------------------------------------------- static
+do
+    local f = io.open(ADDON .. "/Range.lua", "r")
+    local src = f:read("*a")
+    f:close()
+    local code = src:gsub("%-%-[^\n]*", "")
+    check(not code:find("CheckInteractDistance", 1, true), "Range.lua never calls CheckInteractDistance")
+    check(not code:find("GameTooltip", 1, true), "no GameTooltip")
+    check(not code:find("SetAttribute", 1, true), "no secure attributes")
+    local toc = io.open(ADDON .. "/ForeverRaidFrames.toc"):read("*a")
+    check(toc:find("BossAlert.lua\nRange.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after BossAlert, before Settings")
+    check(toc:find("## Version: 0.6.15", 1, true) ~= nil, "TOC version 0.6.15")
+end
+
+io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
+if fails > 0 then os.exit(1) end

@@ -331,7 +331,7 @@ local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua",
     "SpellBar.lua", "MemberPick.lua", "Pins.lua", "UnitMenu.lua", "PinsPanel.lua",
     "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "RetBar.lua",
-    "SecureToggle.lua", "BossAlert.lua", "Settings.lua", "MinimapButton.lua",
+    "SecureToggle.lua", "BossAlert.lua", "Range.lua", "Settings.lua", "MinimapButton.lua",
     "IconMenu.lua",
 }
 for i = 1, #order do

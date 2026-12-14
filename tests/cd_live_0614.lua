@@ -166,7 +166,7 @@ local function loadAddon()
 end
 
 local F = loadAddon()
-check(F.VERSION == "0.6.14", "version is 0.6.14")
+check(F.VERSION == "0.6.15", "version is 0.6.15")
 
 -- Record duration objects handed to Cooldown widgets.
 local made = {}

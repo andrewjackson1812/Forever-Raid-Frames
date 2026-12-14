@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.15 (8-yard range checks for bosses and players)
+
+- New Range.lua (loaded after BossAlert.lua). Off by default; off creates no
+  frames, registers no events and runs no OnUpdate.
+- Boss 8-yard indicator (db.range.boss): for a hostile target and
+  boss1-boss5, C_Item.IsItemInRange (fallback IsItemInRange) with DBM's Era /
+  Forever calibrated items: 8 yd Voodoo Charm 8149, 13 yd Frostwolf Muzzle
+  17626 (also 23 / 28 / 33 / 38 / 48 / 103 yd for /frf range). Optional bands
+  0-8 / 8-13 / 13+ (bands), "?" when the answer is nil or secret. Warning
+  mode (warn) show (default) / inside / outside, optional sound (sound)
+  once per warning start. Movable indicator (locked, pos); readings every
+  0.5 s only while there is a boss unit or hostile target (or group members
+  for the player count).
+- Player 8-yard count (players): UnitDistanceSquared when its second return
+  is a plain true and the first a plain number (<= 64 = within 8), else the
+  8 yd item when allowed, else unknown. Optional orange marks on the raid
+  squares and pinned frames (marks).
+- Item checks on a unit not known to be hostile are skipped in combat (DBM:
+  friendly unit checks only out of combat). CheckInteractDistance is never
+  called. UnitInRange is only reported as secret / plain by /frf range.
+- /frf range prints every raw reading (all in pcall, safe in combat);
+  /frf range options opens the new Range checks window; also boss, players,
+  marks, bands, sound on|off, warn show|inside|outside, lock, unlock, reset.
+- Options window: "Range checks..." chip. Slash commands window: two range
+  rows; row pitch 19 -> 18 so 29 rows fit in 598 px.
+- Tests: tests/range_0615.lua (new); version pins bumped to 0.6.15;
+  tests/audit_0610.lua also loads and scans Range.lua.
+
 ## 0.6.14 (cooldown countdown fixes)
 
 - Holy Shock base cooldown 30 -> 10 (WoW Forever: every rank is 10 sec).
