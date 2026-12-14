@@ -258,6 +258,9 @@ function _G.GetCVar(name)
     if name == "nameplateShowEnemies" then
         return _G.__enemyPlates
     end
+    if name == "nameplateMaxDistance" then
+        return _G.__plateDist
+    end
     return nil
 end
 _G.__enemyPlates = "1"
@@ -452,15 +455,14 @@ F.db.bossAlert.announce = "raid"
 _G.__raid = true
 F.db.bossAlert.trash = true
 cast_start("nameplate5")
-check(slot_count() == 1 and slot_units() == "nameplate5", "a trash nameplate flashes with Trash casts on")
-check(F.bossState.slots[1].bossLike == false, "trash slot is not boss-like")
+check(slot_count() == 0, "Claude R2 S2: a trash nameplate never flashes, even with Trash casts on, got " .. slot_count())
 check(sent_count() == 0, "a trash nameplate cast does not raid-announce")
 F.db.bossAlert.announceTrash = true
 reset_run()
 F.db.bossAlert.announce = "raid"
 _G.__raid = true
 cast_start("nameplate5")
-check(sent_count() == 1, "a trash nameplate announces with Announce trash on")
+check(sent_count() == 0, "Claude R2 M3: a trash nameplate never announces, even with Announce trash on, got " .. sent_count())
 F.db.bossAlert.trash = false
 F.db.bossAlert.announceTrash = false
 
@@ -578,11 +580,11 @@ mobOf.target, mobOf.nameplate5 = "whelp", "whelp"
 mob("whelp", trash({ name = "Flame Breath" }))
 cast_start("target")
 cast_start("nameplate5")
-check(slot_count() == 1 and slot_units() == "nameplate5", "a trash cast on target and plate shows once (the plate)")
+check(slot_count() == 1 and slot_units() == "target", "a trash cast on target and plate shows once (the target; plates are boss-like only), got " .. slot_units())
 reset_run()
 cast_start("nameplate5")
 cast_start("target")
-check(slot_count() == 1 and slot_units() == "nameplate5", "a trash cast on plate then target shows once")
+check(slot_count() == 1 and slot_units() == "target", "a trash cast on plate then target shows once (the target), got " .. slot_units())
 F.db.bossAlert.trash = false
 
 -- ---------------------------------------------------------------- dedupe: bossN + plate (+ target)
@@ -854,7 +856,7 @@ check(#list == 1 and list[1].unit == "target", "target and plate of the same bos
 mobOf.target = "other"
 mob("other", { enemy = true, level = 60, class = "elite" })
 list = F.RangeBossUnits()
-check(#list == 2 and list[1].unit == "target" and list[2].unit == "nameplate3", "a different hostile target plus the boss plate")
+check(#list == 2 and list[1].unit == "nameplate3" and list[2].unit == "target", "Claude R2 M1: a different hostile (trash) target comes after the boss plate, got " .. tostring(list[1] and list[1].unit))
 mobOf.boss1 = "ony"
 list = F.RangeBossUnits()
 check(#list == 2 and list[1].unit == "boss1", "boss1 and its plate list once")
@@ -896,6 +898,80 @@ for _, line in ipairs(code_lines("BossAlert.lua")) do
     end
 end
 check(reg == 0, "no nameplate event is registered by a literal name (only through BP.NAMEPLATE_EVENTS)")
+
+
+-- ---------------------------------------------------------------- Claude R2
+-- M2: target cast, 1 s later the same boss's plate appears mid-cast: one alert
+reset_units()
+reset_run()
+mobOf.target, mobOf.nameplate3 = "ony", "ony"
+mob("ony", onyxia({ name = "Fireball" }))
+cast_start("target")
+check(slot_count() == 1 and slot_units() == "target", "R2 M2 setup: the targeted boss cast shows on target")
+_G.__time = _G.__time + 1
+fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+check(slot_count() == 1 and slot_units() == "target", "R2 M2: a plate added mid-cast while the same unit is shown from target adds no second alert, got " .. slot_count() .. " " .. slot_units())
+-- focus
+reset_units()
+reset_run()
+F.db.bossAlert.watch.focus = true
+mobOf.focus, mobOf.nameplate3 = "ony", "ony"
+mob("ony", onyxia({ name = "Fireball" }))
+cast_start("focus")
+check(slot_count() == 1 and slot_units() == "focus", "R2 M2 setup: the focused boss cast shows on focus, got " .. slot_units())
+_G.__time = _G.__time + 1
+fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+check(slot_count() == 1 and slot_units() == "focus", "R2 M2: same with a live focus slot, got " .. slot_count() .. " " .. slot_units())
+F.db.bossAlert.watch.focus = nil
+-- boss1 with secret UnitIsUnit
+reset_units()
+reset_run()
+mobOf.boss1, mobOf.nameplate3 = "ony", "ony"
+mob("ony", onyxia({ name = "Fireball" }))
+cast_start("boss1")
+isUnitMode = "secret"
+_G.__time = _G.__time + 1
+fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+check(slot_count() == 1 and slot_units() == "boss1", "R2 M2: live boss1 slot with secret UnitIsUnit: no second alert, got " .. slot_count() .. " " .. slot_units())
+isUnitMode = "plain"
+-- a different boss plate appearing while target casts still catches up
+reset_units()
+reset_run()
+mobOf.target, mobOf.nameplate3 = "other", "ony"
+mob("other", { enemy = true, level = 60, class = "elite" })
+mob("ony", onyxia({ name = "Fireball" }))
+cast_start("target")
+_G.__time = _G.__time + 1
+fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+check(slot_count() == 1 and slot_units() == "nameplate3", "R2 M2: a plate of a different unit still catches up (and drops nothing wrongly), got " .. slot_count() .. " " .. slot_units())
+
+-- S4: plate boss-like = worldboss, or skull level and elite
+reset_units()
+reset_run()
+mobOf.nameplate6 = "highmob"
+mob("highmob", { enemy = true, level = -1, class = "normal", cast = { name = "Strike" } })
+cast_start("nameplate6")
+check(slot_count() == 0, "R2 S4: a skull-level normal plate is not boss-like, got " .. slot_count())
+mobOf.nameplate6 = "highelite"
+mob("highelite", { enemy = true, level = -1, class = "elite", cast = { name = "Strike" } })
+cast_start("nameplate6")
+check(slot_count() == 1, "R2 S4: a skull-level elite plate is boss-like, got " .. slot_count())
+reset_run()
+mobOf.nameplate6 = "wb"
+mob("wb", { enemy = true, level = 62, class = "worldboss", cast = { name = "Strike" } })
+cast_start("nameplate6")
+check(slot_count() == 1, "R2 S4: a worldboss plate is boss-like, got " .. slot_count())
+reset_run()
+mobOf.nameplate6 = "highmob"
+check(#F.BossPlateUnits(true) == 0, "R2 S4: BossPlateUnits skips a skull-level normal plate")
+
+-- S3: status shows the nameplate max distance
+_G.__plateDist = "41"
+local st = table.concat(F.BossStatusLines(), "\n")
+check(st:find("nameplateMaxDistance): 41 yd", 1, true) ~= nil, "R2 S3: status shows nameplateMaxDistance: " .. st)
+_G.__plateDist = nil
+st = table.concat(F.BossStatusLines(), "\n")
+check(st:find("nameplateMaxDistance): unknown", 1, true) ~= nil, "R2 S3: unknown distance reported")
 
 io.write(string.format("boss_untargeted_0615: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

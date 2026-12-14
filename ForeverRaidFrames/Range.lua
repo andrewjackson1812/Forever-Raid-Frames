@@ -399,7 +399,7 @@ local function TargetBossLike()
 end
 
 -- Boss units first (boss1-boss5), then your target if it is hostile and is not
--- one of them, then (0.6.15) skull level / world boss enemy nameplates that are
+-- one of them, then (0.6.15) boss-like enemy nameplates (worldboss, or skull level and elite) that are
 -- none of those, so a boss you do not target (Onyxia has no boss1 unit) still
 -- reads. At most F.RANGE_MAX_BOSS entries. { unit = token, label = text }.
 function F.RangeBossUnits()
@@ -410,6 +410,7 @@ function F.RangeBossUnits()
             list[#list + 1] = { unit = u, label = "Boss " .. i }
         end
     end
+    local targetListed = false
     if F.RangeExists("target") and F.RangeHostile("target") then
         local dup = false
         for i = 1, #list do
@@ -418,8 +419,12 @@ function F.RangeBossUnits()
                 break
             end
         end
-        if not dup then
+        targetListed = not dup
+        -- Claude R2 M1: only a boss-like target goes before the boss
+        -- nameplates; a trash target (an Onyxia whelp) goes after them.
+        if targetListed and TargetBossLike() then
             list[#list + 1] = { unit = "target", label = "Target" }
+            targetListed = false
         end
     end
     if type(F.BossPlateUnits) == "function" and #list < F.RANGE_MAX_BOSS then
@@ -435,10 +440,18 @@ function F.RangeBossUnits()
                     break
                 end
             end
+            -- A trash target not listed yet still folds its own plate.
+            if targetListed and PlainTrue(_G.UnitIsUnit, plates[p], "target") then
+                dup = true
+            end
             if not dup then
-                list[#list + 1] = { unit = plates[p], label = "Boss (nameplate)" }
+                -- Claude R2 S1: short label, so the main line fits in 210 px.
+                list[#list + 1] = { unit = plates[p], label = "Boss plate" }
             end
         end
+    end
+    if targetListed and #list < F.RANGE_MAX_BOSS then
+        list[#list + 1] = { unit = "target", label = "Target" }
     end
     -- Claude R1 S4: when your target is one of the boss units (boss2-boss5, or
     -- a boss nameplate), that unit goes first, so the main line and its
@@ -888,6 +901,9 @@ local RANGE_EVENTS = {
 -- 0.6.15: only while the boss indicator is on: a boss nameplate appearing or
 -- going away starts or stops the readings.
 local RANGE_PLATE_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
+-- Claude R2 N3: only while the player count is on: a member resurrected or
+-- back online restarts the readings (the ticker stops when nothing shows).
+local RANGE_MEMBER_EVENTS = { "UNIT_HEALTH", "UNIT_CONNECTION" }
 
 -- On: the event frame and its events. Off: no events, no OnUpdate (lesson 82).
 function F.RangeApply()
@@ -907,6 +923,13 @@ function F.RangeApply()
     end
     for i = 1, #RANGE_EVENTS do
         evFrame:RegisterEvent(RANGE_EVENTS[i])
+    end
+    for i = 1, #RANGE_MEMBER_EVENTS do
+        if F.RangeDB().players then
+            evFrame:RegisterEvent(RANGE_MEMBER_EVENTS[i])
+        else
+            evFrame:UnregisterEvent(RANGE_MEMBER_EVENTS[i])
+        end
     end
     for i = 1, #RANGE_PLATE_EVENTS do
         if F.RangeDB().boss then

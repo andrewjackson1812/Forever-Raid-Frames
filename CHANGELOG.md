@@ -50,6 +50,27 @@
   also read boss-like nameplates (plate events only while the boss indicator
   is on). Boss emotes and whispers are chat events and never needed a target.
 - Tests: tests/boss_untargeted_0615.lua (new).
+- Claude R2 review fixes (PR #8; Claude reviewed commit 6707103 = local b8bfb09):
+  - M1: a hostile target that is not boss-like (an Onyxia whelp) is listed
+    after the boss nameplates, so the range box main line stays on the boss.
+    Its own plate is still folded into the target entry.
+  - M2: a nameplate added mid-cast while the same unit is already shown from
+    target, focus or boss1-boss5 does not catch up, so the cast shows once.
+    An unknown (secret) UnitIsUnit answer also skips the catch-up.
+  - M3: a nameplate that is not boss-like never raid-announces, even with
+    Trash casts and Announce trash both on.
+  - S1: the nameplate entry label is "Boss plate" (fits the 210 px line).
+  - S2: nameplates flash only when boss-like; trash casts come only from
+    target and focus.
+  - S3: /frf boss status shows nameplateMaxDistance; README says raising it
+    helps the nameplate fallback.
+  - S4: a nameplate is boss-like only when worldboss, or skull level and
+    elite. Target and focus keep the old rule.
+  - N1: HANDOFF.md names the R1 commit 6707103 on PR #8.
+  - N2: README limits note: on a restricted map a targeted boss and its own
+    plate can both be listed.
+  - N3: UNIT_HEALTH and UNIT_CONNECTION (only while the player count is on)
+    restart the range readings when a member is resurrected or reconnects.
 - Claude R1 review fixes (PR #8; Claude reviewed commit f3e8a80):
   - M1: the indicator takes its mouse state from the saved lock setting when
     it is created, so an indicator left unlocked can be dragged right after

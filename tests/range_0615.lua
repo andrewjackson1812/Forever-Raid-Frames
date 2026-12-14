@@ -676,6 +676,30 @@ do
     F.db.range = nil
 end
 
+-- Claude R2 S1 / M1
+do
+    reset_world()
+    local keepPlates = F.BossPlateUnits
+    F.BossPlateUnits = function() return { "nameplate3" } end
+    W.units.nameplate3 = { hostile = true, items = { [8149] = true } }
+    local list = F.RangeBossUnits()
+    check(#list == 1 and list[1].label == "Boss plate", "R2 S1: plate label is 'Boss plate', got " .. tostring(list[1] and list[1].label))
+    W.units.target = { hostile = true, items = { [8149] = false } }
+    list = F.RangeBossUnits()
+    check(#list == 2 and list[1].unit == "nameplate3" and list[2].unit == "target", "R2 M1: a trash target comes after the boss plate, got " .. tostring(list[1] and list[1].unit))
+    -- the trash target's own plate is never listed twice
+    W.units.nameplate3.same = "target"
+    W.units.target.same = "nameplate3"
+    list = F.RangeBossUnits()
+    check(#list == 1 and list[1].unit == "target", "R2 M1: a targeted trash unit and its own (boss-like) plate list once, got " .. #list)
+    W.units.nameplate3.same, W.units.target.same = nil, nil
+    _G.UnitClassification = function(u) return (u == "target") and "worldboss" or "normal" end
+    list = F.RangeBossUnits()
+    check(#list == 2 and list[1].unit == "target", "R2 M1: a boss-like target still goes before the plates, got " .. tostring(list[1] and list[1].unit))
+    _G.UnitClassification = nil
+    F.BossPlateUnits = keepPlates
+end
+
 -- N4, M1 and N3 run in fresh processes (the indicator is created once per process).
 do
     local stub = [==[
@@ -788,6 +812,38 @@ TIME = 1000.22
 ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
 ck(ev._scripts.OnUpdate ~= nil and (F.rangeTicks or 0) - t0 == 2, "N3: restarting the ticker reads at once, got " .. ((F.rangeTicks or 0) - t0))
 ]]), "N3 child process passed")
+    check(child([[
+F.db.range = { players = true, locked = true }
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+ck(ev._events.UNIT_HEALTH == true and ev._events.UNIT_CONNECTION == true, "R2 N3: member events registered while the player count is on")
+F.db.range.players = false
+F.db.range.boss = true
+F.RangeApply()
+ck(ev._events.UNIT_HEALTH == nil and ev._events.UNIT_CONNECTION == nil, "R2 N3: member events dropped when the player count is off")
+]]), "R2 N3 events child process passed")
+    check(child([[
+F.db.range = { players = true, locked = true }
+function GetNumGroupMembers() return 2 end
+UNITS.party1 = true
+local dead = true
+function UnitIsDeadOrGhost(u) return u == "party1" and dead end
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+ck(ev._scripts.OnUpdate == nil, "R2 N3 setup: the only other member dead, locked: ticker stopped")
+dead = false
+TIME = 2001
+ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
+ck(ev._scripts.OnUpdate ~= nil, "R2 N3: a member resurrected (UNIT_HEALTH) restarts the ticker")
+dead = true
+TIME = 2002
+ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
+ck(ev._scripts.OnUpdate == nil, "R2 N3: dead again stops it")
+dead = false
+TIME = 2003
+ev._scripts.OnEvent(ev, "UNIT_CONNECTION", "party1")
+ck(ev._scripts.OnUpdate ~= nil, "R2 N3: a member back online (UNIT_CONNECTION) restarts the ticker")
+]]), "R2 N3 restart child process passed")
 end
 io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

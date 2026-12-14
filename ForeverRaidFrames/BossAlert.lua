@@ -1344,8 +1344,13 @@ local function SendSaved(unit, needBoss, bossLike)
         A.lastResult = "off"
         return "off"
     end
-    -- 0.6.15: a boss-like nameplate (skull level or world boss) counts as a
-    -- boss; a trash nameplate, target or focus cast still needs Announce trash.
+    -- 0.6.15: a boss-like nameplate counts as a boss; a target or focus cast
+    -- still needs Announce trash. Claude R2 M3: a nameplate that is not
+    -- boss-like never announces, whatever Announce trash says.
+    if needBoss and BP.IsNameplateUnit(unit) and bossLike ~= true then
+        A.lastResult = "not a boss nameplate"
+        return "notboss"
+    end
     if needBoss and not BP.IsBossUnit(unit) and bossLike ~= true and b.announceTrash ~= true then
         A.lastResult = "not a boss unit"
         return "notboss"
@@ -1480,6 +1485,16 @@ local function BossLike(unit)
     return PlainCall(_G.UnitClassification, unit) == "worldboss"
 end
 
+-- Claude R2 S4: for nameplates, skull level only means "10 or more levels
+-- above you", so a plate is boss-like only when it is a world boss, or skull
+-- level and elite. Target / focus keep BossLike.
+local function PlateBossLike(unit)
+    if PlainCall(_G.UnitClassification, unit) == "worldboss" then
+        return true
+    end
+    return PlainCall(_G.UnitLevel, unit) == -1 and PlainCall(_G.UnitClassification, unit) == "elite"
+end
+
 -- A bossN slot (and, with includePlates, a nameplate slot) that started this
 -- very moment (the same cast seen first on boss1, then on target).
 local function BossSlotStartedNow(now, includePlates)
@@ -1555,7 +1570,8 @@ end
 
 -- 0.6.15: a nameplate unit's cast. The nameplate setting must be on, the unit
 -- an enemy, not the same unit as a watched bossN (that cast is owned by the
--- bossN event) and skull level / world boss (or Trash casts on).
+-- bossN event) and boss-like (PlateBossLike). Claude R2 S2: plates are
+-- boss-like only; trash casts come only from target and focus.
 local function WantedPlate(unit, b)
     if b.nameplates == false then
         return false
@@ -1570,11 +1586,10 @@ local function WantedPlate(unit, b)
     if unknown and BossSlotStartedNow(Now(), false) then
         return false
     end
-    local bossLike = BossLike(unit)
-    if b.trash ~= true and not bossLike then
+    if not PlateBossLike(unit) then
         return false
     end
-    return true, bossLike, bossLike
+    return true, true, true
 end
 
 -- Should this unit's cast flash? Returns whether it is wanted, whether it is a
@@ -1680,6 +1695,17 @@ local function OnPlateAdded(unit)
     local want, isBoss = Wanted(unit)
     if not want or isBoss ~= true then
         return
+    end
+    -- Claude R2 M2: a plate that appears mid-cast while the same unit is
+    -- already shown from target, focus or boss1-boss5 does not catch up, or
+    -- the cast would show twice. Same when UnitIsUnit is unknown (secret).
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and not s.test and not s.fadeAt
+            and (s.unit == "target" or s.unit == "focus" or BP.IsBossUnit(s.unit))
+            and PlainBool(_G.UnitIsUnit, s.unit, unit) ~= false then
+            return
+        end
     end
     OnCastStart(unit, "cast", true)
     if not SlotOf(unit) then
@@ -2161,7 +2187,7 @@ function F.BossPlateUnits(bossLikeOnly)
     local out = {}
     for i = 1, #tokens do
         local u = tokens[i]
-        if Enemy(u) and (bossLikeOnly ~= true or BossLike(u)) then
+        if Enemy(u) and (bossLikeOnly ~= true or PlateBossLike(u)) then
             out[#out + 1] = u
         end
     end
@@ -2203,6 +2229,18 @@ function F.BossStatusLines()
     lines[#lines + 1] = "boss1-boss5 units now: " .. (#have > 0 and table.concat(have, ", ") or "none")
         .. ". Boss-like enemy nameplates now: " .. #F.BossPlateUnits(true)
         .. ". Enemy nameplates setting: " .. EnemyPlatesSetting() .. "."
+    -- Claude R2 S3: the distance at which enemy nameplates show.
+    local dist = "unknown"
+    do
+        local CV = _G.C_CVar
+        local fn = (type(CV) == "table" and CV.GetCVar) or _G.GetCVar
+        local v = PlainCall(fn, "nameplateMaxDistance")
+        if type(v) == "number" or (type(v) == "string" and v ~= "") then
+            dist = tostring(v) .. " yd"
+        end
+    end
+    lines[#lines + 1] = "Nameplate max distance (nameplateMaxDistance): " .. dist
+        .. ". A boss farther away than this has no plate; a higher value helps the nameplate fallback."
     lines[#lines + 1] = "casts shown by source: boss1-boss5 " .. A.fired.boss .. ", nameplate " .. A.fired.nameplate
         .. ", target " .. A.fired.target .. ", focus " .. A.fired.focus
         .. ". Plates added " .. A.plateAdds .. ", removed " .. A.plateRemoves .. "."
