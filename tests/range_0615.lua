@@ -63,6 +63,8 @@ local function widget(kind)
             elseif key == "GetPoint" then
                 local p = self._point or {}
                 return p[1], p[2], p[3], p[4], p[5]
+            elseif key == "SetWidth" then
+                self._w = a
             elseif key == "SetTextColor" then
                 self._color = { a, b, c, d }
             elseif key == "EnableMouse" then
@@ -210,6 +212,27 @@ do
     F.RangeStart()
     check(created.ForeverRaidFramesRangeEvents == nil, "off: no range event frame is created at login")
     check(created.ForeverRaidFramesRangeIndicator == nil, "off: no indicator is created at login")
+end
+
+-- ---------------------------------------------------------------- M1: unlocked after login
+do
+    reset_world()
+    check(created.ForeverRaidFramesRangeIndicator == nil, "M1 setup: indicator not created yet")
+    F.db.range = { boss = true, locked = false }
+    W.units.target = { hostile = true, items = { [8149] = true } }
+    F.RangeStart() -- login
+    local ind = _G.ForeverRaidFramesRangeIndicator
+    check(ind ~= nil, "M1: indicator created by the first reading after login")
+    check(ind and ind._mouse == true, "M1: unlocked saved, indicator takes the mouse after login, got " .. tostring(ind and ind._mouse))
+    check(ind and ind:IsShown(), "M1: indicator shown")
+    -- S5: text lines have a width inside the box
+    check(ind and ind.detail and ind.detail._w == F.RANGE_LINE_W, "S5: second line width " .. tostring(ind and ind.detail and ind.detail._w))
+    check(ind and ind.main and ind.main._w == F.RANGE_LINE_W, "S5: main line width")
+    check(type(F.RANGE_LINE_W) == "number" and type(F.RANGE_BOX_W) == "number" and F.RANGE_LINE_W < F.RANGE_BOX_W, "S5: line width inside the box")
+    F.RangeSet("locked", true)
+    check(ind and ind._mouse == false, "M1: lock makes it click-through again")
+    F.RangeSet("boss", false)
+    F.db.range = nil
 end
 
 -- ---------------------------------------------------------------- item bands
@@ -396,7 +419,14 @@ do
     F.RangeTick()
     W.units.boss1.items = { [8149] = true }
     F.RangeTick()
-    check(calls.sound == 2, "sound again on the next warning start")
+    check(calls.sound == 1, "S3: a new warning start within 3 s of the last sound is silent, got " .. calls.sound)
+    _G.__time = 1004
+    W.units.boss1.items = { [8149] = false, [17626] = true }
+    F.RangeTick()
+    W.units.boss1.items = { [8149] = true }
+    F.RangeTick()
+    check(calls.sound == 2, "sound again on a warning start 3 s or more after the last sound, got " .. calls.sound)
+    _G.__time = nil
     F.db.range.sound = false
     W.units.boss1.items = { [8149] = false }
     F.RangeTick()
@@ -542,6 +572,7 @@ do
     local found = 0
     for _, c in ipairs(L.COMMANDS) do if c[1]:find("^/frf range") then found = found + 1 end end
     check(found == 2, "two /frf range rows in the command list")
+    check(L.RangeRects().marks.label == "Mark players within 8 (needs the player count)", "N5: marks label says it needs the player count")
 end
 
 -- ---------------------------------------------------------------- static
@@ -558,5 +589,205 @@ do
     check(toc:find("## Version: 0.6.15", 1, true) ~= nil, "TOC version 0.6.15")
 end
 
+
+
+-- ---------------------------------------------------------------- R1 fixes: S1, S2, S4
+do
+    reset_world()
+    _G.UnitIsDeadOrGhost = function(u) local x = W.units[u]; if x and x.dead == "secret" then return Secret() end return x ~= nil and x.dead == true end
+    _G.UnitIsConnected = function(u) local x = W.units[u]; if x and x.conn == "secret" then return Secret() end return not (x and x.conn == false) end
+    W.group, W.raid = 6, true
+    W.units.raid1 = { hostile = false, d2 = 9, checked = true, same = "player" }
+    W.units.raid2 = { hostile = false, d2 = 25, checked = true } -- near, alive
+    W.units.raid3 = { hostile = false, d2 = 16, checked = true, dead = true } -- dead body near
+    W.units.raid4 = { hostile = false, d2 = 16, checked = true, conn = false } -- disconnected near
+    W.units.raid5 = { hostile = false, checked = false, items = {}, conn = false } -- disconnected, unknown
+    W.units.raid6 = { hostile = false, d2 = 400, checked = true, dead = "secret" } -- secret dead: kept
+    _G.UnitInRaid = function(u) if u == "player" then return 1 end return nil end
+    F.db.range = { players = true }
+    local rd = F.RangeRead()
+    check(rd.players.near == 1, "S2: dead body and disconnected member not counted near, got " .. rd.players.near)
+    check(rd.players.unknown == 0, "S2: disconnected unknown member not counted unknown, got " .. rd.players.unknown)
+    check(rd.players.known == 2, "S2: alive raid2 and secret-dead raid6 known, got " .. rd.players.known)
+    check(rd.players.leftOut == 3, "S2: three left out, got " .. tostring(rd.players.leftOut))
+    local _, _, pt = F.RangeTexts(rd)
+    check(pt == "Players within 8: 1", "S2 line: " .. tostring(pt))
+    check(type(F.RangeMemberLeftOut) == "function" and F.RangeMemberLeftOut("raid3") == true and F.RangeMemberLeftOut("raid2") == false, "S2: RangeMemberLeftOut")
+    -- S1
+    for i = 2, 6 do W.units["raid" .. i] = { hostile = false, checked = false, items = {} } end
+    rd = F.RangeRead()
+    _, _, pt = F.RangeTexts(rd)
+    check(pt == "Players within 8: ?", "S1: out of combat unknown stays '?', got " .. tostring(pt))
+    W.lock = true
+    rd = F.RangeRead()
+    check(rd.players.known == 0 and rd.players.unknown == 5, "S1 setup: all unknown in combat")
+    _, _, pt = F.RangeTexts(rd)
+    check(pt == "Players within 8: ? (in combat)", "S1: in combat unknown says why, got " .. tostring(pt))
+    W.lock = false
+    -- all left out: no line
+    for i = 2, 6 do W.units["raid" .. i].dead = true end
+    rd = F.RangeRead()
+    _, _, pt = F.RangeTexts(rd)
+    check(pt == "", "S2: group of only dead members shows no player line, got " .. tostring(pt))
+    _G.UnitIsDeadOrGhost, _G.UnitIsConnected, _G.UnitInRaid = nil, nil, nil
+    F.db.range = nil
+end
+
+-- S4
+do
+    reset_world()
+    W.units.boss1 = { hostile = true, items = { [8149] = true } }
+    W.units.boss2 = { hostile = true, items = { [8149] = false, [17626] = false } }
+    W.units.target = { hostile = true, items = { [8149] = false, [17626] = false }, same = "boss2" }
+    local list = F.RangeBossUnits()
+    check(#list == 2 and list[1].unit == "boss2" and list[2].unit == "boss1", "S4: target boss2 comes first, got " .. tostring(list[1] and list[1].unit))
+    F.db.range = { boss = true, bands = true, warn = "outside" }
+    local main, detail, _, warn = F.RangeTexts(F.RangeRead())
+    check(main == "Boss 2: outside 8 (13+)", "S4: main line follows the targeted boss: " .. main)
+    check(detail == "Boss 1 0-8", "S4: boss1 on the second line: " .. detail)
+    check(warn == true, "S4: warning follows the targeted boss")
+    W.units.target.same = "boss1"
+    list = F.RangeBossUnits()
+    check(list[1].unit == "boss1" and list[2].unit == "boss2", "S4: target boss1 stays first")
+    W.units.target.same = nil
+    list = F.RangeBossUnits()
+    check(#list == 3 and list[1].unit == "boss1" and list[3].unit == "target", "S4: a hostile target that is no boss unit stays last")
+    -- boss nameplate that is the target goes first
+    local keepPlates = F.BossPlateUnits
+    F.BossPlateUnits = function() return { "nameplate3" } end
+    W.units.boss1, W.units.boss2 = nil, nil
+    W.units.nameplate3 = { hostile = true, items = { [8149] = true }, same = "target" }
+    W.units.target.same = "nameplate3"
+    list = F.RangeBossUnits()
+    check(#list == 1 and list[1].unit == "target", "S4: targeted boss nameplate listed once (as your target), got " .. #list .. " " .. tostring(list[1] and list[1].unit))
+    W.units.boss1 = { hostile = true, items = { [8149] = true } }
+    list = F.RangeBossUnits()
+    check(#list == 2 and list[1].unit == "boss1", "S4: a targeted non-boss-like target folded with its plate stays after boss1")
+    _G.UnitClassification = function(u) return (u == "target") and "worldboss" or "normal" end
+    list = F.RangeBossUnits()
+    check(#list == 2 and list[1].unit == "target" and list[2].unit == "boss1", "S4: targeted world boss (folded with its plate) comes before boss1, got " .. tostring(list[1] and list[1].unit))
+    _G.UnitClassification = nil
+    local keepUIU = _G.UnitIsUnit
+    _G.UnitIsUnit = function() return Secret() end
+    local okS, l2 = pcall(F.RangeBossUnits)
+    check(okS and l2[1].unit == "boss1", "S4: secret UnitIsUnit moves nothing and does not error")
+    _G.UnitIsUnit = keepUIU
+    F.BossPlateUnits = keepPlates
+    F.db.range = nil
+end
+
+-- N4, M1 and N3 run in fresh processes (the indicator is created once per process).
+do
+    local stub = [==[
+local created = {}
+local function widget(kind)
+    local w = { _scripts = {}, _events = {}, _shown = false, _text = "" }
+    setmetatable(w, { __index = function(_, key)
+        if type(key) ~= "string" or not key:match("^[A-Z]") then return nil end
+        return function(self, a, b)
+            if key == "SetScript" then self._scripts[a] = b
+            elseif key == "Show" then self._shown = true
+            elseif key == "Hide" then self._shown = false
+            elseif key == "IsShown" then return self._shown
+            elseif key == "SetText" then self._text = a
+            elseif key == "GetText" then return self._text
+            elseif key == "EnableMouse" then self._mouse = a
+            elseif key == "CreateTexture" or key == "CreateFontString" then return widget(key)
+            elseif key == "RegisterEvent" then self._events[a] = true
+            elseif key == "UnregisterEvent" then self._events[a] = nil
+            elseif key == "UnregisterAllEvents" then self._events = {}
+            elseif key == "GetFrameLevel" then return 1
+            end
+        end
+    end })
+    return w
+end
+function CreateFrame(kind, name) local f = widget(kind); if name then _G[name] = f; created[name] = (created[name] or 0) + 1 end; return f end
+UIParent = CreateFrame("Frame", "UIParent")
+UISpecialFrames = {}
+SlashCmdList = {}
+function print() end
+function UnitClass() return "Paladin", "PALADIN" end
+function IsInGroup() return false end
+TIME = 1000
+function GetTime() return TIME end
+function time() return 1000 end
+C_Spell = { GetSpellCooldown = function() return nil end, GetSpellInfo = function() return nil end }
+C_SpellBook = { IsSpellKnown = function() return false end }
+function InCombatLockdown() return false end
+UNITS = {}
+function UnitExists(u) return UNITS[u] == true end
+function UnitCanAttack(a, u) return UNITS[u] == true end
+function UnitIsUnit() return false end
+function GetNumGroupMembers() return 0 end
+function IsInRaid() return false end
+C_Item = { IsItemInRange = function() return true end, RequestLoadItemDataByID = function() end }
+]==]
+    local function child(body)
+        local tmp = os.tmpname()
+        local f = io.open(tmp, "w")
+        f:write(stub)
+        f:write("local ADDON = " .. string.format("%q", ADDON) .. "\n")
+        f:write([[
+for _, n in ipairs({ "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua", "SpellBar.lua", "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "Range.lua", "Settings.lua" }) do
+    assert(loadfile(ADDON .. "/" .. n))()
+end
+local F = ForeverRaidFrames
+F.InitDB()
+local fails = 0
+local function ck(c, m) if not c then fails = fails + 1; io.stderr:write("FAIL (child): " .. m .. "\n") end end
+]])
+        f:write(body)
+        f:write("\nif fails > 0 then os.exit(1) end\n")
+        f:close()
+        local ok = os.execute("lua5.1 " .. tmp)
+        os.remove(tmp)
+        return ok == true or ok == 0
+    end
+    check(child([[
+F.db.range = { boss = false, players = false, locked = true }
+SlashCmdList.FOREVERRAIDFRAMES("range unlock")
+ck(F.RangeDB().locked == false, "N4: unlock saved")
+ck(created.ForeverRaidFramesRangeIndicator == nil, "N4: unlock while both off creates no indicator")
+F.RangeSet("locked", true)
+F.RangeSet("locked", false)
+ck(created.ForeverRaidFramesRangeIndicator == nil, "N4: window Unlock while both off creates no indicator")
+UNITS.target = true
+SlashCmdList.FOREVERRAIDFRAMES("range boss on")
+local ind = ForeverRaidFramesRangeIndicator
+ck(ind ~= nil and ind._mouse == true, "M1: first check turned on while unlocked: mouse on")
+]]), "N4/M1 child process passed")
+    check(child([[
+F.db.range = { boss = true, locked = false }
+UNITS.target = true
+F.RangeStart()
+local ind = ForeverRaidFramesRangeIndicator
+ck(ind ~= nil and ind._mouse == true, "M1: unlocked after login takes the mouse, got " .. tostring(ind and ind._mouse))
+]]), "M1 child process passed")
+    check(child([[
+F.db.range = { boss = true, locked = true }
+UNITS.target = true
+F.RangeStart()
+local ev = ForeverRaidFramesRangeEvents
+local t0 = F.rangeTicks or 0
+ck(t0 == 1, "N3 setup: login read once, got " .. t0)
+for i = 1, 5 do ev._scripts.OnEvent(ev, "GROUP_ROSTER_UPDATE") end
+ck((F.rangeTicks or 0) - t0 == 0, "N3: 5 events in the same 0.1 s as the last reading do not read again, got " .. ((F.rangeTicks or 0) - t0))
+TIME = 1000.05
+ev._scripts.OnEvent(ev, "GROUP_ROSTER_UPDATE")
+ck((F.rangeTicks or 0) - t0 == 0, "N3: an event 0.05 s later does not read, got " .. ((F.rangeTicks or 0) - t0))
+TIME = 1000.2
+ev._scripts.OnEvent(ev, "GROUP_ROSTER_UPDATE")
+ck((F.rangeTicks or 0) - t0 == 1, "N3: an event 0.2 s later reads, got " .. ((F.rangeTicks or 0) - t0))
+UNITS.target = nil
+TIME = 1000.21
+ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
+ck(ev._scripts.OnUpdate == nil, "N3: target gone stops the ticker even inside the gap")
+UNITS.target = true
+TIME = 1000.22
+ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
+ck(ev._scripts.OnUpdate ~= nil and (F.rangeTicks or 0) - t0 == 2, "N3: restarting the ticker reads at once, got " .. ((F.rangeTicks or 0) - t0))
+]]), "N3 child process passed")
+end
 io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

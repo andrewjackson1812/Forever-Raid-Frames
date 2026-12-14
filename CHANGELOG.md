@@ -12,7 +12,8 @@
   mode (warn) show (default) / inside / outside, optional sound (sound)
   once per warning start. Movable indicator (locked, pos); readings every
   0.5 s only while there is a boss unit or hostile target (or group members
-  for the player count).
+  for the player count), and also while the indicator is unlocked with
+  nothing to read, to show the "Range indicator" placeholder (N2).
 - Player 8-yard count (players): UnitDistanceSquared when its second return
   is a plain true and the first a plain number (<= 64 = within 8), else the
   8 yd item when allowed, else unknown. Optional orange marks on the raid
@@ -49,6 +50,24 @@
   also read boss-like nameplates (plate events only while the boss indicator
   is on). Boss emotes and whispers are chat events and never needed a target.
 - Tests: tests/boss_untargeted_0615.lua (new).
+- Claude R1 review fixes (PR #8; Claude reviewed commit f3e8a80):
+  - M1: the indicator takes its mouse state from the saved lock setting when
+    it is created, so an indicator left unlocked can be dragged right after
+    a /reload or login.
+  - S1: "Players within 8: ? (in combat)" when nothing is known in combat.
+  - S2: dead, ghost and disconnected members are left out of the player
+    count (UnitIsDeadOrGhost plain true, UnitIsConnected plain false).
+  - S3: no second warning sound within 3 s (RANGE_SOUND_GAP).
+  - S4: when your target is one of the boss units (boss2-5 or a boss
+    nameplate), that unit is first, so the main line follows it.
+  - S5: the indicator's text lines have a width of 210 px inside the 220 px
+    box, so a long second line is cut at the box edge.
+  - N3: events read at most once per 0.1 s (starting the ticker always
+    reads).
+  - N4: unlocking while both checks are off creates no indicator frame.
+  - N5: the marks label reads "Mark players within 8 (needs the player
+    count)".
+  - N1, N2, N6: HANDOFF and CHANGELOG updated.
 
 ## 0.6.14 (cooldown countdown fixes)
 

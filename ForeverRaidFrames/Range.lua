@@ -42,6 +42,10 @@ F.RANGE_ITEMS = {
 F.RANGE_ITEM_8 = 8149
 F.RANGE_ITEM_13 = 17626
 F.RANGE_TICK = 0.5 -- seconds between readings while on
+F.RANGE_SOUND_GAP = 3 -- seconds: no second warning sound sooner than this (Claude R1 S3)
+F.RANGE_EVENT_GAP = 0.1 -- seconds: an event does not read again sooner than this (Claude R1 N3)
+F.RANGE_BOX_W = 220 -- indicator width
+F.RANGE_LINE_W = 210 -- text width inside the indicator; longer text is cut (Claude R1 S5)
 F.RANGE_MAX_BOSS = 5
 F.RANGE_DIAG_MEMBERS = 5
 F.RANGE_WARN_MODES = { show = true, inside = true, outside = true }
@@ -271,6 +275,38 @@ function F.RangeDistanceSq(unit)
     return pd, "ok"
 end
 
+-- Claude R1 S2: dead, ghost and disconnected members are left out of the player
+-- count (DBM does the same). Only a plain true from UnitIsDeadOrGhost, or a
+-- plain false from UnitIsConnected, leaves a member out; nil, secret or an
+-- error keeps the member (it is then counted or shown as unknown as before).
+local function PlainBool(fn, ...)
+    local ok, v = Call(fn, ...)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(v)
+    if tag ~= "ok" then
+        return nil
+    end
+    if p == true or p == 1 then
+        return true
+    end
+    if p == false or p == 0 then
+        return false
+    end
+    return nil
+end
+
+function F.RangeMemberLeftOut(unit)
+    if PlainBool(_G.UnitIsDeadOrGhost, unit) == true then
+        return true, "dead"
+    end
+    if PlainBool(_G.UnitIsConnected, unit) == false then
+        return true, "offline"
+    end
+    return false
+end
+
 -- in / out / nil, plus the method (dist, item) or why not.
 function F.RangeMemberState(unit)
     if not F.RangeExists(unit) then
@@ -342,6 +378,26 @@ function F.RangeGroupUnits()
     return units
 end
 
+-- Same rule as BossAlert's BossLike (skull level -1 or world boss), read
+-- here directly so Range.lua does not depend on BossAlert's helpers.
+local function TargetBossLike()
+    local ok, lvl = Call(_G.UnitLevel, "target")
+    if ok then
+        local p, tag = Plain(lvl)
+        if tag == "ok" and p == -1 then
+            return true
+        end
+    end
+    ok, lvl = Call(_G.UnitClassification, "target")
+    if ok then
+        local p, tag = Plain(lvl)
+        if tag == "ok" and p == "worldboss" then
+            return true
+        end
+    end
+    return false
+end
+
 -- Boss units first (boss1-boss5), then your target if it is hostile and is not
 -- one of them, then (0.6.15) skull level / world boss enemy nameplates that are
 -- none of those, so a boss you do not target (Onyxia has no boss1 unit) still
@@ -384,6 +440,27 @@ function F.RangeBossUnits()
             end
         end
     end
+    -- Claude R1 S4: when your target is one of the boss units (boss2-boss5, or
+    -- a boss nameplate), that unit goes first, so the main line and its
+    -- warning follow the boss you target. A secret UnitIsUnit answer never
+    -- moves anything.
+    if #list > 1 and F.RangeExists("target") then
+        for i = 2, #list do
+            -- Your target stands for the targeted boss when it is the same
+            -- unit as a listed boss, or when it is itself boss-like (skull
+            -- level or world boss) and its boss unit / nameplate was folded
+            -- into the "target" entry. A plain hostile trash target stays last.
+            local isTargetEntry = list[i].unit == "target" and TargetBossLike()
+            -- (UnitIsUnit("target", "target") is always true, so the "target"
+            -- entry itself is decided only by isTargetEntry.)
+            local sameBoss = list[i].unit ~= "target" and PlainTrue(_G.UnitIsUnit, "target", list[i].unit)
+            if isTargetEntry or sameBoss then
+                local e = table.remove(list, i)
+                table.insert(list, 1, e)
+                break
+            end
+        end
+    end
     return list
 end
 
@@ -416,19 +493,28 @@ function F.RangeRead()
     end
     if r.players then
         local units = F.RangeGroupUnits()
-        local res = { near = 0, known = 0, unknown = 0, total = #units, state = {} }
+        local res = { near = 0, known = 0, unknown = 0, leftOut = 0, total = #units, state = {} }
         for i = 1, #units do
-            local st = F.RangeMemberState(units[i])
+            local st, how
+            if F.RangeMemberLeftOut(units[i]) then
+                st, how = nil, "leftout"
+                res.leftOut = res.leftOut + 1
+            else
+                st, how = F.RangeMemberState(units[i])
+            end
             res.state[units[i]] = st
-            if st == "in" then
+            -- A left-out member (dead, ghost, offline) is neither near nor unknown.
+            if how ~= "leftout" and st == "in" then
                 res.near = res.near + 1
                 res.known = res.known + 1
-            elseif st == "out" then
+            elseif how ~= "leftout" and st == "out" then
                 res.known = res.known + 1
-            else
+            elseif how ~= "leftout" then
                 res.unknown = res.unknown + 1
             end
         end
+        -- S1: why nothing is known (raid combat hides player distances).
+        res.inCombat = F.RangeInCombat()
         out.players = res
     end
     return out
@@ -437,6 +523,22 @@ end
 -- ---------------------------------------------------------------- display
 local indicator, evFrame
 local lastWarn = false
+local lastSoundAt -- GetTime of the last warning sound (Claude R1 S3)
+
+local function Now()
+    if type(_G.GetTime) ~= "function" then
+        return nil
+    end
+    local ok, t = pcall(_G.GetTime)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(t)
+    if tag == "ok" and type(p) == "number" then
+        return p
+    end
+    return nil
+end
 
 local function SetTextIfChanged(fs, text)
     if not fs then
@@ -489,10 +591,13 @@ local function EnsureIndicator()
     end
     indicator = CreateFrame("Frame", "ForeverRaidFramesRangeIndicator", UIParent)
     indicator:SetFrameStrata("HIGH")
-    indicator:SetSize(220, 58)
+    indicator:SetSize(F.RANGE_BOX_W, 58)
     indicator:SetClampedToScreen(true)
     indicator:SetMovable(true)
-    indicator:EnableMouse(false)
+    -- Claude R1 M1: take the mouse state from the saved lock setting. The
+    -- indicator is first made by the first reading after login, after
+    -- RangeApply already ran, so a saved "unlocked" must be applied here.
+    indicator:EnableMouse(F.RangeDB().locked ~= true)
     local bg = indicator:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.06, 0.08, 0.55)
@@ -506,16 +611,21 @@ local function EnsureIndicator()
     local main = indicator:CreateFontString(nil, "OVERLAY")
     main:SetFontObject(GameFontNormalLarge)
     main:SetPoint("TOP", indicator, "TOP", 0, -5)
+    main:SetWidth(F.RANGE_LINE_W)
     main:SetWordWrap(false)
     indicator.main = main
     local detail = indicator:CreateFontString(nil, "OVERLAY")
     detail:SetFontObject(GameFontHighlightSmall)
     detail:SetPoint("TOP", main, "BOTTOM", 0, -3)
+    -- Claude R1 S5: with bands on and 3 or more units the second line is cut
+    -- at the box edge instead of running past it.
+    detail:SetWidth(F.RANGE_LINE_W)
     detail:SetWordWrap(false)
     indicator.detail = detail
     local players = indicator:CreateFontString(nil, "OVERLAY")
     players:SetFontObject(GameFontHighlightSmall)
     players:SetPoint("BOTTOM", indicator, "BOTTOM", 0, 5)
+    players:SetWidth(F.RANGE_LINE_W)
     players:SetWordWrap(false)
     indicator.players = players
     indicator:RegisterForDrag("LeftButton")
@@ -576,9 +686,16 @@ function F.RangeTexts(reading, r)
         end
     end
     local pl = reading and reading.players
-    if pl and pl.total > 0 then
+    -- Dead, ghost and disconnected members are left out (S2): a group of only
+    -- those shows no player line.
+    if pl and pl.total > (pl.leftOut or 0) then
         if pl.known == 0 then
-            playerText = "Players within 8: ?"
+            -- Claude R1 S1: say why the count is unknown in combat.
+            if pl.inCombat then
+                playerText = "Players within 8: ? (in combat)"
+            else
+                playerText = "Players within 8: ?"
+            end
         else
             playerText = "Players within 8: " .. pl.near
             if pl.unknown > 0 then
@@ -646,8 +763,14 @@ function F.RangePaint(reading)
     if warn then
         f.warnGlow:Show()
         if not lastWarn and r.sound then
-            PlaySoundSafe()
-            F.rangeSoundCount = (F.rangeSoundCount or 0) + 1
+            -- Claude R1 S3: standing at the 8-yard edge, the reading can flip
+            -- every tick; play no second sound within F.RANGE_SOUND_GAP s.
+            local now = Now()
+            if not (now and lastSoundAt and now >= lastSoundAt and now - lastSoundAt < F.RANGE_SOUND_GAP) then
+                PlaySoundSafe()
+                lastSoundAt = now
+                F.rangeSoundCount = (F.rangeSoundCount or 0) + 1
+            end
         end
     else
         f.warnGlow:Hide()
@@ -731,11 +854,22 @@ function F.RangeRefresh()
         return false
     end
     if F.RangeWanted() then
+        local started = false
         if not F.rangeRunning then
             acc = 0
             evFrame:SetScript("OnUpdate", F.RangeOnUpdate)
             F.rangeRunning = true
+            started = true
         end
+        -- Claude R1 N3: events read at once, but a burst of events (several
+        -- GROUP_ROSTER_UPDATE in one frame) reads at most once per
+        -- F.RANGE_EVENT_GAP seconds. Starting the ticker always reads.
+        local now = Now()
+        if not started and now and F.rangeLastReadAt and now >= F.rangeLastReadAt
+            and now - F.rangeLastReadAt < F.RANGE_EVENT_GAP then
+            return true
+        end
+        F.rangeLastReadAt = now
         F.RangeTick()
         return true
     end
@@ -810,7 +944,8 @@ function F.RangeSet(key, value)
     if F.Save then
         F.Save()
     end
-    if key == "locked" and value ~= true then
+    -- Claude R1 N4: while both checks are off, unlocking creates no frame.
+    if key == "locked" and value ~= true and F.RangeOn() then
         EnsureIndicator()
     end
     F.RangeApply()

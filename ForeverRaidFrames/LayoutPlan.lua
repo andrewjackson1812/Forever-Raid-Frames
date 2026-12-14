@@ -932,7 +932,7 @@ function L.RangeRects()
     y = y + 32
     t.sound = row("sound", "Sound when a warning starts")
     t.players = row("players", "Player 8-yard count (spread check)")
-    t.marks = row("marks", "Mark players within 8 on the raid frames")
+    t.marks = row("marks", "Mark players within 8 (needs the player count)")
     t.lock = { name = "lock", x = 20, y = y + 4, w = 140, h = 26, label = "Unlock to move" }
     t.reset = { name = "reset", x = 168, y = y + 4, w = 120, h = 26, label = "Reset place" }
     y = y + 4 + 26 + 10
