@@ -34,6 +34,19 @@
 --    runs before any nil, type, compare, find, gsub, or concat. A secret line
 --    is passed straight to FontString:SetText (under pcall) and is never
 --    stored. Raid announce still sends only the plain saved message.
+--  * 0.6.15: a boss does not have to be targeted. When the boss has no
+--    boss1-boss5 unit (an old raid boss such as Onyxia), its cast is also
+--    seen on its enemy NAMEPLATE unit (nameplate1..N), if it is skull level
+--    (-1) or a world boss (or Trash casts is on). NAME_PLATE_UNIT_ADDED and
+--    NAME_PLATE_UNIT_REMOVED are registered only while the flash and the
+--    "nameplates" setting are both on (off registers nothing). One cast shows
+--    once: boss1-boss5 beat nameplate, nameplate beats target / focus, and
+--    twins are found with UnitIsUnit plus the same-moment rule (a secret answer
+--    is never compared). A boss-like nameplate cast counts as a boss for raid
+--    announce (same BP.ANNOUNCE_GAP throttle and chat lockdown holds); a trash
+--    nameplate, and a target / focus cast, still need Announce trash (Claude
+--    SF1). Boss emotes and
+--    whispers are chat events and never needed a target.
 --  * Nothing is written to or anchored to Blizzard frames (UIParent only).
 --  * The message box never takes focus by itself: SetAutoFocus(false), and
 --    SetFocus only from a mouse click in the box.
@@ -78,6 +91,9 @@ local A = {
     eventsOn = false, unlocked = false, active = nil, slots = {},
     lastTry = nil, blocks = 0, holds = 0, sent = 0, lastResult = "none",
     soundAt = nil, frames = {}, edge = nil, shownStyle = nil,
+    -- 0.6.15: nameplate fallback. Plain counters only (never a unit's name).
+    plateEventsOn = false, plateAdds = 0, plateRemoves = 0,
+    fired = { boss = 0, nameplate = 0, target = 0, focus = 0 }, lastFire = nil,
 }
 F.bossState = A
 
@@ -852,7 +868,7 @@ local function PickSlot(unit)
             if Older(s, bestEmote) then
                 bestEmote = i
             end
-        elseif BP.IsBossUnit(s.unit) then
+        elseif BP.IsBossUnit(s.unit) or s.bossLike == true then
             if Older(s, bestCast) then
                 bestCast = i
             end
@@ -912,7 +928,7 @@ end
 
 -- Show the alert. spell, icon, startMs, endMs, who may be secret: they are only
 -- handed to SetText / SetTexture / SetMinMaxValues.
-local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, slot)
+local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, slot, bossLike)
     local b = F.BossDB()
     local style = b.style
     if A.shownStyle and A.shownStyle ~= style then
@@ -960,6 +976,7 @@ local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, s
     A.slots[i] = {
         unit = unit, kind = kind, style = style, startedAt = Now(), barMode = mode,
         endMs = (mode == "plain") and e or nil, test = isTest == true, slot = i,
+        bossLike = bossLike == true,
     }
     A.active = A.slots[i]
     A.shownStyle = style
@@ -1320,14 +1337,16 @@ end
 -- needBoss: casts require boss1-boss5 (target / focus only with Announce
 -- trash, Claude SF1). Boss emotes are already raid-boss lines, so they skip
 -- that unit check and still send only b.announceText.
-local function SendSaved(unit, needBoss)
+local function SendSaved(unit, needBoss, bossLike)
     local b = F.BossDB()
     local mode = b.announce
     if mode ~= "raid" and mode ~= "raid_warning" then
         A.lastResult = "off"
         return "off"
     end
-    if needBoss and not BP.IsBossUnit(unit) and b.announceTrash ~= true then
+    -- 0.6.15: a boss-like nameplate (skull level or world boss) counts as a
+    -- boss; a trash nameplate, target or focus cast still needs Announce trash.
+    if needBoss and not BP.IsBossUnit(unit) and bossLike ~= true and b.announceTrash ~= true then
         A.lastResult = "not a boss unit"
         return "notboss"
     end
@@ -1373,8 +1392,8 @@ local function SendSaved(unit, needBoss)
     return "sent"
 end
 
-function F.BossAnnounce(unit)
-    return SendSaved(unit, true)
+function F.BossAnnounce(unit, bossLike)
+    return SendSaved(unit, true, bossLike == true)
 end
 
 function F.BossAnnouncePlain()
@@ -1461,36 +1480,113 @@ local function BossLike(unit)
     return PlainCall(_G.UnitClassification, unit) == "worldboss"
 end
 
--- A bossN slot that started this very moment (the same cast seen first on
--- boss1, then on target).
-local function BossSlotStartedNow(now)
+-- A bossN slot (and, with includePlates, a nameplate slot) that started this
+-- very moment (the same cast seen first on boss1, then on target).
+local function BossSlotStartedNow(now, includePlates)
     for i = 1, BP.SLOTS do
         local s = A.slots[i]
-        if s and not s.test and BP.IsBossUnit(s.unit) and s.startedAt == now and not s.fadeAt then
+        if s and not s.test and s.startedAt == now and not s.fadeAt
+            and (BP.IsBossUnit(s.unit) or (includePlates == true and BP.IsNameplateUnit(s.unit))) then
             return true
         end
     end
     return false
 end
 
--- Drops a target / focus slot that started this very moment (the same cast
--- seen first on target, then on bossN).
--- 0.6.2: not when UnitIsUnit plainly says they are different units.
-local function DropTwinAt(now, bossUnit)
+-- 0.6.15: target / focus that is also the unit of a live nameplate slot (the
+-- nameplate event owns that cast). Returns the plate token when it is plainly
+-- the same unit, and whether any UnitIsUnit answer was unknown.
+local function SameAsPlate(unit)
+    local unknown = false
     for i = 1, BP.SLOTS do
         local s = A.slots[i]
-        if s and not s.test and (s.unit == "target" or s.unit == "focus") and s.startedAt == now
-            and PlainBool(_G.UnitIsUnit, s.unit, bossUnit) ~= false then
-            HideSlot(i)
+        if s and not s.test and not s.fadeAt and BP.IsNameplateUnit(s.unit) then
+            local same = PlainBool(_G.UnitIsUnit, unit, s.unit)
+            if same == true then
+                return s.unit, false
+            elseif same == nil then
+                unknown = true
+            end
+        end
+    end
+    return nil, unknown
+end
+
+-- Drops a target / focus / nameplate slot that started this very moment (the
+-- same cast seen first there, then on bossN or on a nameplate).
+-- 0.6.2: not when UnitIsUnit plainly says they are different units.
+-- 0.6.15: a nameplate slot is a twin of a later bossN cast, and a target /
+-- focus slot is a twin of a later nameplate cast (never plate vs plate).
+local function DropTwinAt(now, newUnit)
+    local newIsPlate = BP.IsNameplateUnit(newUnit)
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and not s.test and s.startedAt == now then
+            local cand = (s.unit == "target" or s.unit == "focus")
+                or (not newIsPlate and BP.IsNameplateUnit(s.unit))
+            if cand and PlainBool(_G.UnitIsUnit, s.unit, newUnit) ~= false then
+                HideSlot(i)
+            end
         end
     end
 end
 
--- Should this unit's cast flash? Returns true and whether it is a boss unit.
+-- 0.6.15: the live (not fading) slot of this unit, if any.
+local function SlotOf(unit)
+    for i = 1, BP.SLOTS do
+        local s = A.slots[i]
+        if s and not s.test and s.unit == unit and not s.fadeAt then
+            return i
+        end
+    end
+    return nil
+end
+
+-- Which source saw this cast: boss (boss1-boss5), nameplate, target or focus.
+local function SourceOf(unit)
+    if BP.IsBossUnit(unit) then
+        return "boss"
+    end
+    if BP.IsNameplateUnit(unit) then
+        return "nameplate"
+    end
+    return unit
+end
+
+-- 0.6.15: a nameplate unit's cast. The nameplate setting must be on, the unit
+-- an enemy, not the same unit as a watched bossN (that cast is owned by the
+-- bossN event) and skull level / world boss (or Trash casts on).
+local function WantedPlate(unit, b)
+    if b.nameplates == false then
+        return false
+    end
+    if not Enemy(unit) then
+        return false
+    end
+    local same, unknown = SameAsBoss(unit)
+    if same then
+        return false
+    end
+    if unknown and BossSlotStartedNow(Now(), false) then
+        return false
+    end
+    local bossLike = BossLike(unit)
+    if b.trash ~= true and not bossLike then
+        return false
+    end
+    return true, bossLike, bossLike
+end
+
+-- Should this unit's cast flash? Returns whether it is wanted, whether it is a
+-- boss unit for the twin rule (bossN, or a boss-like nameplate), and whether it
+-- is boss-like (raid announce counts a boss-like unit as a boss).
 local function Wanted(unit)
     local b = F.BossDB()
     if BP.IsBossUnit(unit) then
-        return b.watch[unit] == true, true
+        return b.watch[unit] == true, true, true
+    end
+    if BP.IsNameplateUnit(unit) then
+        return WantedPlate(unit, b)
     end
     if unit ~= "target" and unit ~= "focus" then
         return false
@@ -1502,21 +1598,40 @@ local function Wanted(unit)
     if same then
         return false
     end
-    if unknown and BossSlotStartedNow(Now()) then
+    local plate, plateUnknown = SameAsPlate(unit)
+    if plate then
         return false
     end
-    if b.trash ~= true and not BossLike(unit) then
+    if (unknown or plateUnknown) and BossSlotStartedNow(Now(), true) then
         return false
     end
-    return true, false
+    local bossLike = BossLike(unit)
+    if b.trash ~= true and not bossLike then
+        return false
+    end
+    return true, false, bossLike
 end
 
-local function OnCastStart(unit, kind)
+-- 0.6.15: what fired, so /frf boss status can say which unit a cast came from.
+local function NoteFire(unit, bossLike)
+    local src = SourceOf(unit)
+    if A.fired[src] ~= nil then
+        A.fired[src] = A.fired[src] + 1
+    end
+    A.lastFire = { unit = unit, source = src, bossLike = bossLike == true, at = Now() }
+    if type(F.Log) == "function" then
+        F.Log("boss", "cast " .. unit .. " (" .. src .. (bossLike == true and ", boss-like" or "") .. ")")
+    end
+end
+
+-- quiet: no raid announce (a catch-up of a cast that began before the
+-- nameplate appeared).
+local function OnCastStart(unit, kind, quiet)
     -- Claude 0.6.0 nit 2: no real alerts while the drag preview is shown.
     if A.unlocked then
         return
     end
-    local want, isBoss = Wanted(unit)
+    local want, isBoss, bossLike = Wanted(unit)
     if not want then
         return
     end
@@ -1538,11 +1653,45 @@ local function OnCastStart(unit, kind)
     if not okn then
         who = nil
     end
-    if isBoss then
+    if isBoss or BP.IsNameplateUnit(unit) then
         DropTwinAt(Now(), unit)
     end
-    ShowAlert(unit, kind, spell, icon, startMs, endMs, who, false)
-    F.BossAnnounce(unit)
+    -- only a boss-like NAMEPLATE counts as a boss for raid announce (target /
+    -- focus keep Claude SF1: they need Announce trash)
+    local plateBoss = bossLike == true and BP.IsNameplateUnit(unit)
+    ShowAlert(unit, kind, spell, icon, startMs, endMs, who, false, nil, plateBoss)
+    NoteFire(unit, bossLike)
+    if quiet ~= true then
+        F.BossAnnounce(unit, plateBoss)
+    end
+end
+
+-- 0.6.15: a nameplate appeared. A boss-like enemy that is already casting (it
+-- began before its plate showed) flashes now, without a raid announce. Trash
+-- plates never catch up, even with Trash casts on.
+local function OnPlateAdded(unit)
+    if A.unlocked or F.BossDB().nameplates == false then
+        return
+    end
+    A.plateAdds = A.plateAdds + 1
+    if SlotOf(unit) then
+        return
+    end
+    local want, isBoss = Wanted(unit)
+    if not want or isBoss ~= true then
+        return
+    end
+    OnCastStart(unit, "cast", true)
+    if not SlotOf(unit) then
+        OnCastStart(unit, "channel", true)
+    end
+end
+
+-- A nameplate went away: its token can be reused by another mob, so its alert
+-- fades now.
+local function OnPlateRemoved(unit)
+    A.plateRemoves = A.plateRemoves + 1
+    StopAlert(unit)
 end
 
 bossEv:SetScript("OnEvent", function(_, event, arg1)
@@ -1563,7 +1712,15 @@ bossEv:SetScript("OnEvent", function(_, event, arg1)
     if tag ~= "ok" or type(unit) ~= "string" then
         return
     end
-    if event == "UNIT_SPELLCAST_START" then
+    if event == "NAME_PLATE_UNIT_ADDED" then
+        if BP.IsNameplateUnit(unit) then
+            OnPlateAdded(unit)
+        end
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then
+        if BP.IsNameplateUnit(unit) then
+            OnPlateRemoved(unit)
+        end
+    elseif event == "UNIT_SPELLCAST_START" then
         OnCastStart(unit, "cast")
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         OnCastStart(unit, "channel")
@@ -1590,9 +1747,31 @@ function F.BossApply()
             end
             A.eventsOn = true
         end
+        -- 0.6.15: the nameplate fallback has its own two events, only while
+        -- the flash is on and the nameplates setting is on.
+        if F.BossDB().nameplates ~= false then
+            if not A.plateEventsOn then
+                for i = 1, #BP.NAMEPLATE_EVENTS do
+                    bossEv:RegisterEvent(BP.NAMEPLATE_EVENTS[i])
+                end
+                A.plateEventsOn = true
+            end
+        elseif A.plateEventsOn then
+            for i = 1, #BP.NAMEPLATE_EVENTS do
+                bossEv:UnregisterEvent(BP.NAMEPLATE_EVENTS[i])
+            end
+            A.plateEventsOn = false
+            for i = 1, BP.SLOTS do
+                local sl = A.slots[i]
+                if sl and not sl.test and BP.IsNameplateUnit(sl.unit) then
+                    HideSlot(i)
+                end
+            end
+        end
     else
         bossEv:UnregisterAllEvents()
         A.eventsOn = false
+        A.plateEventsOn = false
         local testing = false
         for i = 1, BP.SLOTS do
             if A.slots[i] and A.slots[i].test then
@@ -1725,6 +1904,16 @@ function F.SetBossTrash(on)
         StopAlert("target")
         StopAlert("focus")
     end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+-- 0.6.15: the boss-like nameplate fallback (on by default; only matters while
+-- the flash is on).
+function F.SetBossNameplates(on)
+    F.BossDB().nameplates = on and true or false
+    F.BossApply()
     if F.RefreshBossPanel then
         F.RefreshBossPanel()
     end
@@ -1940,6 +2129,100 @@ function F.ResetBossAlert()
     end
 end
 
+-- 0.6.15: enemy nameplate unit tokens that exist now (plain strings), only the
+-- skull level / world boss ones when bossLikeOnly. C_NamePlate.GetNamePlates
+-- when it exists, else nameplate1..BP.NAMEPLATE_MAX.
+function F.BossPlateUnits(bossLikeOnly)
+    local tokens = {}
+    local CN = _G.C_NamePlate
+    local list
+    if type(CN) == "table" and type(CN.GetNamePlates) == "function" then
+        local ok, plates = pcall(CN.GetNamePlates)
+        if ok and type(plates) == "table" then
+            list = plates
+        end
+    end
+    if list then
+        for i = 1, #list do
+            local tok = Field(list[i], "namePlateUnitToken")
+            local p, tag = Plain(tok)
+            if tag == "ok" and BP.IsNameplateUnit(p) then
+                tokens[#tokens + 1] = p
+            end
+        end
+    else
+        for i = 1, BP.NAMEPLATE_MAX do
+            local u = "nameplate" .. i
+            if PlainBool(_G.UnitExists, u) == true then
+                tokens[#tokens + 1] = u
+            end
+        end
+    end
+    local out = {}
+    for i = 1, #tokens do
+        local u = tokens[i]
+        if Enemy(u) and (bossLikeOnly ~= true or BossLike(u)) then
+            out[#out + 1] = u
+        end
+    end
+    return out
+end
+F.BossUnitIsBossLike = BossLike
+
+-- The enemy nameplates setting: "on", "off" or "unknown" (no readable value).
+local function EnemyPlatesSetting()
+    local CV = _G.C_CVar
+    local fn = (type(CV) == "table" and CV.GetCVar) or _G.GetCVar
+    if type(fn) ~= "function" then
+        return "unknown"
+    end
+    local v = PlainCall(fn, "nameplateShowEnemies")
+    if v == "1" or v == 1 or v == true then
+        return "on"
+    end
+    if v == "0" or v == 0 or v == false then
+        return "off"
+    end
+    return "unknown"
+end
+
+-- /frf boss status: which sources are live and which unit fired last.
+function F.BossStatusLines()
+    local b = F.BossDB()
+    local lines = {}
+    lines[#lines + 1] = "boss cast flash: " .. (F.BossOn() and "on" or "off")
+        .. ". Nameplate fallback: " .. (b.nameplates ~= false and "on" or "off")
+        .. " (events registered: " .. (A.plateEventsOn and "yes" or "no") .. ")."
+        .. " Boss emotes: " .. (F.BossEmotesOn() and "on" or "off") .. " (chat events, no target needed)."
+    local have = {}
+    for i = 1, 5 do
+        if PlainBool(_G.UnitExists, "boss" .. i) == true then
+            have[#have + 1] = "boss" .. i
+        end
+    end
+    lines[#lines + 1] = "boss1-boss5 units now: " .. (#have > 0 and table.concat(have, ", ") or "none")
+        .. ". Boss-like enemy nameplates now: " .. #F.BossPlateUnits(true)
+        .. ". Enemy nameplates setting: " .. EnemyPlatesSetting() .. "."
+    lines[#lines + 1] = "casts shown by source: boss1-boss5 " .. A.fired.boss .. ", nameplate " .. A.fired.nameplate
+        .. ", target " .. A.fired.target .. ", focus " .. A.fired.focus
+        .. ". Plates added " .. A.plateAdds .. ", removed " .. A.plateRemoves .. "."
+    local last = A.lastFire
+    if last then
+        local ago = Now() - last.at
+        if ago < 0 then
+            ago = 0
+        end
+        lines[#lines + 1] = string.format("last cast shown: %s (%s%s), %.0f s ago.", last.unit, last.source,
+            last.bossLike and ", boss-like" or "", ago)
+    else
+        lines[#lines + 1] = "last cast shown: none yet."
+    end
+    if b.nameplates ~= false and EnemyPlatesSetting() == "off" then
+        lines[#lines + 1] = "Enemy nameplates are off, so a boss that is not boss1-boss5 and not targeted cannot be seen. Turn them on in Options > Nameplates (or the Enemy Nameplates key binding)."
+    end
+    return lines
+end
+
 local function OnOff(word)
     if word == "on" then
         return true
@@ -1974,6 +2257,23 @@ function F.BossCommand(rest)
     end
     if rest == "test" then
         F.BossTest()
+        return
+    end
+    if rest == "status" then
+        local lines = F.BossStatusLines()
+        for i = 1, #lines do
+            Say(lines[i])
+        end
+        return
+    end
+    local plateWord = rest:match("^nameplates? (%a+)$")
+    if plateWord and OnOff(plateWord) ~= nil then
+        F.SetBossNameplates(OnOff(plateWord))
+        Say("nameplate fallback: " .. plateWord .. ". A skull-level or world boss that is not boss1-boss5 and not targeted is read from its enemy nameplate (needs enemy nameplates on). Off registers no nameplate events.")
+        return
+    end
+    if rest == "nameplates" or rest == "nameplate" then
+        Say("nameplate fallback is " .. (F.BossDB().nameplates ~= false and "on" or "off") .. ". /frf boss nameplates on, or /frf boss nameplates off. /frf boss status shows what fired.")
         return
     end
     if rest == "test debuffs" or rest == "test debuff" then
@@ -2050,7 +2350,7 @@ function F.BossCommand(rest)
         end
         return
     end
-    Say("unknown boss command. Try /frf boss on, off, test, testemote, emotes on|off, announceemotes on|off, unlock, lock, reset, style edge|banner|compact, trash on|off, announce trash on|off, debuffs on|off|raid|cc|all, test debuffs.")
+    Say("unknown boss command. Try /frf boss on, off, status, test, testemote, nameplates on|off, emotes on|off, announceemotes on|off, unlock, lock, reset, style edge|banner|compact, trash on|off, announce trash on|off, debuffs on|off|raid|cc|all, test debuffs.")
 end
 
 -- ---------------------------------------------------------------- panel

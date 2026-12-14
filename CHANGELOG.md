@@ -27,6 +27,28 @@
   rows; row pitch 19 -> 18 so 29 rows fit in 598 px.
 - Tests: tests/range_0615.lua (new); version pins bumped to 0.6.15;
   tests/audit_0610.lua also loads and scans Range.lua.
+- Boss alerts without a target (Tim, Dec 13, 2026 22:10 EST: "frames doesnt
+  announce if i dont have boss targeted"). The cast flash only watched boss1-
+  boss5, target and focus, so a boss with no boss unit (old raid bosses such as
+  Onyxia) showed nothing unless targeted. BossAlert.lua now also reads enemy
+  nameplate units (nameplate1..N): a skull level (-1) or world boss casting on
+  a nameplate flashes (any enemy plate with Trash casts on). New setting
+  db.bossAlert.nameplates (default true; a 0.6.14 save without it gets true;
+  saved data version stays 9). NAME_PLATE_UNIT_ADDED / NAME_PLATE_UNIT_REMOVED
+  are registered only while the flash and the setting are both on (off
+  registers nothing). ADDED catches a boss already casting (no raid announce);
+  REMOVED fades its alert because plate tokens are reused. Dedupe: boss1-boss5
+  beat nameplate, nameplate beats target / focus (UnitIsUnit plus the
+  same-moment rule; a secret or erroring answer is never compared). A boss-like
+  nameplate cast counts as a boss for raid announce (same 5 s throttle and
+  chat holds); trash nameplate, target and focus casts still need Announce
+  trash (Claude SF1 kept). New: /frf boss status (boss1 exists, boss-like
+  plates in range, enemy nameplates setting, casts shown per source, last unit
+  that fired), /frf boss nameplates on|off, F.Log "boss" lines naming the unit
+  that fired, F.BossPlateUnits. Range.lua: the boss indicator and /frf range
+  also read boss-like nameplates (plate events only while the boss indicator
+  is on). Boss emotes and whispers are chat events and never needed a target.
+- Tests: tests/boss_untargeted_0615.lua (new).
 
 ## 0.6.14 (cooldown countdown fixes)
 

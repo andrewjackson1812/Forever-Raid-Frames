@@ -343,7 +343,9 @@ function F.RangeGroupUnits()
 end
 
 -- Boss units first (boss1-boss5), then your target if it is hostile and is not
--- one of them. { unit = token, label = text }.
+-- one of them, then (0.6.15) skull level / world boss enemy nameplates that are
+-- none of those, so a boss you do not target (Onyxia has no boss1 unit) still
+-- reads. At most F.RANGE_MAX_BOSS entries. { unit = token, label = text }.
 function F.RangeBossUnits()
     local list = {}
     for i = 1, F.RANGE_MAX_BOSS do
@@ -362,6 +364,24 @@ function F.RangeBossUnits()
         end
         if not dup then
             list[#list + 1] = { unit = "target", label = "Target" }
+        end
+    end
+    if type(F.BossPlateUnits) == "function" and #list < F.RANGE_MAX_BOSS then
+        local plates = F.BossPlateUnits(true)
+        for p = 1, #plates do
+            if #list >= F.RANGE_MAX_BOSS then
+                break
+            end
+            local dup = false
+            for i = 1, #list do
+                if PlainTrue(_G.UnitIsUnit, plates[p], list[i].unit) then
+                    dup = true
+                    break
+                end
+            end
+            if not dup then
+                list[#list + 1] = { unit = plates[p], label = "Boss (nameplate)" }
+            end
         end
     end
     return list
@@ -731,6 +751,9 @@ local RANGE_EVENTS = {
     "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED",
 }
+-- 0.6.15: only while the boss indicator is on: a boss nameplate appearing or
+-- going away starts or stops the readings.
+local RANGE_PLATE_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 
 -- On: the event frame and its events. Off: no events, no OnUpdate (lesson 82).
 function F.RangeApply()
@@ -750,6 +773,13 @@ function F.RangeApply()
     end
     for i = 1, #RANGE_EVENTS do
         evFrame:RegisterEvent(RANGE_EVENTS[i])
+    end
+    for i = 1, #RANGE_PLATE_EVENTS do
+        if F.RangeDB().boss then
+            evFrame:RegisterEvent(RANGE_PLATE_EVENTS[i])
+        else
+            evFrame:UnregisterEvent(RANGE_PLATE_EVENTS[i])
+        end
     end
     if not F.RangeInCombat() then
         F.RangePreloadItems()
@@ -838,6 +868,12 @@ function F.RangeDiagLines()
     for i = 1, F.RANGE_MAX_BOSS do
         units[#units + 1] = "boss" .. i
     end
+    if type(F.BossPlateUnits) == "function" then
+        local plates = F.BossPlateUnits(true)
+        for i = 1, math.min(#plates, F.RANGE_MAX_BOSS) do
+            units[#units + 1] = plates[i]
+        end
+    end
     local group = F.RangeGroupUnits()
     for i = 1, math.min(#group, F.RANGE_DIAG_MEMBERS) do
         units[#units + 1] = group[i]
@@ -885,7 +921,7 @@ function F.RangeDiagLines()
                 uir = "plain"
             end
             parts[#parts + 1] = "UnitInRange " .. uir
-            if u == "target" or u:sub(1, 4) == "boss" then
+            if u == "target" or u:sub(1, 4) == "boss" or u:sub(1, 9) == "nameplate" then
                 local band, why = F.RangeBand(u, true)
                 parts[#parts + 1] = "band " .. (band and F.RangeBandText(band) or ("? (" .. tostring(why) .. ")"))
             else
