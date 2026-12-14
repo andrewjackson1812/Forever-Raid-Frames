@@ -747,7 +747,33 @@ function GetNumGroupMembers() return 0 end
 function IsInRaid() return false end
 C_Item = { IsItemInRange = function() return true end, RequestLoadItemDataByID = function() end }
 ]==]
+    -- R6 N2: use lua5.1, else lua when "lua -v" reports 5.1; if neither
+    -- exists, the child checks are skipped with a message, not failed.
+    LUA51 = nil
+    local function version_has_51(cmd)
+        local p = io.popen(cmd .. " -v 2>&1")
+        if not p then return false end
+        local v = p:read("*l") or ""
+        p:close()
+        return v:find("Lua 5.1", 1, true) ~= nil
+    end
+    if version_has_51("lua5.1") then
+        LUA51 = "lua5.1"
+    elseif version_has_51("lua") then
+        LUA51 = "lua"
+    end
+    skippedChildren = 0
+    local function childcheck(result, msg)
+        if result == nil and not LUA51 then
+            return -- R6 N2: skipped, reported once at the end
+        end
+        check(result, msg)
+    end
     local function child(body)
+        if not LUA51 then
+            skippedChildren = skippedChildren + 1
+            return nil
+        end
         local tmp = os.tmpname()
         local f = io.open(tmp, "w")
         f:write(stub)
@@ -764,11 +790,11 @@ local function ck(c, m) if not c then fails = fails + 1; io.stderr:write("FAIL (
         f:write(body)
         f:write("\nif fails > 0 then os.exit(1) end\n")
         f:close()
-        local ok = os.execute("lua5.1 " .. tmp)
+        local ok = os.execute(LUA51 .. " " .. tmp)
         os.remove(tmp)
         return ok == true or ok == 0
     end
-    check(child([[
+    childcheck(child([[
 F.db.range = { boss = false, players = false, locked = true }
 SlashCmdList.FOREVERRAIDFRAMES("range unlock")
 ck(F.RangeDB().locked == false, "N4: unlock saved")
@@ -781,14 +807,14 @@ SlashCmdList.FOREVERRAIDFRAMES("range boss on")
 local ind = ForeverRaidFramesRangeIndicator
 ck(ind ~= nil and ind._mouse == true, "M1: first check turned on while unlocked: mouse on")
 ]]), "N4/M1 child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { boss = true, locked = false }
 UNITS.target = true
 F.RangeStart()
 local ind = ForeverRaidFramesRangeIndicator
 ck(ind ~= nil and ind._mouse == true, "M1: unlocked after login takes the mouse, got " .. tostring(ind and ind._mouse))
 ]]), "M1 child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { boss = true, locked = true }
 UNITS.target = true
 F.RangeStart()
@@ -812,7 +838,7 @@ TIME = 1000.22
 ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
 ck(ev._scripts.OnUpdate ~= nil and (F.rangeTicks or 0) - t0 == 2, "N3: restarting the ticker reads at once, got " .. ((F.rangeTicks or 0) - t0))
 ]]), "N3 child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { players = true, locked = true }
 F.RangeStart()
 local ev = ForeverRaidFramesRangeEvents
@@ -822,7 +848,7 @@ F.db.range.boss = true
 F.RangeApply()
 ck(ev._events.UNIT_HEALTH == nil and ev._events.UNIT_CONNECTION == nil, "R2 N3: member events dropped when the player count is off")
 ]]), "R2 N3 events child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { players = true, locked = true }
 function GetNumGroupMembers() return 2 end
 UNITS.party1 = true
@@ -848,7 +874,7 @@ TIME = 2003
 ev._scripts.OnEvent(ev, "UNIT_CONNECTION", "party1")
 ck(ev._scripts.OnUpdate ~= nil, "R2 N3: a member back online (UNIT_CONNECTION) restarts the ticker")
 ]]), "R2 N3 restart child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { players = true, locked = true }
 function GetNumGroupMembers() return 2 end
 UNITS.party1 = true
@@ -863,7 +889,7 @@ for i = 1, 60 do
 end
 ck((F.rangeTicks or 0) - t0 == 0, "R3 M1: 60 UNIT_HEALTH events over 1 s with the ticker running add 0 readings, got " .. ((F.rangeTicks or 0) - t0))
 ]]), "R3 M1 stream child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { players = true, locked = true }
 function GetNumGroupMembers() return 2 end
 UNITS.party1 = true
@@ -883,7 +909,7 @@ TIME = 4002
 ev._scripts.OnEvent(ev, "UNIT_HEALTH", "party1")
 ck(ev._scripts.OnUpdate ~= nil, "R3 M1: a stopped ticker still restarts on UNIT_HEALTH after the dead member is rezzed")
 ]]), "R3 M1 restart child process passed")
-    check(child([[
+    childcheck(child([[
 F.db.range = { players = true, locked = true }
 function GetNumGroupMembers() return 2 end
 UNITS.party1 = true
@@ -916,6 +942,9 @@ TIME = 5101
 ev._scripts.OnEvent(ev, "UNIT_CONNECTION", "raid7")
 ck(ev._scripts.OnUpdate ~= nil, "R4 N2: a real raidN member token still restarts the ticker")
 ]]), "R4 member filter child process passed")
+end
+if not LUA51 then
+    io.stdout:write("range_0615: skipped " .. skippedChildren .. " child-process checks: no Lua 5.1 command found (tried lua5.1, then lua)\n")
 end
 io.stdout:write(string.format("range_0615: %d checks, %d failed", checks, fails) .. "\n")
 if fails > 0 then os.exit(1) end

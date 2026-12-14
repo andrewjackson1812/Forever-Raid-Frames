@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.6.15 (8-yard range checks for bosses and players)
+- Claude R6 test-runner nit N2: tests/range_0615.lua finds lua5.1, else
+  lua when it reports 5.1; with no Lua 5.1 command it skips the 8 child
+  checks and prints a message instead of failing them.
 
 - New Range.lua (loaded after BossAlert.lua). Off by default; off creates no
   frames, registers no events and runs no OnUpdate.
