@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.16 (alerts movable at all times)
+- Every alert frame can be dragged with LeftButton whenever it is shown: live
+  play, combat, test, and preview. No Unlock step.
+- Places save to SavedVariables on drag stop and survive /reload and logout.
+- Update ticks skip re-anchoring while a frame is being dragged.
+- Reset look, boss Reset, and range Reset place still restore defaults.
+- The raid frames lock does not lock alerts. Boss Resize still shows grips.
+- Tests: tests/alerts_movable_0616.lua.
+
 ## 0.6.15 (8-yard range checks for bosses and players)
 - Claude R6 test-runner nit N2: tests/range_0615.lua finds lua5.1, else
   lua when it reports 5.1; with no Lua 5.1 command it skips the 8 child

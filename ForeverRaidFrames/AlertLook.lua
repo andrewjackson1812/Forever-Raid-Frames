@@ -1,7 +1,8 @@
 -- ForeverRaidFrames 0.2.0 — size, opacity and place of the two alerts
 -- (the cooldown flash and the proc popup). Saved per character in
 -- flash.look = { flash = {...}, proc = {...} }.
--- "Preview and move" shows a mock you can drag. Save writes the look.
+-- 0.6.16: live alerts can be dragged at any time; the new place is saved
+-- at once. "Preview and move" still shows a mock for size and opacity.
 -- Cancel, closing the panel, or combat starting drops the draft. The frames
 -- are plain frames on UIParent. Preview is refused while you are in combat.
 
@@ -89,8 +90,11 @@ function F.ApplyAlertLook(kind, frame)
         return 1
     end
     frame:SetScale(t.scale)
-    frame:ClearAllPoints()
-    frame:SetPoint(t.point, UIParent, t.relPoint, t.x, t.y)
+    -- While the player is dragging, keep the live place. A tick must not snap it back.
+    if frame.isDragging ~= true then
+        frame:ClearAllPoints()
+        frame:SetPoint(t.point, UIParent, t.relPoint, t.x, t.y)
+    end
     return t.alpha
 end
 
@@ -149,33 +153,87 @@ function F.ResetAlertLook()
 end
 
 local function ReadPoint(frame)
-    if not frame or not frame.GetPoint then
-        return nil
-    end
-    local point, _, relPoint, x, y = frame:GetPoint(1)
-    local p, pTag = F.Plain(point)
-    local rp, rpTag = F.Plain(relPoint)
-    local px, xTag = F.Plain(x)
-    local py, yTag = F.Plain(y)
-    if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
-        and type(p) == "string" and type(rp) == "string" and type(px) == "number" and type(py) == "number" then
-        return p, rp, px, py
+    if F.ReadAlertPoint then
+        return F.ReadAlertPoint(frame)
     end
     return nil
 end
 
-function F.NotePreviewDrag(kind, frame, yAdd)
-    if not F.alertPreview or type(F.previewDraft) ~= "table" or type(F.previewDraft[kind]) ~= "table" then
-        return false
-    end
+-- Write the frame's current place into the saved look (and the preview draft).
+function F.SaveLiveAlertPlace(kind, frame, yAdd)
     local p, rp, px, py = ReadPoint(frame)
     if not p then
         return false
     end
-    local t = F.previewDraft[kind]
-    t.point, t.relPoint, t.x, t.y = p, rp, px, py + (yAdd or 0)
-    RefreshPreview(kind)
+    py = py + (yAdd or 0)
+    local saved = F.SavedAlertLook(kind)
+    if saved then
+        saved.point, saved.relPoint, saved.x, saved.y = p, rp, px, py
+    end
+    if F.alertPreview and type(F.previewDraft) == "table" and type(F.previewDraft[kind]) == "table" then
+        local t = F.previewDraft[kind]
+        t.point, t.relPoint, t.x, t.y = p, rp, px, py
+    end
+    if F.Save then
+        F.Save()
+    end
     return true
+end
+
+function F.NotePreviewDrag(kind, frame, yAdd)
+    if F.SaveLiveAlertPlace then
+        local ok = F.SaveLiveAlertPlace(kind, frame, yAdd)
+        if ok and F.alertPreview then
+            RefreshPreview(kind)
+        end
+        return ok
+    end
+    return false
+end
+
+local previewOpenLook
+
+local function SnapshotLooks()
+    previewOpenLook = {}
+    for _, kind in ipairs(F.ALERT_KINDS) do
+        previewOpenLook[kind] = CopyLook(F.SavedAlertLook(kind), F.ALERT_DEFAULTS[kind])
+    end
+    local fdb = F.FlashDB and F.FlashDB()
+    if fdb and type(fdb.look) == "table" and type(fdb.look.countdownPos) == "table" then
+        local c = fdb.look.countdownPos
+        previewOpenLook.countdownPos = {
+            point = c.point, relPoint = c.relPoint, x = c.x, y = c.y,
+        }
+    else
+        previewOpenLook.countdownPos = false
+    end
+end
+
+local function RestoreLooks()
+    if type(previewOpenLook) ~= "table" then
+        return
+    end
+    local fdb = F.FlashDB and F.FlashDB()
+    if fdb then
+        fdb.look = type(fdb.look) == "table" and fdb.look or {}
+        for _, kind in ipairs(F.ALERT_KINDS) do
+            fdb.look[kind] = CopyLook(previewOpenLook[kind], F.ALERT_DEFAULTS[kind])
+        end
+        if previewOpenLook.countdownPos == false then
+            fdb.look.countdownPos = nil
+        elseif type(previewOpenLook.countdownPos) == "table" then
+            fdb.look.countdownPos = {
+                point = previewOpenLook.countdownPos.point,
+                relPoint = previewOpenLook.countdownPos.relPoint,
+                x = previewOpenLook.countdownPos.x,
+                y = previewOpenLook.countdownPos.y,
+            }
+        end
+        if F.Save then
+            F.Save()
+        end
+    end
+    previewOpenLook = nil
 end
 
 local previewWatch = CreateFrame("Frame", "ForeverRaidFramesAlertPreviewWatch", UIParent)
@@ -207,6 +265,12 @@ local function HidePreviewTag(frame)
 end
 
 local function ArmDrag(kind, frame)
+    if F.ArmAlertDrag then
+        F.ArmAlertDrag(frame, function(self)
+            F.SaveLiveAlertPlace(kind, self, 0)
+        end)
+        return
+    end
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
@@ -214,21 +278,21 @@ local function ArmDrag(kind, frame)
         frame:RegisterForDrag("LeftButton")
     end
     frame:SetScript("OnDragStart", function(self)
+        self.isDragging = true
         self:StartMoving()
     end)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        F.NotePreviewDrag(kind, self, 0)
+        self.isDragging = false
+        F.SaveLiveAlertPlace(kind, self, 0)
     end)
 end
 
+-- After preview, keep the frames draggable. Hide the sample and the tag.
 local function Disarm(frame)
     if not frame then
         return
     end
-    frame:SetScript("OnDragStart", nil)
-    frame:SetScript("OnDragStop", nil)
-    frame:EnableMouse(false)
     HidePreviewTag(frame)
     frame:Hide()
 end
@@ -241,6 +305,7 @@ function F.OpenAlertPreview()
     if F.alertPreview then
         return
     end
+    SnapshotLooks()
     F.previewDraft = {}
     for _, kind in ipairs(F.ALERT_KINDS) do
         F.previewDraft[kind] = CopyLook(F.SavedAlertLook(kind), F.ALERT_DEFAULTS[kind])
@@ -323,6 +388,7 @@ function F.SaveAlertPreview()
             F.Save()
         end
     end
+    previewOpenLook = nil
     ClosePreviewFrames()
     return true
 end
@@ -332,12 +398,16 @@ function F.CancelAlertPreview()
         return false
     end
     ClosePreviewFrames()
+    RestoreLooks()
     for _, kind in ipairs(F.ALERT_KINDS) do
         local frame = FrameFor(kind)
         if frame then
             F.ApplyAlertLook(kind, frame)
             frame:Hide()
         end
+    end
+    if F.PlaceCountdownHolder then
+        F.PlaceCountdownHolder()
     end
     return true
 end

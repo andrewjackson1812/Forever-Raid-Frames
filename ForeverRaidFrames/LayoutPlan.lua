@@ -890,20 +890,20 @@ L.COMMANDS = {
     { "/frf pins lock, unlock, reset", "lock pinned frames, or move them all back" },
     { "/frf pins size 50-200", "pinned frame size in percent" },
     { "/frf pins buttons [name]", "spell buttons on one pinned frame" },
-    { "/frf flash", "cooldown window; /frf flash preview to move" },
+    { "/frf flash", "cooldown window; drag any alert at any time" },
     { "/frf flash on, off", "on or off even with the frames hidden" },
-    { "/frf alerts move, reset, test", "alert places, look, preview" },
+    { "/frf alerts move, reset, test", "alert look, preview, reset places" },
     { "/frf ret", "Ret rotation helper window (all its settings)" },
     { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
     { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
     { "/frf ret size 32-64, sound, log", "Ret button size, alert sound on/off, readings" },
     { "/frf boss", "Boss alerts window (casts, emotes, debuffs)" },
     { "/frf boss on, off, test", "cast flash on or off; testemote; announceemotes on|off" },
-    { "/frf boss unlock, lock, style", "move or resize it; style edge, banner, compact" },
+    { "/frf boss unlock, lock, style", "resize grips; drag alerts anytime; style" },
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
     { "/frf range, range options", "every range reading in chat; Range checks window" },
-    { "/frf range boss, players, marks", "on or off; also bands, sound, warn, lock, unlock, reset" },
+    { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
 
@@ -933,7 +933,7 @@ function L.RangeRects()
     t.sound = row("sound", "Sound when a warning starts")
     t.players = row("players", "Player 8-yard count (spread check)")
     t.marks = row("marks", "Mark players within 8 (needs the player count)")
-    t.lock = { name = "lock", x = 20, y = y + 4, w = 140, h = 26, label = "Unlock to move" }
+    t.lock = { name = "lock", x = 20, y = y + 4, w = 140, h = 26, label = "Drag anytime" }
     t.reset = { name = "reset", x = 168, y = y + 4, w = 120, h = 26, label = "Reset place" }
     y = y + 4 + 26 + 10
     t.help = { name = "help", x = 20, y = y, w = rowW, h = 70, label = "Bands, not exact yards. Item ranges count the boss's size: with a big boss like Onyxia, inside 8 starts farther from her center. Player counts can show ? in combat in raids. /frf range prints every raw reading." }
@@ -1000,7 +1000,7 @@ L.MENU_ENTRIES = {
     { key = "pin", label = "Pin or unpin your target", slash = "/frf pin [name]" },
     { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
     { key = "flashOn", label = "Cooldown alerts: on", slash = "/frf flash on, off" },
-    { key = "move", label = "Preview and move", slash = "/frf flash preview" },
+    { key = "move", label = "Preview look", slash = "/frf flash preview" },
     { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
     { key = "test", label = "Test alerts", slash = "/frf alerts test" },
     -- 0.5.0: Ret rotation helper. Label shows the state.

@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.15
+# Forever Raid Frames 0.6.16
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.16 (alerts movable at all times)
+
+Every alert can be dragged with the left mouse button whenever it is shown, in combat and in preview, without unlocking frames first. The place is saved at once. Reset look, boss Reset, and `/frf range reset` still put the places back.
 
 ## 0.6.15 (8-yard range checks for bosses and players)
 
@@ -20,7 +24,7 @@ Limits, plainly:
 - On a restricted map the game can hide whether two units are the same. Then a boss you target and its own nameplate can both be listed in the range box.
 - None of this is tested in game yet. `/frf range` at Onyxia, in and out of combat, will show which readings Forever really gives.
 
-Slash commands: `/frf range` (readings), `/frf range options` (window), `/frf range boss on|off`, `/frf range players on|off`, `/frf range marks on|off`, `/frf range bands on|off`, `/frf range sound on|off`, `/frf range warn show|inside|outside`, `/frf range unlock`, `/frf range lock`, `/frf range reset`.
+Slash commands: `/frf range` (readings), `/frf range options` (window), `/frf range boss on|off`, `/frf range players on|off`, `/frf range marks on|off`, `/frf range bands on|off`, `/frf range sound on|off`, `/frf range warn show|inside|outside`, `/frf range reset`. The indicator is always movable: drag it at any time.
 
 ## 0.6.14 (cooldown countdown fixes)
 

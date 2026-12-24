@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.11 — Boss cast flash (boss abilities flash alert),
+-- ForeverRaidFrames 0.6.16 — Boss cast flash (boss abilities flash alert),
 -- raid boss emotes and whispers, and Debuffs on me.
 -- Independent of the raid frames: its own event frames and its own plain
 -- (non-secure) frames on UIParent, so it shows, hides, moves and animates in
@@ -267,12 +267,23 @@ local function FrameOf(key, i)
     return list and list[i or 1]
 end
 
-local function SavePos(key)
-    local f = FrameOf(key, 1)
+local function SlotPosKey(key, i)
+    if not i or i == 1 or key == "debuffs" then
+        return key
+    end
+    return key .. tostring(i)
+end
+
+local function SavePos(key, i)
+    i = i or 1
+    local f = FrameOf(key, i)
     if not f then
         return
     end
     local b = F.BossDB()
+    if type(b.pos) ~= "table" then
+        b.pos = {}
+    end
     local s = BP.ScaleFor(b, key)
     local W, H = ParentSize()
     local okc, cx, cy = pcall(f.GetCenter, f)
@@ -283,7 +294,10 @@ local function SavePos(key)
     local w, h = BP.Size(key, s)
     local fx, fy = BP.FractionFromCenter(cx * s, cy * s, w, h, W, H)
     if fx then
-        b.pos[key] = { fx = fx, fy = fy }
+        b.pos[SlotPosKey(key, i)] = { fx = fx, fy = fy }
+        if F.Save then
+            F.Save()
+        end
     end
 end
 
@@ -293,12 +307,17 @@ local function PlaceFrame(key, i)
     if not f then
         return
     end
+    -- A drag in progress owns the place until OnDragStop saves it.
+    if f.isDragging == true then
+        return
+    end
     local b = F.BossDB()
     local s = BP.ScaleFor(b, key)
     local W, H = ParentSize()
-    local p = b.pos[key] or BP.DEFAULT_POS[key]
+    local extra = (i > 1 and key ~= "debuffs") and b.pos[SlotPosKey(key, i)] or nil
+    local p = extra or b.pos[key] or BP.DEFAULT_POS[key]
     local cx, cy
-    if key == "debuffs" then
+    if key == "debuffs" or extra then
         local w, h = BP.Size(key, s)
         local fx, fy = BP.ClampFraction(p.fx, p.fy, w, h, W, H)
         cx, cy = fx * W, fy * H
@@ -458,7 +477,7 @@ local function MakeGrip(f, key)
     end)
     grip:SetScript("OnMouseUp", function(self)
         self:SetScript("OnUpdate", nil)
-        SavePos(key)
+        SavePos(key, f.frfSlot or 1)
     end)
     grip:Hide()
     f.grip = grip
@@ -478,33 +497,38 @@ local function MakeUnlockBox(f)
     f.unlockBox = frame
 end
 
--- Slot 1 (and the debuff strip) can be dragged and resized while unlocked;
--- slots 2 and 3 follow slot 1.
+-- 0.6.16: every shown alert slot can be dragged at any time. Resize grips
+-- still appear only while Unlock / Resize is on.
 local function MakeMovable(f, key, slot)
     f:SetClampedToScreen(true)
-    f:EnableMouse(false)
+    f:SetMovable(true)
+    f:EnableMouse(true)
     -- Claude 0.6.0 nit 7: the client must not keep these in its layout cache
     -- (PlaceFrame puts them back from the saved fractions).
     if f.SetDontSavePosition then
         f:SetDontSavePosition(true)
     end
     MakeUnlockBox(f)
-    if slot ~= 1 then
-        return
-    end
-    f:SetMovable(true)
+    f.frfPosKey = key
+    f.frfSlot = slot
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(self)
-        if A.unlocked then
-            self:StartMoving()
-        end
+        self.isDragging = true
+        self:StartMoving()
     end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        SavePos(key)
-        PlaceAll(key)
+        self.isDragging = false
+        SavePos(key, slot)
+        if slot == 1 then
+            PlaceAll(key)
+        else
+            PlaceFrame(key, slot)
+        end
     end)
-    MakeGrip(f, key)
+    if slot == 1 then
+        MakeGrip(f, key)
+    end
 end
 
 local function SlotName(base, i)
@@ -669,7 +693,7 @@ local function ResetFrame(f)
     if f.kindText then
         f.kindText:SetText("")
     end
-    -- locked by default; BossUnlock turns the mouse back on for its frame
+    f.isDragging = false
     f:EnableMouse(false)
 end
 
@@ -980,6 +1004,7 @@ local function ShowAlert(unit, kind, spell, icon, startMs, endMs, who, isTest, s
     }
     A.active = A.slots[i]
     A.shownStyle = style
+    f:EnableMouse(true)
     f:Show()
     if style == "edge" and A.edge then
         A.edge:Show()
@@ -1145,6 +1170,7 @@ local function ShowDebuffStrip(n)
     PlaceFrame("debuffs", 1)
     PaintColor("debuffs")
     f:SetAlpha(b.opacity)
+    f:EnableMouse(true)
     f:Show()
     f:SetScript("OnUpdate", OnDebuffUpdate)
     OnDebuffUpdate(f)
@@ -1298,6 +1324,7 @@ function F.BossTestDebuffs()
     PlaceFrame("debuffs", 1)
     PaintColor("debuffs")
     f:SetAlpha(F.BossDB().opacity)
+    f:EnableMouse(true)
     f:Show()
     f:SetScript("OnUpdate", OnDebuffUpdate)
     OnDebuffUpdate(f)
@@ -2024,8 +2051,8 @@ function F.BossUnlock(on)
         f.timeText:SetText("2.3s")
         f:SetAlpha(i == 1 and b.opacity or b.opacity * 0.5)
         f.unlockBox:Show()
+        f:EnableMouse(true)
         if i == 1 then
-            f:EnableMouse(true)
             f.grip:Show()
             f.sizeText:SetText(BP.ScaleText(style, b.scale))
             f.sizeText:Show()
@@ -2326,12 +2353,12 @@ function F.BossCommand(rest)
     end
     if rest == "unlock" then
         F.BossUnlock(true)
-        Say("boss flash and debuff strip unlocked: drag them, pull a corner grip to resize. /frf boss lock when done.")
+        Say("boss flash resize grips are on. Drag any alert at any time. /frf boss lock when done resizing.")
         return
     end
     if rest == "lock" then
         F.BossUnlock(false)
-        Say("boss flash locked.")
+        Say("boss flash resize grips are off. Alerts stay movable: drag them at any time.")
         return
     end
     if rest == "reset" then
@@ -2542,7 +2569,7 @@ local function RefreshPanel()
     ui.durationValue:SetText(string.format("%.1f s pulse", b.duration))
     SetCheck(ui.pulse, b.pulse)
     SetCheck(ui.sound, b.sound)
-    ui.unlock.label:SetText(A.unlocked and "Lock" or "Unlock / Drag & Resize")
+    ui.unlock.label:SetText(A.unlocked and "Done resizing" or "Resize")
     if ui.text and not (ui.text.HasFocus and ui.text:HasFocus()) then
         ui.text:SetText(b.announceText)
     end
