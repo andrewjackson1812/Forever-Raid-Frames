@@ -158,7 +158,7 @@ if #panelIssues > 0 then
 end
 check(#panelIssues == 0, "flash panel layout has zero issues, got " .. tostring(#panelIssues))
 local panelRects = L.FlashPanelRects(13, 1)
-check(panelRects.window.h <= 780, "flash panel stays under 780 px, got " .. tostring(panelRects.window.h))
+check(panelRects.window.h <= 820, "flash panel stays under 820 px, got " .. tostring(panelRects.window.h))
 
 local function overlaps(a, b)
     return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5

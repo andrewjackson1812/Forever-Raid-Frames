@@ -336,18 +336,18 @@ local counts = _G.ForeverRaidFramesCdCounts
 local banner = _G.ForeverRaidFramesBossBanner
 check(flash and flash:IsShown() == true, "Available box shows out of combat")
 check(flash.text and flash.text:GetText() == "Holy Shock ready", "Available box shows Holy Shock ready")
-check(flash.oocTag and flash.oocTag:GetText() == "Available — drag to move",
-    "Available box is labeled Available — drag to move")
+check(flash.oocTag and flash.oocTag:GetText() == "Available - drag to move",
+    "Available box is labeled Available - drag to move")
 check(counts and counts:IsShown() == true, "On CD box shows out of combat")
-check(counts.oocTag and counts.oocTag:GetText() == "On CD — drag to move",
-    "On CD box is labeled On CD — drag to move")
+check(counts.oocTag and counts.oocTag:GetText() == "On CD - drag to move",
+    "On CD box is labeled On CD - drag to move")
 check(_G.ForeverRaidFramesCdCount1 and _G.ForeverRaidFramesCdCount1.text:GetText() == "6",
     "On CD sample Holy Shock reads 6")
 check(_G.ForeverRaidFramesCdCount2 and _G.ForeverRaidFramesCdCount2.text:GetText() == "45",
     "On CD sample Divine Favor reads 45")
 check(banner and banner:IsShown() == true, "Boss and Dungeon Callouts box shows out of combat")
-check(banner.oocTag and banner.oocTag:GetText() == "Boss & Dungeon Callouts — drag / resize",
-    "boss box is labeled Boss & Dungeon Callouts — drag / resize")
+check(banner.oocTag and banner.oocTag:GetText() == "Boss & Dungeon Callouts - drag / resize",
+    "boss box is labeled Boss & Dungeon Callouts - drag / resize")
 local l, r, t, btm = flash:GetHitRectInsets()
 check(l == 0 and r == 0 and t == 0 and btm == 0, "OOC Available box is easy to drag")
 check(flash._dontSave == true, "OOC Available box keeps SetDontSavePosition")
@@ -525,6 +525,55 @@ F.ScanCooldowns()
 local live = _G.ForeverRaidFramesCooldownFlash
 local hl, hr, ht, hb = live:GetHitRectInsets()
 check(hl == 82 and hr == 82 and ht == 0 and hb == 40, "live staying flash keeps SetHitRectInsets(82, 82, 0, 40)")
+
+-- M1: style changes hide leftover boss oocTag, so a later Test does not keep it.
+_G.__lock = false
+F.SetFlashShowBoxesOoc(true)
+F.RefreshOocBoxes()
+check(banner and banner.oocTag and banner.oocTag:IsShown() == true,
+    "boss OOC tag is up before the style change")
+F.SetBossStyle("compact")
+F.SetBossStyle("banner")
+_G.__lock = true
+fireFlash("PLAYER_REGEN_DISABLED")
+F.BossTest()
+banner = _G.ForeverRaidFramesBossBanner
+check(banner ~= nil, "banner exists after BossTest")
+check(banner.oocTag and banner.oocTag:IsShown() == false,
+    "BossTest does not keep a leftover banner oocTag")
+
+-- S2: locking restores the boss OOC placeholder.
+_G.__lock = false
+fireFlash("PLAYER_REGEN_ENABLED")
+F.SetFlashShowBoxesOoc(true)
+F.RefreshOocBoxes()
+F.BossUnlock(true)
+F.BossUnlock(false)
+banner = _G.ForeverRaidFramesBossBanner
+check(banner and banner:IsShown() == true, "locking restores the boss OOC placeholder")
+check(banner.oocTag and banner.oocTag:IsShown() == true,
+    "locking restores the boss OOC tag")
+
+-- S1: with boxes Off, an out-of-combat Test flash survives ScanCooldowns.
+_G.__lock = false
+F.SetFlashShowBoxesOoc(false)
+F.RefreshOocBoxes()
+F.ShowFlash("Holy Shock", 135928)
+flash = _G.ForeverRaidFramesCooldownFlash
+check(flash and flash:IsShown() == true, "out-of-combat Test flash is shown with boxes Off")
+F.ScanCooldowns()
+check(flash:IsShown() == true, "ScanCooldowns does not cut the out-of-combat Test flash short")
+
+-- S2: Test fade end restores OOC boxes when they are on.
+F.SetFlashShowBoxesOoc(true)
+F.ShowFlash("Holy Shock", 135928)
+local fade = flash:GetScript("OnUpdate")
+check(type(fade) == "function", "Test flash has a fade OnUpdate")
+if type(fade) == "function" then
+    fade(flash, 1.3)
+end
+check(flash:IsShown() == true, "ending the Test fade restores the Available OOC box")
+check(flash.oocTag and flash.oocTag:IsShown() == true, "ending the Test fade restores the Available OOC tag")
 
 -- Panel checkboxes exist for On CD / Avail.
 F.OpenFlashPanel()

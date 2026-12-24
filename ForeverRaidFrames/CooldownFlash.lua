@@ -702,6 +702,11 @@ local function StopFade()
         end
         flash:Hide()
     end
+    -- S2: an out-of-combat Test fade can restore the OOC placeholders.
+    if not F.alertPreview and F.FlashInCombat and not F.FlashInCombat()
+        and F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
 end
 
 -- stay: 0.6.18 live ready flash that remains at full look alpha until used.
@@ -2593,11 +2598,12 @@ end
 function F.HideOocBoxes()
     local f = flash
     if f then
+        local wasPlaceholder = f.oocTag and f.oocTag.IsShown and f.oocTag:IsShown()
         HideOocTag(f)
         if f.SetHitRectInsets then
             f:SetHitRectInsets(FLASH_HIT_LIVE[1], FLASH_HIT_LIVE[2], FLASH_HIT_LIVE[3], FLASH_HIT_LIVE[4])
         end
-        if not F.alertPreview and not flashStayKey then
+        if wasPlaceholder and not F.alertPreview and not flashStayKey then
             f:Hide()
         end
     end
@@ -2635,14 +2641,14 @@ function F.ShowOocBoxes()
         f.icon:Show()
     end
     f:SetAlpha(a)
-    OocTag(f, "Available — drag to move")
+    OocTag(f, "Available - drag to move")
     PaintOocBorder(f, true)
     f:Show()
     cdRows.__ooc1 = { preview = true, test = true, name = "Holy Shock", icon = 135928, text = "6" }
     cdRows.__ooc2 = { preview = true, test = true, name = "Divine Favor", icon = 135915, text = "45" }
     RelayoutCountdowns()
     local h = EnsureHolder()
-    OocTag(h, "On CD — drag to move")
+    OocTag(h, "On CD - drag to move")
     PaintOocBorder(h, true)
     PlaceCountdownHolder()
     h:Show()

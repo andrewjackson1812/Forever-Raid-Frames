@@ -501,7 +501,7 @@ function L.FlashPanelRects(count, procCount)
     local cols = spellCount > 7 and 2 or 1
     local w = cols == 2 and 640 or 440
     local rowH = 24
-    local nameH = 16
+    local nameH = 18
     local soundH = 16
     local spellPitch = nameH + soundH
     local y = 40
@@ -596,9 +596,9 @@ function L.FlashPanelRects(count, procCount)
     y = y + 24 + 6
     local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
     local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
-    local help = { name = "help", x = 16, y = y + 28, w = w - 32, h = 32 }
-    local slash = { name = "slash", x = 16, y = y + 28 + 32 + 2, w = w - 32, h = 16 }
-    local h = y + 28 + 32 + 2 + 16 + 2
+    local help = { name = "help", x = 16, y = y + 28, w = w - 32, h = 36 }
+    local slash = { name = "slash", x = 16, y = y + 28 + 36 + 2, w = w - 32, h = 16 }
+    local h = y + 28 + 36 + 2 + 16 + 2
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
@@ -766,10 +766,9 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(lab.name)
         end
     end
-    -- 0.6.19: four Look rows and the extra checkbox. 16 spells and 3 procs
-    -- stay under 780 so the window still fits a 768 px UIParent at a small
-    -- scale with a little room, and 13 spells stay well under that.
-    if r.window.h > 780 then
+    -- 0.6.19: four Look rows, the extra checkbox, 18 px spell names, and a
+    -- 36 px help box. 16 spells and 3 procs stay under 820.
+    if r.window.h > 820 then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)
     end
     return issues

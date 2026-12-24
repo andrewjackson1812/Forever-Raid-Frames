@@ -235,8 +235,8 @@ for n = 0, 16 do
     end
     check(#issues == 0, "flash panel layout clean at " .. n .. " spells, got " .. tostring(#issues))
     local rects = L.FlashPanelRects(n, 1)
-    check(rects.window.h <= 780,
-        "flash panel stays under 780 px at " .. n .. " spells, got " .. tostring(rects.window.h))
+    check(rects.window.h <= 820,
+        "flash panel stays under 820 px at " .. n .. " spells, got " .. tostring(rects.window.h))
 end
 local panelRects = L.FlashPanelRects(13, 1)
 check(panelRects.soundBtns and panelRects.soundBtns[1] ~= nil, "each spell row has a sound button rect")

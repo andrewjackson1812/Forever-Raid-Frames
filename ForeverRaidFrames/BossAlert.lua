@@ -697,6 +697,9 @@ local function ResetFrame(f)
     if f.unlockBox then
         f.unlockBox:Hide()
     end
+    if f.oocTag then
+        f.oocTag:Hide()
+    end
     if f.spellText then
         f.spellText:SetText("")
     end
@@ -735,6 +738,10 @@ local function HideSlot(i)
             A.edge:Hide()
         end
         A.shownStyle = nil
+        -- S2: a finished Test (or last live alert) can restore the OOC placeholder.
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
     else
         ApplyEdgeGlow()
     end
@@ -1094,6 +1101,9 @@ local function OnDebuffUpdate(f)
         if F.BossDebuffsOn() then
             D.dirty = true
             F.BossScanDebuffs()
+        end
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
         end
         return
     end
@@ -2044,6 +2054,10 @@ function F.BossUnlock(on)
         if F.RefreshBossPanel then
             F.RefreshBossPanel()
         end
+        -- S2: locking restores the out-of-combat boss placeholder at once.
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
         return
     end
     local style = b.style
@@ -2099,9 +2113,6 @@ function F.BossUnlock(on)
     d:Show()
     if F.RefreshBossPanel then
         F.RefreshBossPanel()
-    end
-    if not A.unlocked and F.RefreshOocBoxes then
-        F.RefreshOocBoxes()
     end
 end
 
@@ -2163,7 +2174,7 @@ function F.ShowBossOocBoxes()
         f.sizeText:SetText(BP.ScaleText(style, b.scale))
         f.sizeText:Show()
     end
-    OocTag(f, "Boss & Dungeon Callouts — drag / resize")
+    OocTag(f, "Boss & Dungeon Callouts - drag / resize")
     f:Show()
     if style == "edge" and A.edge then
         A.edge:SetAlpha(b.opacity * 0.6)
@@ -2195,7 +2206,7 @@ function F.ShowBossOocBoxes()
         if d.unlockBox then
             d.unlockBox:Show()
         end
-        OocTag(d, "Boss & Dungeon Callouts — drag / resize")
+        OocTag(d, "Boss & Dungeon Callouts - drag / resize")
         d:Show()
     elseif D.frame then
         HideOocTag(D.frame)

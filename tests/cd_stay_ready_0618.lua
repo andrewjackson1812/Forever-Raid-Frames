@@ -271,8 +271,8 @@ for n = 0, 16 do
     check(rects.stayUntilUsed ~= nil, "Stay until used rect exists at " .. n .. " spells")
     check(rects.stayUntilUsed and rects.stayUntilUsed.label == "Stay until used",
         "Stay until used label is American English")
-    check(rects.window.h <= 780,
-        "flash panel stays under 780 px at " .. n .. " spells, got " .. tostring(rects.window.h))
+    check(rects.window.h <= 820,
+        "flash panel stays under 820 px at " .. n .. " spells, got " .. tostring(rects.window.h))
 end
 -- S3: 0-16 spells and 0-3 procs, 1-column and 2-column, no overlap or clip.
 for n = 0, 16 do
@@ -300,7 +300,7 @@ local twoCol = L.FlashPanelRects(13, 1)
 check(oneCol.window.w == 440, "7 spells stay in the 1-column panel")
 check(twoCol.window.w == 640, "13 spells stay in the 2-column panel")
 check(oneCol.stayUntilUsed.y > oneCol.countdown.y, "Stay until used sits under the countdown checkbox")
-check(twoCol.window.h < 780, "13-spell panel stays well under 780 px, got " .. tostring(twoCol.window.h))
+check(twoCol.window.h < 820, "13-spell panel stays well under 820 px, got " .. tostring(twoCol.window.h))
 check(twoCol.lookRows[2].label.y - (twoCol.lookRows[1].label.y + twoCol.lookRows[1].label.h) >= 2,
     "Look rows keep 2 px between the 22 px controls")
 check(twoCol.savePreview.y - (twoCol.preview.y + twoCol.preview.h) >= 6,

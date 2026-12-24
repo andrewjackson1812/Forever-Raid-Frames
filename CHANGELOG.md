@@ -17,6 +17,10 @@
   `db.flash.spells[key]` boolean still fills both picks. On CD controls
   the countdown. Avail controls the ready flash and ready sound.
 - Tests: tests/cd_ooc_boxes_0619.lua.
+- Claude PR #13: style changes hide leftover boss `oocTag` (M1); hiding
+  OOC boxes leaves an out-of-combat Test flash alone (S1); locking Resize
+  and ending a Test restore the placeholders (S2); spell rows and the help
+  box keep their breathing room (S3); OOC labels use a plain hyphen (SG4).
 
 ## 0.6.18 (ready flash stays until used)
 - When a tracked cooldown becomes ready in combat, the bigger ready flash
