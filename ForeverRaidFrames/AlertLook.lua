@@ -329,6 +329,9 @@ function F.OpenAlertPreview()
     for _, kind in ipairs(F.ALERT_KINDS) do
         F.previewDraft[kind] = CopyLook(F.SavedAlertLook(kind), F.ALERT_DEFAULTS[kind])
     end
+    if F.ClearAllReadyPending then
+        F.ClearAllReadyPending()
+    end
     F.alertPreview = true
     if previewWatch.RegisterEvent then
         previewWatch:RegisterEvent("PLAYER_REGEN_DISABLED")

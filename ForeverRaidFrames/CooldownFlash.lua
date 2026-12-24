@@ -1,4 +1,5 @@
--- ForeverRaidFrames 0.6.17 — cooldown-ready flash (paladin).
+-- ForeverRaidFrames 0.6.18 — cooldown-ready flash (paladin).
+-- 0.6.18: a ready flash can stay up until the spell is used (default On).
 -- 0.6.17: each tracked spell can play an optional ready sound (default Off).
 -- When a cooldown you picked becomes ready, the spell's icon and name flash in
 -- the middle of the screen. Each spell has its own on/off toggle
@@ -111,7 +112,22 @@ function F.FlashDB()
     if type(db.flash.spells) ~= "table" then
         db.flash.spells = {}
     end
+    if F.NormalizeFlashStay then
+        F.NormalizeFlashStay(db.flash)
+    elseif db.flash.stayUntilUsed ~= false then
+        db.flash.stayUntilUsed = true
+    end
     return db.flash
+end
+
+-- 0.6.18: missing stayUntilUsed is On. Only a saved false turns it off.
+function F.NormalizeFlashStay(fdb)
+    if type(fdb) ~= "table" then
+        return
+    end
+    if fdb.stayUntilUsed ~= false then
+        fdb.stayUntilUsed = true
+    end
 end
 
 -- 0.6.17: curated ready sounds. kit is the SOUNDKIT field; fallback is the
@@ -279,6 +295,26 @@ function F.SetFlashCountdown(on)
         F.HideAllCountdowns()
     elseif F.ScanCooldowns then
         F.ScanCooldowns(true)
+    end
+end
+
+function F.FlashStayUntilUsed()
+    local fdb = F.FlashDB()
+    if not fdb then
+        return true
+    end
+    return fdb.stayUntilUsed ~= false
+end
+
+function F.SetFlashStayUntilUsed(on)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
+    end
+    fdb.stayUntilUsed = on and true or false
+    F.Save()
+    if not fdb.stayUntilUsed and F.ClearAllReadyPending then
+        F.ClearAllReadyPending()
     end
 end
 
@@ -497,6 +533,11 @@ local function EnsureFlash()
 end
 F.EnsureFlashFrame = EnsureFlash
 
+-- 0.6.18: ordered ready-until-used queue. Keys are spell def.key values.
+F.readyPending = {}
+local readySet = {}
+local flashStayKey = nil
+
 local function StopFade()
     if F.alertPreview then
         return -- the preview is showing this frame
@@ -514,7 +555,9 @@ local function StopFade()
     end
 end
 
-function F.ShowFlash(name, icon)
+-- stay: 0.6.18 live ready flash that remains at full look alpha until used.
+-- Test, preview samples, and stayUntilUsed off keep the 1.2 s fade.
+function F.ShowFlash(name, icon, stay)
     if F.alertPreview then
         return -- the preview is open: leave the sample alone
     end
@@ -530,21 +573,162 @@ function F.ShowFlash(name, icon)
     f.elapsed = 0
     f:SetAlpha(look)
     f:Show()
-    f:SetScript("OnUpdate", function(self, dt)
-        -- S2: pause the 1.2 s fade while the player is dragging the flash.
-        if self.isDragging == true then
-            return
-        end
-        self.elapsed = (self.elapsed or 0) + (dt or 0)
-        local left = 1 - (self.elapsed / FLASH_TIME)
-        if left <= 0 then
-            StopFade()
-            return
-        end
-        self:SetAlpha(left * look)
-    end)
+    if stay == true then
+        f:SetScript("OnUpdate", nil)
+    else
+        flashStayKey = nil
+        f:SetScript("OnUpdate", function(self, dt)
+            -- S2: pause the 1.2 s fade while the player is dragging the flash.
+            if self.isDragging == true then
+                return
+            end
+            self.elapsed = (self.elapsed or 0) + (dt or 0)
+            local left = 1 - (self.elapsed / FLASH_TIME)
+            if left <= 0 then
+                StopFade()
+                return
+            end
+            self:SetAlpha(left * look)
+        end)
+    end
     F.flashCount = (F.flashCount or 0) + 1
     F.Log("flash", tostring(name))
+end
+
+local function ReadyPendingCount()
+    return #F.readyPending
+end
+
+local function WipeReadyPending()
+    for k in pairs(readySet) do
+        readySet[k] = nil
+    end
+    for i = #F.readyPending, 1, -1 do
+        F.readyPending[i] = nil
+    end
+end
+
+local function ShowStayFlash(key)
+    local r = key and F.flashResolved and F.flashResolved[key]
+    local name = (r and r.name) or key
+    local icon = r and r.icon
+    flashStayKey = key
+    F.ShowFlash(name, icon, true)
+end
+
+function F.AddReadyPending(key)
+    if type(key) ~= "string" then
+        return
+    end
+    if readySet[key] then
+        for i = 1, #F.readyPending do
+            if F.readyPending[i] == key then
+                table.remove(F.readyPending, i)
+                break
+            end
+        end
+    else
+        readySet[key] = true
+    end
+    F.readyPending[#F.readyPending + 1] = key
+end
+
+function F.ReadyPendingHas(key)
+    return type(key) == "string" and readySet[key] == true
+end
+
+function F.ShowMostRecentReadyPending()
+    local key = F.readyPending[#F.readyPending]
+    if not key then
+        flashStayKey = nil
+        StopFade()
+        return
+    end
+    ShowStayFlash(key)
+end
+
+function F.ClearReadyPendingKey(key)
+    if type(key) ~= "string" or not readySet[key] then
+        return
+    end
+    readySet[key] = nil
+    for i = #F.readyPending, 1, -1 do
+        if F.readyPending[i] == key then
+            table.remove(F.readyPending, i)
+        end
+    end
+    if flashStayKey == key then
+        F.ShowMostRecentReadyPending()
+    elseif ReadyPendingCount() == 0 and flashStayKey then
+        flashStayKey = nil
+        StopFade()
+    end
+end
+
+function F.ClearAllReadyPending()
+    WipeReadyPending()
+    if flashStayKey then
+        flashStayKey = nil
+        StopFade()
+    end
+end
+
+local function CastValueMatches(key, value)
+    local p, tag = Plain(value)
+    if tag ~= "ok" then
+        return false
+    end
+    local r = F.flashResolved and F.flashResolved[key]
+    if r then
+        if r.id ~= nil and p == r.id then
+            return true
+        end
+        if type(r.name) == "string" and p == r.name then
+            return true
+        end
+    end
+    local list = F.FlashList() or {}
+    for i = 1, #list do
+        local def = list[i]
+        if def.key == key then
+            if type(def.name) == "string" and p == def.name then
+                return true
+            end
+            if type(p) == "number" and type(def.ids) == "table" then
+                for j = 1, #def.ids do
+                    if def.ids[j] == p then
+                        return true
+                    end
+                end
+            end
+            break
+        end
+    end
+    return false
+end
+
+-- Immediate hide when the player casts a staying ready spell.
+function F.OnFlashSpellCast(unitArg, a, b, c, d)
+    if not F.FlashStayUntilUsed() or F.alertPreview then
+        return
+    end
+    if ReadyPendingCount() == 0 then
+        return
+    end
+    local unit, tag = Plain(unitArg)
+    if tag ~= "ok" or unit ~= "player" then
+        return
+    end
+    local keys = {}
+    for i = 1, #F.readyPending do
+        keys[i] = F.readyPending[i]
+    end
+    for i = 1, #keys do
+        local key = keys[i]
+        if CastValueMatches(key, a) or CastValueMatches(key, b) or CastValueMatches(key, c) or CastValueMatches(key, d) then
+            F.ClearReadyPendingKey(key)
+        end
+    end
 end
 
 -- ---------------------------------------------------------------- scanning
@@ -624,11 +808,13 @@ F.FlashInCombat = InCombat
 function F.ScanCooldowns(silent)
     if not F.FlashActive() then
         StopPoll()
+        F.ClearAllReadyPending()
         return
     end
     local inCombat = InCombat()
     if not inCombat then
         silent = true
+        F.ClearAllReadyPending()
     end
     local list = F.FlashList()
     local anyCooldown = false
@@ -644,7 +830,12 @@ function F.ScanCooldowns(silent)
             end
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
-                    F.ShowFlash(r.name, r.icon)
+                    if F.FlashStayUntilUsed() then
+                        F.AddReadyPending(def.key)
+                        F.ShowMostRecentReadyPending()
+                    else
+                        F.ShowFlash(r.name, r.icon)
+                    end
                     if not F.alertPreview then
                         F.PlayFlashSpellSound(def.key)
                     end
@@ -653,6 +844,9 @@ function F.ScanCooldowns(silent)
             end
             if state[def.key] == "cooldown" then
                 anyCooldown = true
+                if F.ReadyPendingHas(def.key) then
+                    F.ClearReadyPendingKey(def.key)
+                end
                 if inCombat and F.FlashCountdownOn() and not F.alertPreview then
                     F.ShowSpellCountdown(def.key, r, now)
                 else
@@ -664,6 +858,9 @@ function F.ScanCooldowns(silent)
         else
             state[def.key] = nil
             F.HideSpellCountdown(def.key)
+            if F.ReadyPendingHas(def.key) then
+                F.ClearReadyPendingKey(def.key)
+            end
         end
     end
     if not inCombat then
@@ -671,7 +868,8 @@ function F.ScanCooldowns(silent)
     end
     -- Some clients send no event when a cooldown ends: poll only in combat
     -- while waiting. Out of combat nothing pops, so there is nothing to poll.
-    if anyCooldown and inCombat then
+    -- 0.6.18: keep polling while a ready flash is waiting to be used.
+    if (anyCooldown or ReadyPendingCount() > 0) and inCombat then
         StartPoll()
     else
         StopPoll()
@@ -1912,6 +2110,7 @@ end
 
 function F.StopCooldownFlash()
     StopPoll()
+    F.ClearAllReadyPending()
     StopFade()
     F.HideAllCountdowns()
     for k in pairs(state) do
@@ -1989,8 +2188,10 @@ function F.ApplyFlashEvents()
             end
             if flashEv.RegisterUnitEvent then
                 flashEv:RegisterUnitEvent("UNIT_AURA", "player")
+                flashEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
             else
                 flashEv:RegisterEvent("UNIT_AURA")
+                flashEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
             end
             flashEventsOn = true
         end
@@ -2011,7 +2212,7 @@ function F.ApplyFlashEvents()
     end
 end
 
-flashEv:SetScript("OnEvent", function(_, event, arg1)
+flashEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
     local fdb = F.FlashDB()
     if not (fdb and fdb.enabled == true) then
         F.ApplyFlashEvents()
@@ -2027,6 +2228,11 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         end
         return
     end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        F.OnFlashSpellCast(arg1, arg2, arg3, arg4, arg5)
+        F.ScanCooldowns()
+        return
+    end
     if event == "SPELL_UPDATE_COOLDOWN" then
         F.ScanCooldowns()
         return
@@ -2037,6 +2243,7 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Quiet read at the combat edge, so a cooldown that ended out of
         -- combat does not flash as the fight starts.
+        F.ClearAllReadyPending()
         F.ScanCooldowns(true)
         if F.ScanProcs then
             F.ScanProcs()
@@ -2049,6 +2256,7 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         if F.ClearAuraBlock then
             F.ClearAuraBlock()
         end
+        F.ClearAllReadyPending()
         F.ScanCooldowns(true)
         if F.ScanProcs then
             F.ScanProcs()
@@ -2059,6 +2267,9 @@ flashEv:SetScript("OnEvent", function(_, event, arg1)
         if F.ClearAuraBlock then
             F.ClearAuraBlock()
         end
+        -- Login / reload: never show a stay-until-used flash for a spell that
+        -- was already ready.
+        F.ClearAllReadyPending()
         local changed = F.ReadTalentsChanged()
         F.StartCooldownFlash()
         if changed and F.ClearLearnedLengths then
@@ -2109,11 +2320,14 @@ function F.SetFlashSpell(key, on)
     fdb.spells[key] = on and true or false
     F.Save()
     state[key] = nil
+    if not on and F.ClearReadyPendingKey then
+        F.ClearReadyPendingKey(key)
+    end
     F.ScanCooldowns(true)
 end
 
 -- ---------------------------------------------------------------- panel
-local panel, panelRows, procRows, masterBtn, countdownBtn, lookValues, moveBtn
+local panel, panelRows, procRows, masterBtn, countdownBtn, stayBtn, lookValues, moveBtn
 local function SetCheck(btn, on)
     if btn and btn.check then
         btn.check:SetText(on and "X" or "")
@@ -2127,6 +2341,7 @@ local function RefreshPanel()
     local fdb = F.FlashDB()
     SetCheck(masterBtn, fdb and fdb.enabled == true)
     SetCheck(countdownBtn, F.FlashCountdownOn())
+    SetCheck(stayBtn, F.FlashStayUntilUsed())
     local list = F.FlashList() or {}
     for i = 1, #panelRows do
         local row = panelRows[i]
@@ -2284,6 +2499,10 @@ local function BuildPanel()
     end)
     countdownBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashCountdown", r.countdown, r.countdown.label, function()
         F.SetFlashCountdown(not F.FlashCountdownOn())
+        RefreshPanel()
+    end)
+    stayBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashStay", r.stayUntilUsed, r.stayUntilUsed.label, function()
+        F.SetFlashStayUntilUsed(not F.FlashStayUntilUsed())
         RefreshPanel()
     end)
 

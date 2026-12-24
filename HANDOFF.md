@@ -1,11 +1,23 @@
-# ForeverRaidFrames 0.6.17: handoff notes
+# ForeverRaidFrames 0.6.18: handoff notes
 
 Updated Dec 24, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.17. TOC `## Version: 0.6.17`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.6.17** (optional cooldown ready sounds) is on branch `cursor/cd-ready-sounds-6f98`, built on `cursor/alerts-always-movable-1506` (0.6.16, PR #10).
-- **0.6.16** (alerts movable at all times) is on branch `cursor/alerts-always-movable-1506`, built on `main` 0.6.15.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.18. TOC `## Version: 0.6.18`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.6.18** (ready flash stays until used) is on branch `cursor/cd-stay-until-used-975f`, built on `main` 0.6.17.
+- **0.6.17** (optional cooldown ready sounds) was merged to main in pull request #11.
+- **0.6.16** (alerts movable at all times) was merged to main in pull request #10.
+
+## 0.6.18 (ready flash stays until used)
+- User request: "This is the count down we made the graphic bigger when it's ready .. can we make it so it stays up until it's used?"
+- `db.flash.stayUntilUsed` defaults true in `InitDB` / `NormalizeFlashStay`. A saved false survives `/reload`.
+- When `stayUntilUsed` is false, the ready flash keeps the 1.2 s fade, including the S2 pause while dragging.
+- In combat, a cooldown-to-ready transition with alerts active adds the spell to `F.readyPending` (ordered by `def.key`) and shows `F.ShowFlash` at full look alpha with no fade OnUpdate. The ready sound plays once on that transition.
+- The spell leaves `readyPending` when `ScanCooldowns` sees it return to cooldown, on player `UNIT_SPELLCAST_SUCCEEDED` matching the resolved id or name, or when the spell is turned off. The most recent remaining pending spell is then shown without replaying its sound. An empty queue hides the flash.
+- Combat end, leaving the group, alerts off, preview, and login/reload clear the queue and hide the live stay flash. Already-ready spells are not shown on login, reload, or combat start.
+- The Cooldowns Test button still runs the 1.2 s fade out of combat. The staying flash remains movable with LeftButton and saves its place on drag stop.
+- `/frf flash` has a `Stay until used` checkbox in both 1-column and 2-column layouts.
+- Tests: `lua5.1 tests/cd_stay_ready_0618.lua`.
 
 ## 0.6.17 (optional cooldown ready sounds)
 - User request: "can we also add sounds that go off when certain spells are ready".
@@ -39,7 +51,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - 0.6.15 (8-yard range checks and untargeted boss alerts) was merged to main in pull request #8.
 
 ## What the addon does
-Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Since 0.6.15: 8-yard range checks for bosses (target, boss1-boss5) and players, with optional raid frame marks and the /frf range readings (all off by default). Since 0.6.16: every alert frame can be dragged at any time. Since 0.6.17: each cooldown spell can play an optional ready sound (Off by default). Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
+Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Since 0.6.15: 8-yard range checks for bosses (target, boss1-boss5) and players, with optional raid frame marks and the /frf range readings (all off by default). Since 0.6.16: every alert frame can be dragged at any time. Since 0.6.17: each cooldown spell can play an optional ready sound (Off by default). Since 0.6.18: the ready flash stays up until the spell is used (Stay until used, default On). Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
 
 ## File layout (24 files)
 Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, Range, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
@@ -349,7 +361,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.14 | Holy Shock and other base cooldowns fixed to Forever values; learned length saved per character; countdown clears when ready | not installed |
 | 0.6.15 | Boss 8-yard indicator, player 8-yard count and marks, /frf range readings (all off by default); boss alerts also read boss nameplates, so they fire without a target (second commit) | merged to main in PR #8 |
 | 0.6.16 | Every alert frame is movable by LeftButton drag at all times; places save at once | not installed |
-| 0.6.17 | Optional per-spell cooldown ready sounds (default Off) | not installed |
+| 0.6.17 | Optional per-spell cooldown ready sounds (default Off) | merged to main in PR #11 |
+| 0.6.18 | Ready flash stays up until the spell is used (Stay until used, default On) | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

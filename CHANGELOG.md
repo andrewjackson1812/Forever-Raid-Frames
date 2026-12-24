@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.18 (ready flash stays until used)
+- When a tracked cooldown becomes ready in combat, the bigger ready flash
+  stays on screen at full opacity until that spell is used. Default is On.
+- `/frf flash` has a `Stay until used` checkbox. Turning it off restores
+  the 1.2 s fade, including the fade pause while the flash is dragged.
+- Casting the spell, `UNIT_SPELLCAST_SUCCEEDED`, disabling the spell,
+  leaving combat, leaving the group, turning alerts off, opening preview,
+  or login/reload clears the staying flash. If another ready spell is
+  still waiting, that spell is shown without replaying its sound.
+- The Cooldowns `Test` button still uses the timed 1.2 s fade out of combat.
+- The staying flash remains movable with LeftButton and saves its place
+  on drag stop.
+- Tests: tests/cd_stay_ready_0618.lua.
+
 ## 0.6.17 (optional cooldown ready sounds)
 - Each tracked spell in Cooldown Alerts can play an optional sound when it
   finishes cooldown and becomes ready. Default is Off for every spell.

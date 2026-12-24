@@ -482,6 +482,7 @@ end
 
 -- 0.2.0 cooldown-flash panel: master toggle, one row per spell, a Test button.
 -- 0.6.17: each spell row also has a sound cycle button and a Test play button.
+-- 0.6.18: Stay until used keeps the ready flash up until the spell is cast.
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
     -- 13 paladin spells in one column make the window taller than 700.
@@ -501,6 +502,10 @@ function L.FlashPanelRects(count, procCount)
     -- 0.6.13: countdown after you cast. Text width is w - 28. The label is 25
     -- characters; at 7 px each that is 175, inside the row.
     local countdown = { name = "countdown", x = 16, y = y, w = w - 32, h = rowH, label = "Show countdown after cast" }
+    y = y + rowH + 6
+    -- 0.6.18: "Stay until used" is 16 characters; at 7 px plus the checkbox
+    -- that is 140, inside the 1-column 288 px row and the 2-column 428 px row.
+    local stayUntilUsed = { name = "stayUntilUsed", x = 16, y = y, w = w - 32, h = rowH, label = "Stay until used" }
     y = y + rowH + 6
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
@@ -531,14 +536,14 @@ function L.FlashPanelRects(count, procCount)
             w = testW, h = soundH, label = "Play",
         }
     end
-    y = y + spellRows * spellPitch + 8
+    y = y + spellRows * spellPitch + 4
     local procHeader = { name = "procHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local procRows = {}
     for i = 1, (procCount or 0) do
         procRows[i] = { name = "proc-" .. i, x = 28, y = y + (i - 1) * rowH, w = w - 44, h = rowH }
     end
-    y = y + (procCount or 0) * rowH + 8
+    y = y + (procCount or 0) * rowH + 4
     -- Look: one line per alert with a Size and an Opacity stepper.
     local lookHeader = { name = "lookHeader", x = 16, y = y, w = w - 32, h = 18 }
     local sizeHead = { name = "sizeHead", x = 128, y = y, w = 70, h = 18 }
@@ -546,7 +551,7 @@ function L.FlashPanelRects(count, procCount)
     y = y + 22
     local lookRows = {}
     for i = 1, 2 do
-        local ry = y + (i - 1) * 26
+        local ry = y + (i - 1) * 22
         lookRows[i] = {
             label = { name = "lookLabel-" .. i, x = 28, y = ry, w = 96, h = 22 },
             sizeMinus = { name = "sizeMinus-" .. i, x = 128, y = ry, w = 18, h = 22 },
@@ -557,23 +562,24 @@ function L.FlashPanelRects(count, procCount)
             alphaPlus = { name = "alphaPlus-" .. i, x = 270, y = ry, w = 18, h = 22 },
         }
     end
-    y = y + 2 * 26 + 6
+    y = y + 2 * 22 + 4
     local preview = { name = "preview", x = 16, y = y, w = w - 32, h = 24, label = "Preview and move" }
-    y = y + 24 + 6
+    y = y + 24 + 4
     local savePreview = { name = "savePreview", x = 16, y = y, w = 130, h = 24, label = "Save" }
     local cancelPreview = { name = "cancelPreview", x = 154, y = y, w = 130, h = 24, label = "Cancel" }
-    y = y + 24 + 6
+    y = y + 24 + 4
     local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
     local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
-    local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 36 }
-    local slash = { name = "slash", x = 16, y = y + 32 + 36 + 2, w = w - 32, h = 16 }
-    local h = y + 32 + 36 + 2 + 16 + 4
+    local help = { name = "help", x = 16, y = y + 26, w = w - 32, h = 36 }
+    local slash = { name = "slash", x = 16, y = y + 26 + 36 + 2, w = w - 32, h = 16 }
+    local h = y + 26 + 36 + 2 + 16 + 4
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
         close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
         master = master,
         countdown = countdown,
+        stayUntilUsed = stayUntilUsed,
         cdHeader = cdHeader,
         rows = rows,
         soundBtns = soundBtns,
@@ -594,7 +600,7 @@ function L.FlashPanelRects(count, procCount)
     }
 end
 
--- The cooldown panel, including the countdown checkbox. Title-bar chrome is
+-- The cooldown panel, including the countdown and Stay until used checkboxes. Title-bar chrome is
 -- allowed to sit on the bar. Every other pair must be clear, and the new
 -- label must fit at 7 px per character.
 function L.FlashPanelIssues(count, procCount)
@@ -609,6 +615,7 @@ function L.FlashPanelIssues(count, procCount)
     add(r.close)
     add(r.master)
     add(r.countdown)
+    add(r.stayUntilUsed)
     add(r.cdHeader)
     add(r.procHeader)
     add(r.lookHeader)
@@ -678,6 +685,10 @@ function L.FlashPanelIssues(count, procCount)
     local label = r.countdown and r.countdown.label
     if type(label) == "string" and #label * 7 > (r.countdown.w - 28) + 0.5 then
         issues[#issues + 1] = "clip countdown"
+    end
+    local stayLabel = r.stayUntilUsed and r.stayUntilUsed.label
+    if type(stayLabel) == "string" and #stayLabel * 7 > (r.stayUntilUsed.w - 28) + 0.5 then
+        issues[#issues + 1] = "clip stayUntilUsed"
     end
     if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
         issues[#issues + 1] = "clip preview"

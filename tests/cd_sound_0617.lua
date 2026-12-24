@@ -173,7 +173,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.17", "version is 0.6.17")
+check(F.VERSION == "0.6.18", "version is 0.6.18")
 
 local function soundCount()
     return #_G.__sounds
