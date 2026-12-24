@@ -15,6 +15,11 @@
   with a slight offset and a higher frame level.
 - `/frf flash` spell rows use subtle alternating shading and a column
   divider. Layout lint stays clean and the window stays under 820 px.
+- Claude PR #15 R2: at 16:9 UI width, `/frf` slides left so a sub-window
+  can sit beside it (S1); `RaidDebuffZoneKey` is read once per scan (S2);
+  flash row shading no longer overlaps and stays aligned across columns
+  (N1); custom name-only debuffs match outside raid zones (N2); the stack
+  fallback offsets from `/frf` (N3).
 - Tests: tests/opaque_options_0621.lua.
 
 ## 0.6.20 (Raid Debuff Focus)

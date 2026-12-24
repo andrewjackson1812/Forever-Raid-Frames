@@ -242,7 +242,7 @@ local function AuraSecretIdentity(aura)
     return idTag == "secret" or nameTag == "secret"
 end
 
-local function CollectFromList(list, unit, db, forceShow, out)
+local function CollectFromList(list, unit, db, forceShow, out, zoneRaid)
     if type(list) ~= "table" then
         return false
     end
@@ -269,7 +269,6 @@ local function CollectFromList(list, unit, db, forceShow, out)
                 local name = Field(aura, "name")
                 local idPlain = Plain(spellId)
                 local namePlain = Plain(name)
-                local zoneRaid = F.RaidDebuffZoneKey and F.RaidDebuffZoneKey() or nil
                 if RD.MatchAnyChecked(db, idPlain, namePlain, zoneRaid) then
                     out[#out + 1] = { unit = unit, aura = aura, fallback = false }
                 end
@@ -289,13 +288,14 @@ function F.RaidDebuffScan()
     local found = {}
     local usedFallback = false
     local units = F.RaidDebuffUnits()
+    local zoneRaid = F.RaidDebuffZoneKey and F.RaidDebuffZoneKey() or nil
     for u = 1, #units do
         local unit = units[u]
         local list, state = ReadAuraList(unit, RD.FILTER_HARMFUL)
         local needFallback = state ~= "ok"
         if state == "ok" then
             local before = #found
-            local sawSecret = CollectFromList(list, unit, db, false, found)
+            local sawSecret = CollectFromList(list, unit, db, false, found, zoneRaid)
             if sawSecret then
                 needFallback = true
                 -- Drop any rows we just added for this unit; the fallback
@@ -309,7 +309,7 @@ function F.RaidDebuffScan()
             usedFallback = true
             local raidList, raidState = ReadAuraList(unit, RD.FILTER_RAID)
             if raidState == "ok" then
-                CollectFromList(raidList, unit, db, true, found)
+                CollectFromList(raidList, unit, db, true, found, zoneRaid)
             end
         end
         if #found >= db.maxRows then

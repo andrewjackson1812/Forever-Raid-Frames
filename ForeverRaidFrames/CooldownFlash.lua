@@ -2974,14 +2974,21 @@ local function BuildPanel()
         local play = r.soundTests[i]
         local left = rowTop.x - 2
         local right = play.x + play.w + 2
-        shade:SetPoint("TOPLEFT", panel, "TOPLEFT", left, -(rowTop.y - 1))
-        shade:SetSize(right - left, (sound.y + sound.h) - rowTop.y + 2)
-        if (i % 2) == 0 then
+        local shadeH = (sound.y + sound.h) - rowTop.y
+        shade:SetPoint("TOPLEFT", panel, "TOPLEFT", left, -rowTop.y)
+        shade:SetSize(right - left, shadeH)
+        local visualRow = i - 1
+        if #list > 7 then
+            visualRow = (i - 1) % math.ceil(#list / 2)
+        end
+        if (visualRow % 2) == 0 then
             shade:SetColorTexture(0.11, 0.12, 0.16, 1)
         else
             shade:SetColorTexture(0.09, 0.10, 0.13, 1)
         end
         panelRows[i].shade = shade
+        panelRows[i].shadeH = shadeH
+        panelRows[i].visualRow = visualRow
     end
     if #list > 7 and r.rows[1] and r.soundTests[1] then
         local spellRows = math.ceil(#list / 2)

@@ -408,8 +408,9 @@ local function MatchRaidList(db, raid, spellId, name, allowName, customOnly)
 end
 
 -- S3 / F2: inside a known raid, match that raid's ticked list by id or name,
--- plus custom entries. Outside a raid, match ticked and custom entries by
--- spell id only so generic names such as Fear or Fireball do not fire.
+-- plus custom entries. Outside a raid, built-in entries match by spell id
+-- only so generic names such as Fear or Fireball do not fire. Custom
+-- name-only entries still match by name outside known raid zones (N2).
 function RD.MatchAnyChecked(db, spellId, name, zoneRaid)
     if RD.IsRaid(zoneRaid) then
         local ok, entry = MatchRaidList(db, zoneRaid, spellId, name, true, false)
@@ -428,7 +429,12 @@ function RD.MatchAnyChecked(db, spellId, name, zoneRaid)
         return false, nil
     end
     for i = 1, #RD.RAIDS do
-        local ok, entry = MatchRaidList(db, RD.RAIDS[i].key, spellId, name, false, false)
+        local raid = RD.RAIDS[i].key
+        local ok, entry = MatchRaidList(db, raid, spellId, name, false, false)
+        if ok then
+            return true, entry
+        end
+        ok, entry = MatchRaidList(db, raid, spellId, name, true, true)
         if ok then
             return true, entry
         end

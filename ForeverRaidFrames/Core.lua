@@ -159,14 +159,73 @@ local function FrameLeft(frame, uiW)
     return (uiW - w) / 2
 end
 
+local function AnyConfigSubShown()
+    local frames = {
+        F.flashPanel, F.bossPanel, F.raidDebuffPanel, F.pinsPanel,
+        F.slashWindow, F.rangePanel, F.retPanel,
+        _G.ForeverRaidFramesPicker,
+    }
+    for i = 1, #frames do
+        local f = frames[i]
+        if f and f.IsShown and f:IsShown() then
+            return true
+        end
+    end
+    return false
+end
+
+function F.RestoreSettingsPlace()
+    local main = F.settings
+    if not main or main._frfAutoShifted ~= true or main._frfUserMoved then
+        return
+    end
+    if AnyConfigSubShown() then
+        return
+    end
+    if main.ClearAllPoints then
+        main:ClearAllPoints()
+    end
+    if main.SetPoint then
+        main:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
+    end
+    main._frfAutoShifted = nil
+end
+
+local function HookSubRestore(sub)
+    if not sub or sub._frfRestoreHook or not sub.HookScript then
+        return
+    end
+    sub._frfRestoreHook = true
+    pcall(sub.HookScript, sub, "OnHide", function()
+        if F.RestoreSettingsPlace then
+            F.RestoreSettingsPlace()
+        end
+    end)
+end
+
+local function ShiftMainToLeft(main, left, uiW)
+    local mainW = FrameWidth(main, 0)
+    local x = (left + mainW / 2) - (uiW / 2)
+    if main.ClearAllPoints then
+        main:ClearAllPoints()
+    end
+    if main.SetPoint then
+        main:SetPoint("CENTER", _G.UIParent, "CENTER", x, 0)
+    end
+    main._frfAutoShifted = true
+end
+
 -- Place a config sub-window beside the main /frf options window when that
--- window is open and the sub-window has not been dragged. Narrow screens
--- stack the sub-window on top with a slight offset and a higher frame level.
+-- window is open and the sub-window has not been dragged. If /frf is still
+-- at its default place and there is no room beside it, slide /frf left so
+-- the pair sits side by side. A truly narrow screen, or a dragged /frf,
+-- stacks the sub-window on /frf with a slight offset and a higher frame level.
 function F.PlaceConfigSubWindow(sub)
     if not sub then
         return "none"
     end
     F.RaiseOptionsWindow(sub)
+    HookSubRestore(sub)
     if sub._frfUserMoved then
         return "kept"
     end
@@ -177,6 +236,7 @@ function F.PlaceConfigSubWindow(sub)
     end
     local uiW = ScreenWidth()
     local gap = F.OPTIONS_GAP or 8
+    local margin = 4
     local subW = FrameWidth(sub, 0)
     local mainW = FrameWidth(main, 0)
     local mainLeft = FrameLeft(main, uiW)
@@ -185,37 +245,45 @@ function F.PlaceConfigSubWindow(sub)
         sub:ClearAllPoints()
     end
     sub._frfRaisedOnTop = nil
-    if mainRight + gap + subW <= uiW - 4 then
+    if mainRight + gap + subW <= uiW - margin then
         if sub.SetPoint then
             sub:SetPoint("TOPLEFT", main, "TOPRIGHT", gap, 0)
         end
         F.RaiseOptionsWindow(sub)
         return "right"
     end
-    if mainLeft - gap - subW >= 4 then
+    if mainLeft - gap - subW >= margin then
         if sub.SetPoint then
             sub:SetPoint("TOPRIGHT", main, "TOPLEFT", -gap, 0)
         end
         F.RaiseOptionsWindow(sub)
         return "left"
     end
-    -- Combined width still fits: park the sub-window on the side with more
-    -- room, flush to that screen edge, so the two windows stay mostly beside.
-    if mainW + gap + subW <= uiW then
-        local rightRoom = uiW - mainRight
-        local leftRoom = mainLeft
-        if sub.SetPoint then
-            if rightRoom >= leftRoom then
-                sub:SetPoint("TOPLEFT", main, "TOPLEFT", (uiW - 4 - subW) - mainLeft, 0)
-            else
-                sub:SetPoint("TOPLEFT", main, "TOPLEFT", 4 - mainLeft, 0)
+    if main._frfUserMoved ~= true then
+        if mainW + gap + subW <= uiW then
+            local pairLeft = math.floor((uiW - (mainW + gap + subW)) / 2)
+            ShiftMainToLeft(main, pairLeft, uiW)
+            if sub.SetPoint then
+                sub:SetPoint("TOPLEFT", main, "TOPRIGHT", gap, 0)
+            end
+            F.RaiseOptionsWindow(sub)
+            return "right"
+        end
+        if mainW <= uiW and subW <= uiW then
+            local overlap = (margin + mainW) - (uiW - margin - subW)
+            local minW = math.min(mainW, subW)
+            if overlap < minW * 0.5 then
+                ShiftMainToLeft(main, margin, uiW)
+                if sub.SetPoint then
+                    sub:SetPoint("TOPLEFT", main, "TOPLEFT", (uiW - margin - subW) - margin, 0)
+                end
+                F.RaiseOptionsWindow(sub)
+                return "right"
             end
         end
-        F.RaiseOptionsWindow(sub)
-        return (rightRoom >= leftRoom) and "right" or "left"
     end
     if sub.SetPoint then
-        sub:SetPoint("CENTER", _G.UIParent, "CENTER", 28, -28)
+        sub:SetPoint("CENTER", main, "CENTER", 28, -28)
     end
     if sub.SetFrameLevel and main.GetFrameLevel then
         local base = Num(main:GetFrameLevel()) or 1

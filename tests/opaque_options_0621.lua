@@ -406,6 +406,18 @@ if F.ToggleIconMenu then
     end
 end
 
+if F.OpenUnitMenu then
+    F.OpenUnitMenu({ name = "Tim", unit = "player" })
+    local unitMenu = F.unitMenu or _G.ForeverRaidFramesUnitMenu
+    check(unitMenu ~= nil, "unit right-click menu exists")
+    if unitMenu then
+        local a = bgAlpha(unitMenu)
+        check(type(a) == "number" and a >= 0.99, "unit menu background alpha >= 0.99, got " .. tostring(a))
+        check(unitMenu._frfToplevel == true, "unit menu has SetToplevel(true)")
+        check(unitMenu._frfBg ~= nil, "unit menu has an opaque background texture")
+    end
+end
+
 -- Live HUD frames keep the user's opacity slider.
 local look = F.AlertLook and F.AlertLook("flash")
 check(look ~= nil, "flash look table exists")
@@ -442,33 +454,73 @@ if focus and focus.bg and focus.bg._color then
         .. tostring(focus.bg._color[4]))
 end
 
+local function hideSubs()
+    local frames = {
+        flashPanel, bossPanel, debuffPanel, pinsPanel, slashWin, rangePanel, F.retPanel,
+        _G.ForeverRaidFramesPicker,
+    }
+    for i = 1, #frames do
+        if frames[i] and frames[i]:IsShown() then
+            frames[i]:Hide()
+        end
+    end
+end
+
+-- 1365 x 768: slide /frf left so flash sits beside it with only a small overlap.
+hideSubs()
+_G.UIParent._w = 1365
+_G.UIParent._h = 768
+_G.UIParent._cx = 682.5
+_G.UIParent._cy = 384
+settings._frfUserMoved = nil
+settings._frfAutoShifted = nil
+settings:ClearAllPoints()
+settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
+settings:Show()
+flashPanel._frfUserMoved = nil
+F.OpenFlashPanel()
+check(flashPanel:IsShown() == true, "flash opens at 1365 x 768")
+check(settings:GetLeft() < 20, "1365-wide screen slides /frf toward the left edge, left="
+    .. tostring(settings:GetLeft()))
+local overlap1365 = math.max(0, math.min(settings:GetRight(), flashPanel:GetRight())
+    - math.max(settings:GetLeft(), flashPanel:GetLeft()))
+check(overlap1365 <= 50, "flash overlap at 1365 x 768 stays small, got " .. tostring(overlap1365))
+check(flashPanel:GetLeft() > settings:GetLeft() + 100, "flash sits to the right of the slid /frf window")
+flashPanel:Hide()
+check(math.abs((settings:GetLeft() or 0) - ((1365 - settings:GetWidth()) / 2)) < 2,
+    "closing flash restores undragged /frf to center")
+
+settings:ClearAllPoints()
+settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
+F.OpenPinsPanel()
+local pinsOverlap = math.max(0, math.min(settings:GetRight(), pinsPanel:GetRight())
+    - math.max(settings:GetLeft(), pinsPanel:GetLeft()))
+check(pinsOverlap < 1, "pins sit beside /frf with 0 overlap at 1365 x 768, got " .. tostring(pinsOverlap))
+pinsPanel:Hide()
+
 -- Narrow screen: flash stacks on top of /frf and is raised.
-if flashPanel and flashPanel:IsShown() then
-    flashPanel:Hide()
-end
-if bossPanel and bossPanel:IsShown() then
-    bossPanel:Hide()
-end
-if debuffPanel and debuffPanel:IsShown() then
-    debuffPanel:Hide()
-end
-if pinsPanel and pinsPanel:IsShown() then
-    pinsPanel:Hide()
-end
-if slashWin and slashWin:IsShown() then
-    slashWin:Hide()
-end
+hideSubs()
 _G.UIParent._w = 800
 _G.UIParent._h = 600
 _G.UIParent._cx = 400
 _G.UIParent._cy = 300
+settings._frfUserMoved = nil
+settings._frfAutoShifted = nil
 settings:ClearAllPoints()
 settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
 settings:Show()
 flashPanel._frfUserMoved = nil
 flashPanel._raised = 0
+flashPanel._frfRaisedOnTop = nil
 F.OpenFlashPanel()
 stackedOnTop(settings, flashPanel, "/frf flash")
+check(flashPanel._frfRaisedOnTop == true, "narrow screen uses the stack fallback")
+check((flashPanel._level or 1) > (settings._level or 1),
+    "stacked flash has a higher frame level than /frf")
+local sx, sy = settings:GetCenter()
+local fx, fy = flashPanel:GetCenter()
+check(math.abs((fx or 0) - ((sx or 0) + 28)) < 2, "stack fallback offsets X from /frf, not UIParent")
+check(math.abs((fy or 0) - ((sy or 0) - 28)) < 2, "stack fallback offsets Y from /frf, not UIParent")
 
 -- Layout lint stays clean and under the 820 ceiling.
 local flashIssues = L.FlashPanelIssues(13, 3)
