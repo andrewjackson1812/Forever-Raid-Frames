@@ -4,7 +4,7 @@ Compact raid and party frames for **World of Warcraft Forever** (interface 16001
 
 ## 0.6.17 (optional cooldown ready sounds)
 
-Each spell in `/frf flash` can play a sound when it becomes ready. Every spell starts with Sound: Off. Click the sound button on that spell's row to cycle Off, Ready Check, Raid Warning, Alarm Clock, Map Ping, Level Up, Bell / Auction, and Tell / Whisper. Test plays the current sound. The choice is saved on this character. A sound plays only when the ready flash would fire, not on login or reload if the spell is already ready.
+Each spell in `/frf flash` can play a sound when it becomes ready. Every spell starts with Sound: Off. Click the sound button on that spell's row to cycle Off, Ready Check, Raid Warning, Alarm Clock, Map Ping, Level Up, Bell / Auction, and Tell / Whisper. Play plays the current sound. The choice is saved on this character. A sound plays only when the ready flash would fire, not on login or reload if the spell is already ready.
 
 ## 0.6.16 (alerts movable at all times)
 

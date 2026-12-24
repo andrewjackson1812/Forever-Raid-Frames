@@ -111,9 +111,6 @@ function F.FlashDB()
     if type(db.flash.spells) ~= "table" then
         db.flash.spells = {}
     end
-    if F.NormalizeFlashSounds then
-        F.NormalizeFlashSounds(db.flash)
-    end
     return db.flash
 end
 
@@ -123,7 +120,7 @@ F.FLASH_SOUNDS = {
     { key = "none", name = "Off" },
     { key = "readycheck", name = "Ready Check", kit = "READY_CHECK", fallback = 8960 },
     { key = "raidwarning", name = "Raid Warning", kit = "RAID_WARNING", fallback = 8959 },
-    { key = "alarm", name = "Alarm Clock", kit = "ALARM_CLOCK_WARNING_3", fallback = 12867 },
+    { key = "alarm", name = "Alarm Clock", kit = "ALARM_CLOCK_WARNING_3", fallback = 12889 },
     { key = "mapping", name = "Map Ping", kit = "MAP_PING", fallback = 3175 },
     { key = "levelup", name = "Level Up", kit = "LEVELUP", fallback = 888 },
     { key = "bell", name = "Bell / Auction", kit = "AUCTION_WINDOW_OPEN", fallback = 5274 },
@@ -228,8 +225,8 @@ local function PlayKit(kit)
     if type(_G.PlaySound) ~= "function" then
         return false
     end
-    pcall(_G.PlaySound, kit, "Master")
-    return true
+    local ok = pcall(_G.PlaySound, kit, "Master")
+    return ok == true
 end
 
 -- force: preview / Test, skip the anti-spam gap so the player can hear it.
@@ -648,7 +645,9 @@ function F.ScanCooldowns(silent)
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
                     F.ShowFlash(r.name, r.icon)
-                    F.PlayFlashSpellSound(def.key)
+                    if not F.alertPreview then
+                        F.PlayFlashSpellSound(def.key)
+                    end
                 end
                 state[def.key] = now
             end
@@ -2337,7 +2336,7 @@ local function BuildPanel()
             F.CycleFlashSpellSound(key)
             RefreshPanel()
         end)
-        panelRows[i].soundTest = SoundChip("ForeverRaidFramesFlashSoundTest" .. i, r.soundTests[i], "Test", function()
+        panelRows[i].soundTest = SoundChip("ForeverRaidFramesFlashSoundTest" .. i, r.soundTests[i], "Play", function()
             F.PreviewFlashSpellSound(key)
         end)
     end

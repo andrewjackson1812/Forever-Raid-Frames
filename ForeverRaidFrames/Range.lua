@@ -612,6 +612,10 @@ local function EnsureIndicator()
     indicator:SetMovable(true)
     -- 0.6.16: the range indicator is always movable. No Unlock step.
     indicator:EnableMouse(true)
+    -- PR #10 R2 N1: match the other movable alerts; the addon saves the place.
+    if indicator.SetDontSavePosition then
+        indicator:SetDontSavePosition(true)
+    end
     local bg = indicator:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.06, 0.08, 0.55)

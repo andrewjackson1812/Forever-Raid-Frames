@@ -528,7 +528,7 @@ function L.FlashPanelRects(count, procCount)
         }
         soundTests[i] = {
             name = "soundTest-" .. i, x = x + soundW + soundGap, y = cellY + nameH,
-            w = testW, h = soundH, label = "Test",
+            w = testW, h = soundH, label = "Play",
         }
     end
     y = y + spellRows * spellPitch + 8
@@ -565,9 +565,9 @@ function L.FlashPanelRects(count, procCount)
     y = y + 24 + 6
     local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
     local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
-    local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 32 }
-    local slash = { name = "slash", x = 16, y = y + 32 + 32 + 2, w = w - 32, h = 16 }
-    local h = y + 32 + 32 + 2 + 16 + 8
+    local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 36 }
+    local slash = { name = "slash", x = 16, y = y + 32 + 36 + 2, w = w - 32, h = 16 }
+    local h = y + 32 + 36 + 2 + 16 + 4
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },

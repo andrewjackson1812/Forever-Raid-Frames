@@ -125,7 +125,7 @@ end
 _G.SOUNDKIT = {
     READY_CHECK = 8960,
     RAID_WARNING = 8959,
-    ALARM_CLOCK_WARNING_3 = 12867,
+    ALARM_CLOCK_WARNING_3 = 12889,
     MAP_PING = 3175,
     LEVELUP = 888,
     AUCTION_WINDOW_OPEN = 5274,
@@ -204,7 +204,7 @@ check(type(F.FLASH_SOUNDS) == "table" and #F.FLASH_SOUNDS == 8, "eight curated s
 check(F.FLASH_SOUNDS[1].key == "none" and F.FLASH_SOUNDS[1].name == "Off", "first choice is Off")
 check(F.FlashSoundKit("readycheck") == 8960, "Ready Check kit")
 check(F.FlashSoundKit("raidwarning") == 8959, "Raid Warning kit")
-check(F.FlashSoundKit("alarm") == 12867, "Alarm Clock kit")
+check(F.FlashSoundKit("alarm") == 12889, "Alarm Clock kit")
 check(F.FlashSoundKit("mapping") == 3175, "Map Ping kit")
 check(F.FlashSoundKit("levelup") == 888, "Level Up kit")
 check(F.FlashSoundKit("bell") == 5274, "Bell / Auction kit")
@@ -214,10 +214,11 @@ check(F.FlashSoundKit("none") == nil, "Off has no kit")
 _G.SOUNDKIT = nil
 check(F.FlashSoundKit("readycheck") == 8960, "Ready Check numeric fallback")
 check(F.FlashSoundKit("raidwarning") == 8959, "Raid Warning numeric fallback")
+check(F.FlashSoundKit("alarm") == 12889, "Alarm Clock numeric fallback")
 _G.SOUNDKIT = {
     READY_CHECK = 8960,
     RAID_WARNING = 8959,
-    ALARM_CLOCK_WARNING_3 = 12867,
+    ALARM_CLOCK_WARNING_3 = 12889,
     MAP_PING = 3175,
     LEVELUP = 888,
     AUCTION_WINDOW_OPEN = 5274,
@@ -346,22 +347,24 @@ check(panel and panel:IsShown() == true, "flash panel opens")
 local soundBtn = _G.ForeverRaidFramesFlashSound1
 local testBtn = _G.ForeverRaidFramesFlashSoundTest1
 check(soundBtn ~= nil, "Holy Shock row has a sound selector")
-check(testBtn ~= nil, "Holy Shock row has a Test button")
+check(testBtn ~= nil, "Holy Shock row has a Play button")
+check(testBtn.label and testBtn.label:GetText() == "Play",
+    "per-row preview button reads Play, got " .. tostring(testBtn.label and testBtn.label:GetText()))
 local soundLabel = soundBtn.label and soundBtn.label:GetText()
 check(soundLabel == "Sound: Ready Check",
     "sound selector shows Sound: Ready Check, got " .. tostring(soundLabel))
 
 resetSounds()
 testBtn:GetScript("OnClick")(testBtn)
-check(soundCount() == 1, "Test button plays the selected sound, got " .. tostring(soundCount()))
-check(lastSound() and lastSound().kit == 8960, "Test button plays Ready Check")
+check(soundCount() == 1, "Play button plays the selected sound, got " .. tostring(soundCount()))
+check(lastSound() and lastSound().kit == 8960, "Play button plays Ready Check")
 
 F.SetFlashSpellSound("holyshock", "none")
 F.RefreshFlashPanel()
 check(soundBtn.label:GetText() == "Sound: Off", "selector reads Sound: Off after clearing")
 resetSounds()
 testBtn:GetScript("OnClick")(testBtn)
-check(soundCount() == 0, "Test button plays nothing when Off, got " .. tostring(soundCount()))
+check(soundCount() == 0, "Play button plays nothing when Off, got " .. tostring(soundCount()))
 
 resetSounds()
 soundBtn:GetScript("OnClick")(soundBtn)

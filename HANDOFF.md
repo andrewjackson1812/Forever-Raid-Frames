@@ -10,12 +10,13 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 ## 0.6.17 (optional cooldown ready sounds)
 - User request: "can we also add sounds that go off when certain spells are ready".
 - Each tracked paladin cooldown can play one curated sound when it finishes cooldown and the ready flash fires. Default is `"none"` / Off.
-- Saved as `db.flash.sounds[spellKey]`. `F.NormalizeFlashSounds` drops unknown keys on `F.FlashDB` and `F.InitDB`. `"none"` is stored as a missing key.
-- Sound list (`F.FLASH_SOUNDS`): Off; Ready Check (`SOUNDKIT.READY_CHECK` / 8960); Raid Warning (`SOUNDKIT.RAID_WARNING` / 8959); Alarm Clock (`SOUNDKIT.ALARM_CLOCK_WARNING_3` / 12867); Map Ping (`SOUNDKIT.MAP_PING` / 3175); Level Up (`SOUNDKIT.LEVELUP` / 888); Bell / Auction (`SOUNDKIT.AUCTION_WINDOW_OPEN` / 5274); Tell / Whisper (`SOUNDKIT.TELL_MESSAGE` / 3081).
-- Playback: `pcall(PlaySound, kit, "Master")`. Per-spell gap `F.FLASH_SOUND_GAP` = 1.75 s. Preview / Test / cycle skip the gap.
+- Saved as `db.flash.sounds[spellKey]`. `F.NormalizeFlashSounds` drops unknown keys once on `F.InitDB`. `"none"` is stored as a missing key.
+- Sound list (`F.FLASH_SOUNDS`): Off; Ready Check (`SOUNDKIT.READY_CHECK` / 8960); Raid Warning (`SOUNDKIT.RAID_WARNING` / 8959); Alarm Clock (`SOUNDKIT.ALARM_CLOCK_WARNING_3` / 12889); Map Ping (`SOUNDKIT.MAP_PING` / 3175); Level Up (`SOUNDKIT.LEVELUP` / 888); Bell / Auction (`SOUNDKIT.AUCTION_WINDOW_OPEN` / 5274); Tell / Whisper (`SOUNDKIT.TELL_MESSAGE` / 3081).
+- Playback: `pcall(PlaySound, kit, "Master")`. Per-spell gap `F.FLASH_SOUND_GAP` = 1.75 s. Preview / Play / cycle skip the gap. Live ready sounds stay quiet while `F.alertPreview` is open.
 - No sound on silent scans (login, reload, combat start) or GCD-only reads.
-- Cooldowns panel: each spell row has `Sound: …` (cycles and previews) and Test. Layout stays under 700 px for 0-16 spell rows.
+- Cooldowns panel: each spell row has `Sound: …` (cycles and previews) and Play. Help box stays 36 px. Layout stays under 700 px for 0-16 spell rows.
 - Tests: `lua5.1 tests/cd_sound_0617.lua`.
+- Claude PR #11 R1: Alarm Clock fallback 12889 (S1); help box 36 px (S2); normalize sounds once in InitDB (N1); PlayKit returns the pcall result (N2); no live ready sound during preview (N3); per-row button labeled Play (N6). Range indicator also calls `SetDontSavePosition(true)` (PR #10 R2 N1).
 
 ## 0.6.16 (alerts movable at all times)
 - User request: make the floating cooldown alert icons and all other frame alerts movable at all times.

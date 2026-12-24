@@ -26,7 +26,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 
 ## 0.6.17 (optional cooldown ready sounds)
 
-Each spell in the cooldown list (`/frf flash`) can play a sound when that spell becomes ready. Every spell starts with Sound: Off, so nothing plays until you pick a sound for that spell. Click `Sound: Off` on the spell row to cycle Ready Check, Raid Warning, Alarm Clock, Map Ping, Level Up, Bell / Auction, and Tell / Whisper. The Test button beside it plays the current sound, or nothing when the sound is Off. Cycling also plays a preview. The choice is saved on this character.
+Each spell in the cooldown list (`/frf flash`) can play a sound when that spell becomes ready. Every spell starts with Sound: Off, so nothing plays until you pick a sound for that spell. Click `Sound: Off` on the spell row to cycle Ready Check, Raid Warning, Alarm Clock, Map Ping, Level Up, Bell / Auction, and Tell / Whisper. The Play button beside it plays the current sound, or nothing when the sound is Off. Cycling also plays a preview. The choice is saved on this character.
 
 The sound plays at the same moment as the ready flash: only in combat, only in a party or raid, and only when the spell finishes its own cooldown. Login or `/reload` with a spell already ready does not play a sound. The global cooldown does not play a sound.
 
