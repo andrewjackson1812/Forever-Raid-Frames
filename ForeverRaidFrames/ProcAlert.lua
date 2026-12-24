@@ -152,15 +152,6 @@ local function ShowPopup(name, icon)
         return -- the preview is open: leave the sample alone
     end
     local p = EnsurePopup()
-    if F.ArmAlertDrag then
-        F.ArmAlertDrag(p, function(self)
-            if F.SaveLiveAlertPlace then
-                F.SaveLiveAlertPlace("proc", self, 0)
-            end
-        end)
-    elseif p.EnableMouse then
-        p:EnableMouse(true)
-    end
     if F.procShown == name and p:IsShown() then
         return
     end

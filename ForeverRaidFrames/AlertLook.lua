@@ -137,6 +137,18 @@ function F.ResetAlertLook()
             F.previewDraft[kind] = CopyLook(F.ALERT_DEFAULTS[kind], F.ALERT_DEFAULTS[kind])
             RefreshPreview(kind)
         end
+        -- M1: preview Reset look also drops the independent countdown place.
+        -- Cancel still restores it from the snapshot taken when preview opened.
+        local fdb = F.FlashDB and F.FlashDB()
+        if fdb then
+            if type(fdb.look) ~= "table" then
+                fdb.look = {}
+            end
+            fdb.look.countdownPos = nil
+        end
+        if F.PlacePreviewCountdowns then
+            F.PlacePreviewCountdowns()
+        end
         return
     end
     local fdb = F.FlashDB and F.FlashDB()
@@ -149,6 +161,10 @@ function F.ResetAlertLook()
         if frame then
             F.ApplyAlertLook(kind, frame)
         end
+    end
+    -- N4: a showing countdown row re-places as soon as countdownPos is cleared.
+    if F.PlaceCountdownHolder then
+        F.PlaceCountdownHolder()
     end
 end
 
