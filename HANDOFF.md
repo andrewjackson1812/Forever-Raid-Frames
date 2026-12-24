@@ -14,7 +14,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - Every config window calls `SetToplevel(true)`. Opening a sub-window while `/frf` is open places it beside `/frf` when the combined width fits. A narrow screen stacks it with a slight offset and a higher frame level. Dropdown menus use `FULLSCREEN_DIALOG`.
 - `/frf flash` spell rows have alternating shading and a column divider. Layout lint stays clean; height stays under 820.
 - Tests: `lua5.1 tests/opaque_options_0621.lua`.
-- Checks on this branch: `luac5.1 -p` 38 files, 0 errors; `luacheck` 0 warnings / 0 errors in 22 addon files; `opaque_options_0621` 66 checks, 0 failures; full `tests/` suite 16 files, 0 failures (`audit_0610` 22902, `cd_ooc_boxes_0619` 845, `cd_sound_0617` 1120, `cd_stay_ready_0618` 299, `alerts_movable_0616` 253, `raid_debuff_focus_0620` 203, `range_0615` 182, `boss_emote_0611` 168, `boss_untargeted_0615` 149, `cd_sound` already listed, `cd_fix_0614` 82, `cd_talents_0614` 82, `cd_independent_0612` 64, `cd_preview_0613` 54, `cd_countdown_0613` 50, `cd_live_0614` 44).
+- Checks on this branch: `luac5.1 -p` 38 files, 0 errors; `luacheck` 0 warnings / 0 errors in 22 addon files; `opaque_options_0621` 66 checks, 0 failures; full `tests/` suite 16 files, 0 failures (`audit_0610` 22902, `cd_ooc_boxes_0619` 845, `cd_sound_0617` 1120, `cd_stay_ready_0618` 299, `alerts_movable_0616` 253, `raid_debuff_focus_0620` 203, `range_0615` 182, `boss_emote_0611` 168, `boss_untargeted_0615` 149, `cd_fix_0614` 82, `cd_talents_0614` 82, `cd_independent_0612` 64, `cd_preview_0613` 54, `cd_countdown_0613` 50, `cd_live_0614` 44).
 
 ## 0.6.20 (Raid Debuff Focus)
 - `RaidDebuffData.lua` holds raid tabs, curated boss debuffs, saved-setting normalize, and layout lint (`RD.PanelIssues`, `RD.FocusIssues`).
