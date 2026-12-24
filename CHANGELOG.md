@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.20 (Raid Debuff Focus)
+- New optional Raid Debuff Focus window (`/frf debuffs`, Off by default).
+  Each row shows the spell icon, spell name, `On: <player>`, remaining
+  time, and a dispel/type color border.
+- The window is movable by left-drag (`db.raidDebuffs.pos`,
+  `SetDontSavePosition(true)`), scalable from 50% to 200% in 10% steps,
+  and shows 1 to 10 rows (default 5). `Reset window place` restores the
+  default spot.
+- `/frf debuffs` lists WoW Forever raids: Hyjal Summit, Barrow Deeps,
+  Molten Core, Onyxia, BWL, ZG, AQ20, AQ40, and Naxx. Each raid has a
+  curated boss-debuff checklist and a custom spell ID or name add/remove.
+- `Show box out of combat` is the same `showBoxesOoc` switch as
+  `/frf flash` and `/frf boss`. Out of combat it shows a labeled,
+  draggable placeholder with 3 sample rows. Combat start hides the
+  placeholder and switches to live tracking.
+- Plain aura names and ids filter against the checked list. If Forever
+  1.60.1 marks those values secret, the scan falls back to
+  `HARMFUL|RAID_IN_COMBAT` and displays the aura with `SetText` /
+  `SetTexture`.
+- Claude PR #14: unused checklist checkboxes and remove buttons hide on
+  short raid tabs (M1); curated boss labels and non-debuffs cleaned up
+  (S1); focus rows use a 2 px color border (S2); checked debuffs match
+  across every raid tab, and the tab follows the current raid zone (S3);
+  combat scans run only when the aura list is dirty (SG1).
+- Claude PR #14 follow-ups: Sapphiron Life Drain ID 28542 (F1); name
+  matching only inside the current raid, spell ID only outside (F2);
+  dirty scans capped at about 4 per second (F3); AQ40 zone name
+  `Ahn'Qiraj Temple` (N1).
+- Tests: tests/raid_debuff_focus_0620.lua.
+
 ## 0.6.19 (out of combat boxes, On CD look, and spell picks)
 - `/frf flash` and `/frf boss` share a `Show boxes out of combat` checkbox.
   Default is Off. Turning it on out of combat shows labeled, bordered,

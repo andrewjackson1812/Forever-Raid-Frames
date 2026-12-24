@@ -209,7 +209,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.19", "version is 0.6.19")
+check(F.VERSION == "0.6.20", "version is 0.6.20")
 
 local function ready(id)
     _G.__cd[id] = { duration = 0, startTime = _G.__time or 1000, isActive = false, isOnGCD = false }

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.19 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.20 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.19"
+F.VERSION = "0.6.20"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -421,6 +421,15 @@ local function ApplyDefaults(db)
     end
     if F.SavedAlertLook then
         F.SavedAlertLook("countdown")
+    end
+    -- 0.6.20: Raid Debuff Focus window. enabled defaults false.
+    if F.NormalizeRaidDebuffs then
+        F.NormalizeRaidDebuffs(db)
+    else
+        local RD = _G.ForeverRaidFrames_RaidDebuffData
+        if RD and RD.NormalizeDB then
+            db.raidDebuffs = RD.NormalizeDB(db.raidDebuffs)
+        end
     end
     local L = _G.ForeverRaidFrames_Layout
     local maxPins = (L and L.MAX_PINS) or 10
@@ -1023,6 +1032,17 @@ local function HandleSlash(msg)
         end
         return
     end
+    -- 0.6.20: Raid Debuff Focus window.
+    if cmd == "debuffs" or string.sub(cmd, 1, 8) == "debuffs " then
+        if F.RaidDebuffCommand then
+            local rest = ""
+            if cmd ~= "debuffs" then
+                rest = string.gsub(string.sub(cmd, 9), "^%s+", "")
+            end
+            F.RaidDebuffCommand(rest)
+        end
+        return
+    end
     if cmd == "flash preview" then
         if F.OpenFlashPanel then
             F.OpenFlashPanel("preview")
@@ -1167,6 +1187,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- (the default) creates and registers nothing.
         if F.RangeStart then
             F.RangeStart()
+        end
+        -- 0.6.20: Raid Debuff Focus. Off (the default) still listens when
+        -- Show boxes out of combat is on, so the placeholder can appear.
+        if F.RaidDebuffStart then
+            F.RaidDebuffStart()
         end
         -- 0.5.0: secure toggle buttons (Pinned only / in-combat show and hide).
         -- 0.6.4: also the minimap icon's secure left-click (on by default).
