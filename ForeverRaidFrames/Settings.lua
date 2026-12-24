@@ -156,6 +156,9 @@ local function Build()
     local r = L.SettingsRects()
     win = CreateFrame("Frame", "ForeverRaidFramesSettings", UIParent)
     win:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(win)
+    end
     win:SetClampedToScreen(true)
     win:SetMovable(true)
     win:EnableMouse(true)
@@ -177,10 +180,6 @@ local function Build()
         end
     end
 
-    local bg = win:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
-
     titleBar = CreateFrame("Frame", "ForeverRaidFramesSettingsTitle", win)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
@@ -189,8 +188,18 @@ local function Build()
     end)
     titleBar:SetScript("OnDragStop", function()
         win:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(win)
+        end
     end)
     Place(titleBar, r.titleBar)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(win, titleBar)
+    else
+        local bg = win:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+    end
 
     titleText = titleBar:CreateFontString(nil, "OVERLAY")
     titleText:SetFontObject(GameFontNormal)
@@ -641,6 +650,9 @@ local function BuildSlashWindow()
     local r = L.SlashWindowRects(#L.COMMANDS)
     slashWin = CreateFrame("Frame", "ForeverRaidFramesSlashWindow", UIParent)
     slashWin:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(slashWin)
+    end
     slashWin:SetClampedToScreen(true)
     slashWin:SetMovable(true)
     slashWin:EnableMouse(true)
@@ -648,9 +660,6 @@ local function BuildSlashWindow()
     slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     slashWin:Hide()
     AddSpecial("ForeverRaidFramesSlashWindow")
-    local bg = slashWin:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
     local titleBar2 = CreateFrame("Frame", "ForeverRaidFramesSlashWindowTitle", slashWin)
     titleBar2:EnableMouse(true)
     titleBar2:RegisterForDrag("LeftButton")
@@ -659,12 +668,22 @@ local function BuildSlashWindow()
     end)
     titleBar2:SetScript("OnDragStop", function()
         slashWin:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(slashWin)
+        end
     end)
     titleBar2:SetPoint("TOPLEFT", slashWin, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
     titleBar2:SetSize(r.titleBar.w, r.titleBar.h)
-    local tbg = titleBar2:CreateTexture(nil, "ARTWORK")
-    tbg:SetAllPoints()
-    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(slashWin, titleBar2)
+    else
+        local bg = slashWin:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+        local tbg = titleBar2:CreateTexture(nil, "ARTWORK")
+        tbg:SetAllPoints()
+        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    end
     local title = titleBar2:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar2, "LEFT", 12, 0)
@@ -721,14 +740,24 @@ function F.ToggleSlashWindow()
         return
     end
     -- Beside the options window when it is shown, else centered.
-    slashWin:ClearAllPoints()
-    if win and win:IsShown() then
-        slashWin:SetPoint("TOPLEFT", win, "TOPRIGHT", 8, 0)
+    if F.PlaceConfigSubWindow then
+        local placed = F.PlaceConfigSubWindow(slashWin)
+        if placed == "default" then
+            slashWin:ClearAllPoints()
+            slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
     else
-        slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        slashWin:ClearAllPoints()
+        if win and win:IsShown() then
+            slashWin:SetPoint("TOPLEFT", win, "TOPRIGHT", 8, 0)
+        else
+            slashWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
     end
     slashWin:Show()
-    if slashWin.Raise then
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(slashWin)
+    elseif slashWin.Raise then
         slashWin:Raise()
     end
 end
@@ -740,6 +769,11 @@ function F.ToggleSettings()
         win:Hide()
     else
         win:Show()
+        if F.RaiseOptionsWindow then
+            F.RaiseOptionsWindow(win)
+        elseif win.Raise then
+            win:Raise()
+        end
     end
 end
 

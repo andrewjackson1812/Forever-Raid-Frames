@@ -128,7 +128,10 @@ local function Build()
     local entries = L.MENU_ENTRIES
     local r = L.MenuRects(#entries)
     menu = CreateFrame("Frame", NAME, UIParent)
-    menu:SetFrameStrata("DIALOG")
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(menu, { strata = "FULLSCREEN_DIALOG" })
+    end
     menu:SetClampedToScreen(true)
     menu:EnableMouse(true)
     menu:SetSize(r.window.w, r.window.h)
@@ -148,7 +151,8 @@ local function Build()
     end
     local bg = menu:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.07, 0.08, 0.10, 0.97)
+    bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+    menu._frfBg = bg
     -- the gold outline sits one sublevel under the dark fill, so only a 1 px rim shows
     local border = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
     border:SetPoint("TOPLEFT", menu, "TOPLEFT", -1, 1)
@@ -250,4 +254,9 @@ function F.ToggleIconMenu()
         end
     end
     menu:Show()
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(menu)
+    elseif menu.Raise then
+        menu:Raise()
+    end
 end

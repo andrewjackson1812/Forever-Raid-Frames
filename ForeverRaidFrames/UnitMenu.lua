@@ -180,7 +180,10 @@ local function Build()
     end
     local r = L.UnitMenuRects(MAX_ROWS)
     menu = CreateFrame("Frame", NAME, UIParent)
-    menu:SetFrameStrata("DIALOG")
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(menu, { strata = "FULLSCREEN_DIALOG" })
+    end
     menu:SetClampedToScreen(true)
     menu:EnableMouse(true)
     menu:SetSize(r.window.w, r.window.h)
@@ -188,7 +191,8 @@ local function Build()
     AddSpecial(NAME)
     local bg = menu:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.07, 0.08, 0.10, 0.97)
+    bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+    menu._frfBg = bg
     local border = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
     border:SetPoint("TOPLEFT", menu, "TOPLEFT", -1, 1)
     border:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", 1, -1)

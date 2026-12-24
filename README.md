@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.20
+# Forever Raid Frames 0.6.21
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.21 (opaque config windows)
+
+`/frf` and the other config windows now use solid backgrounds, so `/frf flash` and the other sub-windows stay readable when they open beside the options window. Click a config window to bring it to the front. Live raid frames and alert boxes still use the opacity you set.
 
 ## 0.6.20 (Raid Debuff Focus)
 

@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.20 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.21 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,11 +11,220 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.20"
+F.VERSION = "0.6.21"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
 F.built = false
+
+-- 0.6.21: config / options windows are fully opaque so stacked panels stay
+-- readable. Live HUD frames keep the user's own opacity slider.
+F.OPTIONS_BG = { 0.07, 0.08, 0.11, 1 }
+F.OPTIONS_BORDER = { 0.58, 0.62, 0.70, 1 }
+F.OPTIONS_HEADER = { 0.12, 0.14, 0.19, 1 }
+F.OPTIONS_DIVIDER = { 0.72, 0.62, 0.32, 1 }
+F.OPTIONS_GAP = 8
+
+local function Num(v)
+    if type(v) == "number" then
+        return v
+    end
+    return nil
+end
+
+function F.PaintOptionsChrome(frame, titleBar)
+    if not frame or type(frame.CreateTexture) ~= "function" then
+        return nil
+    end
+    if frame._frfChrome then
+        return frame._frfChrome
+    end
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    if bg.SetAllPoints then
+        bg:SetAllPoints()
+    end
+    if bg.SetColorTexture then
+        bg:SetColorTexture(F.OPTIONS_BG[1], F.OPTIONS_BG[2], F.OPTIONS_BG[3], 1)
+    end
+    local border = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    if border.SetPoint then
+        border:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
+        border:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 1, -1)
+    end
+    if border.SetColorTexture then
+        border:SetColorTexture(F.OPTIONS_BORDER[1], F.OPTIONS_BORDER[2], F.OPTIONS_BORDER[3], 1)
+    end
+    local header, divider
+    if titleBar and type(titleBar.CreateTexture) == "function" then
+        header = titleBar._frfHeader
+        if not header then
+            header = titleBar:CreateTexture(nil, "BACKGROUND")
+            if header.SetAllPoints then
+                header:SetAllPoints()
+            end
+            if header.SetColorTexture then
+                header:SetColorTexture(F.OPTIONS_HEADER[1], F.OPTIONS_HEADER[2], F.OPTIONS_HEADER[3], 1)
+            end
+            titleBar._frfHeader = header
+        end
+        divider = titleBar:CreateTexture(nil, "OVERLAY")
+        if divider.SetPoint then
+            divider:SetPoint("BOTTOMLEFT", titleBar, "BOTTOMLEFT", 0, 0)
+            divider:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
+        end
+        if divider.SetHeight then
+            divider:SetHeight(1)
+        end
+        if divider.SetColorTexture then
+            divider:SetColorTexture(F.OPTIONS_DIVIDER[1], F.OPTIONS_DIVIDER[2], F.OPTIONS_DIVIDER[3], 1)
+        end
+    end
+    frame._frfBg = bg
+    frame._frfBorder = border
+    frame._frfChrome = { bg = bg, border = border, header = header, divider = divider }
+    return frame._frfChrome
+end
+
+function F.ArmOptionsWindow(frame, opts)
+    if not frame then
+        return
+    end
+    opts = opts or {}
+    local strata = opts.strata or "DIALOG"
+    frame._frfStrata = strata
+    if frame.SetFrameStrata then
+        frame:SetFrameStrata(strata)
+    end
+    if frame.SetToplevel then
+        frame:SetToplevel(true)
+    end
+    frame._frfToplevel = true
+    if frame.HookScript and frame._frfClickRaise ~= true then
+        frame._frfClickRaise = true
+        pcall(frame.HookScript, frame, "OnMouseDown", function(self)
+            if self and self.Raise then
+                self:Raise()
+            end
+        end)
+    end
+end
+
+function F.RaiseOptionsWindow(frame)
+    if not frame then
+        return
+    end
+    if frame.SetFrameStrata then
+        frame:SetFrameStrata(frame._frfStrata or "DIALOG")
+    end
+    if frame.Raise then
+        frame:Raise()
+    end
+end
+
+function F.MarkOptionsMoved(frame)
+    if frame then
+        frame._frfUserMoved = true
+    end
+end
+
+local function ScreenWidth()
+    local ui = _G.UIParent
+    if ui and ui.GetWidth then
+        local w = Num(ui:GetWidth())
+        if w and w > 200 then
+            return w
+        end
+    end
+    return 1920
+end
+
+local function FrameWidth(frame, fallback)
+    if frame and frame.GetWidth then
+        local w = Num(frame:GetWidth())
+        if w and w > 0 then
+            return w
+        end
+    end
+    return fallback or 0
+end
+
+local function FrameLeft(frame, uiW)
+    if frame and frame.GetLeft then
+        local left = Num(frame:GetLeft())
+        if left then
+            return left
+        end
+    end
+    local w = FrameWidth(frame, 0)
+    return (uiW - w) / 2
+end
+
+-- Place a config sub-window beside the main /frf options window when that
+-- window is open and the sub-window has not been dragged. Narrow screens
+-- stack the sub-window on top with a slight offset and a higher frame level.
+function F.PlaceConfigSubWindow(sub)
+    if not sub then
+        return "none"
+    end
+    F.RaiseOptionsWindow(sub)
+    if sub._frfUserMoved then
+        return "kept"
+    end
+    local main = F.settings
+    local mainShown = main and main.IsShown and main:IsShown()
+    if not mainShown then
+        return "default"
+    end
+    local uiW = ScreenWidth()
+    local gap = F.OPTIONS_GAP or 8
+    local subW = FrameWidth(sub, 0)
+    local mainW = FrameWidth(main, 0)
+    local mainLeft = FrameLeft(main, uiW)
+    local mainRight = mainLeft + mainW
+    if sub.ClearAllPoints then
+        sub:ClearAllPoints()
+    end
+    sub._frfRaisedOnTop = nil
+    if mainRight + gap + subW <= uiW - 4 then
+        if sub.SetPoint then
+            sub:SetPoint("TOPLEFT", main, "TOPRIGHT", gap, 0)
+        end
+        F.RaiseOptionsWindow(sub)
+        return "right"
+    end
+    if mainLeft - gap - subW >= 4 then
+        if sub.SetPoint then
+            sub:SetPoint("TOPRIGHT", main, "TOPLEFT", -gap, 0)
+        end
+        F.RaiseOptionsWindow(sub)
+        return "left"
+    end
+    -- Combined width still fits: park the sub-window on the side with more
+    -- room, flush to that screen edge, so the two windows stay mostly beside.
+    if mainW + gap + subW <= uiW then
+        local rightRoom = uiW - mainRight
+        local leftRoom = mainLeft
+        if sub.SetPoint then
+            if rightRoom >= leftRoom then
+                sub:SetPoint("TOPLEFT", main, "TOPLEFT", (uiW - 4 - subW) - mainLeft, 0)
+            else
+                sub:SetPoint("TOPLEFT", main, "TOPLEFT", 4 - mainLeft, 0)
+            end
+        end
+        F.RaiseOptionsWindow(sub)
+        return (rightRoom >= leftRoom) and "right" or "left"
+    end
+    if sub.SetPoint then
+        sub:SetPoint("CENTER", _G.UIParent, "CENTER", 28, -28)
+    end
+    if sub.SetFrameLevel and main.GetFrameLevel then
+        local base = Num(main:GetFrameLevel()) or 1
+        sub:SetFrameLevel(base + 20)
+    end
+    F.RaiseOptionsWindow(sub)
+    sub._frfRaisedOnTop = true
+    return "stack"
+end
 
 local function Plain(value)
     if value == nil then
