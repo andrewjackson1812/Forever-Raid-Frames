@@ -242,7 +242,7 @@ local function AuraSecretIdentity(aura)
     return idTag == "secret" or nameTag == "secret"
 end
 
-local function CollectFromList(list, unit, db, forceShow, out)
+local function CollectFromList(list, unit, db, forceShow, out, zoneRaid)
     if type(list) ~= "table" then
         return false
     end
@@ -269,7 +269,6 @@ local function CollectFromList(list, unit, db, forceShow, out)
                 local name = Field(aura, "name")
                 local idPlain = Plain(spellId)
                 local namePlain = Plain(name)
-                local zoneRaid = F.RaidDebuffZoneKey and F.RaidDebuffZoneKey() or nil
                 if RD.MatchAnyChecked(db, idPlain, namePlain, zoneRaid) then
                     out[#out + 1] = { unit = unit, aura = aura, fallback = false }
                 end
@@ -289,13 +288,14 @@ function F.RaidDebuffScan()
     local found = {}
     local usedFallback = false
     local units = F.RaidDebuffUnits()
+    local zoneRaid = F.RaidDebuffZoneKey and F.RaidDebuffZoneKey() or nil
     for u = 1, #units do
         local unit = units[u]
         local list, state = ReadAuraList(unit, RD.FILTER_HARMFUL)
         local needFallback = state ~= "ok"
         if state == "ok" then
             local before = #found
-            local sawSecret = CollectFromList(list, unit, db, false, found)
+            local sawSecret = CollectFromList(list, unit, db, false, found, zoneRaid)
             if sawSecret then
                 needFallback = true
                 -- Drop any rows we just added for this unit; the fallback
@@ -309,7 +309,7 @@ function F.RaidDebuffScan()
             usedFallback = true
             local raidList, raidState = ReadAuraList(unit, RD.FILTER_RAID)
             if raidState == "ok" then
-                CollectFromList(raidList, unit, db, true, found)
+                CollectFromList(raidList, unit, db, true, found, zoneRaid)
             end
         end
         if #found >= db.maxRows then
@@ -1045,15 +1045,15 @@ local function BuildPanel()
     panel:SetSize(r.window.w, r.window.h)
     panel:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
     panel:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(panel)
+    end
     panel:SetMovable(true)
     panel:EnableMouse(true)
     panel:SetClampedToScreen(true)
     if panel.SetDontSavePosition then
         panel:SetDontSavePosition(true)
     end
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
     local titleBar = CreateFrame("Frame", PANEL .. "Title", panel)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
@@ -1062,11 +1062,21 @@ local function BuildPanel()
     end)
     titleBar:SetScript("OnDragStop", function()
         panel:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(panel)
+        end
     end)
     Place(titleBar, r.titleBar)
-    local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-    tbg:SetAllPoints()
-    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(panel, titleBar)
+    else
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
+        tbg:SetAllPoints()
+        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    end
     local title = titleBar:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
@@ -1233,8 +1243,17 @@ end
 function F.OpenRaidDebuffPanel()
     BuildPanel()
     F.RefreshRaidDebuffPanel()
+    if F.PlaceConfigSubWindow then
+        local placed = F.PlaceConfigSubWindow(panel)
+        if placed == "default" and not panel._frfUserMoved then
+            panel:ClearAllPoints()
+            panel:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
+        end
+    end
     panel:Show()
-    if panel.Raise then
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(panel)
+    elseif panel.Raise then
         panel:Raise()
     end
 end

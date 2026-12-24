@@ -2805,6 +2805,9 @@ local function BuildPanel()
     local r = L.FlashPanelRects(#list, #plist)
     panel = CreateFrame("Frame", "ForeverRaidFramesFlashPanel", UIParent)
     panel:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(panel)
+    end
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
     panel:EnableMouse(true)
@@ -2824,10 +2827,6 @@ local function BuildPanel()
             frames[#frames + 1] = "ForeverRaidFramesFlashPanel"
         end
     end
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
-
     local titleBar = CreateFrame("Frame", "ForeverRaidFramesFlashTitle", panel)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
@@ -2836,12 +2835,22 @@ local function BuildPanel()
     end)
     titleBar:SetScript("OnDragStop", function()
         panel:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(panel)
+        end
     end)
     titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
     titleBar:SetSize(r.titleBar.w, r.titleBar.h)
-    local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-    tbg:SetAllPoints()
-    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(panel, titleBar)
+    else
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
+        tbg:SetAllPoints()
+        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    end
     local title = titleBar:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
@@ -2957,6 +2966,45 @@ local function BuildPanel()
         panelRows[i].soundTest = SoundChip("ForeverRaidFramesFlashSoundTest" .. i, r.soundTests[i], "Play", function()
             F.PreviewFlashSpellSound(key)
         end)
+        -- 0.6.21: subtle row shading so the two spell columns stay readable
+        -- on the solid dark panel. Layout rects and window height stay put.
+        local shade = panel:CreateTexture(nil, "BORDER")
+        local rowTop = r.rows[i]
+        local sound = r.soundBtns[i]
+        local play = r.soundTests[i]
+        local left = rowTop.x - 2
+        local right = play.x + play.w + 2
+        local shadeH = (sound.y + sound.h) - rowTop.y
+        shade:SetPoint("TOPLEFT", panel, "TOPLEFT", left, -rowTop.y)
+        shade:SetSize(right - left, shadeH)
+        local visualRow = i - 1
+        if #list > 7 then
+            visualRow = (i - 1) % math.ceil(#list / 2)
+        end
+        if (visualRow % 2) == 0 then
+            shade:SetColorTexture(0.11, 0.12, 0.16, 1)
+        else
+            shade:SetColorTexture(0.09, 0.10, 0.13, 1)
+        end
+        panelRows[i].shade = shade
+        panelRows[i].shadeH = shadeH
+        panelRows[i].visualRow = visualRow
+    end
+    if #list > 7 and r.rows[1] and r.soundTests[1] then
+        local spellRows = math.ceil(#list / 2)
+        local leftPlay = r.soundTests[spellRows]
+        local rightName = r.rows[spellRows + 1]
+        if leftPlay and rightName then
+            local div = panel:CreateTexture(nil, "ARTWORK")
+            local x = math.floor((leftPlay.x + leftPlay.w + rightName.x) / 2)
+            local top = r.rows[1].y - 2
+            local lastLeft = r.soundTests[spellRows]
+            local bottom = lastLeft.y + lastLeft.h + 2
+            div:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -top)
+            div:SetSize(1, bottom - top)
+            div:SetColorTexture(0.42, 0.45, 0.52, 1)
+            panel.colDivider = div
+        end
     end
 
     -- Look: size, opacity, place of each alert.
@@ -3086,6 +3134,23 @@ local function BuildPanel()
     slash:SetPoint("TOPLEFT", panel, "TOPLEFT", r.slash.x, -r.slash.y)
     slash:SetSize(r.slash.w, r.slash.h)
     slash:SetText("Opens with: /frf flash   |   /frf alerts move, reset, test")
+    F.flashPanel = panel
+end
+
+local function ShowFlashPanelWindow()
+    if F.PlaceConfigSubWindow then
+        local placed = F.PlaceConfigSubWindow(panel)
+        if placed == "default" and not panel._frfUserMoved then
+            panel:ClearAllPoints()
+            panel:SetPoint("CENTER", UIParent, "CENTER", 260, 0)
+        end
+    end
+    panel:Show()
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(panel)
+    elseif panel.Raise then
+        panel:Raise()
+    end
 end
 
 function F.ToggleFlashPanel()
@@ -3099,7 +3164,7 @@ function F.ToggleFlashPanel()
         panel:Hide()
     else
         RefreshPanel()
-        panel:Show()
+        ShowFlashPanelWindow()
     end
 end
 
@@ -3116,7 +3181,7 @@ function F.OpenFlashPanel(action)
     F.RefreshFlashSpells()
     BuildPanel()
     RefreshPanel()
-    panel:Show()
+    ShowFlashPanelWindow()
     if F.RefreshOocBoxes then
         F.RefreshOocBoxes()
     end

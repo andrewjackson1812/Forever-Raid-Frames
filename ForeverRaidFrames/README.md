@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.20
+# Forever Raid Frames 0.6.21
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,10 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the On CD box, the Available box, Boss & Dungeon Callouts, and the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.21 (opaque config windows)
+
+`/frf`, `/frf flash`, `/frf boss`, `/frf debuffs`, `/frf pins`, and the slash-commands window use solid backgrounds and a visible border. Opening a sub-window while `/frf` is open places it beside the options window when there is room. Click a config window to bring it to the front. Live frames and alert boxes still follow the opacity sliders.
 
 ## 0.6.20 (Raid Debuff Focus)
 

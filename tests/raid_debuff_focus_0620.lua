@@ -258,7 +258,7 @@ local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local RD = _G.ForeverRaidFrames_RaidDebuffData
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.6.20", "version is 0.6.20")
+check(F.VERSION == "0.6.21", "version is 0.6.21")
 check(RD ~= nil, "RaidDebuffData loaded")
 
 -- Layout lint: 0 overlaps, 0 clipping, every raid tab.
@@ -643,6 +643,29 @@ end
 check(sawFear == false, "outside a raid, warlock Fear 5782 does not match checked raid Fear")
 check(sawFireball == false, "outside a raid, Fireball 133 does not match checked Onyxia Fireball")
 
+-- N2: a custom name-only entry still matches outside known raid zones.
+F.SetRaidDebuffRaid("mc")
+F.AddRaidDebuffCustom("Dungeon Curse")
+_G.__auras.player.harmful = {
+    { name = "Dungeon Curse", spellId = 999001, icon = 136139, dispelName = "Curse", duration = 10, expirationTime = 5010 },
+    { name = "Fear", spellId = 5782, icon = 136183, dispelName = "Magic", duration = 8, expirationTime = 5008 },
+}
+F.RaidDebuffScan()
+local sawCustom, sawFearAgain = false, false
+for i = 1, 5 do
+    local row = _G["ForeverRaidFramesRaidDebuffRow" .. i]
+    if row and row:IsShown() then
+        if row.nameText:GetText() == "Dungeon Curse" then
+            sawCustom = true
+        end
+        if row.nameText:GetText() == "Fear" then
+            sawFearAgain = true
+        end
+    end
+end
+check(sawCustom == true, "outside a raid, a custom name-only entry still matches")
+check(sawFearAgain == false, "outside a raid, built-in Fear still does not match by name")
+
 _G.__instance = "Blackwing Lair"
 _G.__zone = "Blackwing Lair"
 F.SetRaidDebuffRaid("mc")
@@ -717,7 +740,7 @@ _G.SlashCmdList.FOREVERRAIDFRAMES("debuffs")
 check(panel:IsShown() == true, "/frf debuffs opens the panel")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.6.20", 1, true) ~= nil, "TOC version 0.6.20")
+check(toc:find("## Version: 0.6.21", 1, true) ~= nil, "TOC version 0.6.21")
 check(toc:find("RaidDebuffData.lua", 1, true) ~= nil, "TOC loads RaidDebuffData.lua")
 check(toc:find("RaidDebuffFocus.lua", 1, true) ~= nil, "TOC loads RaidDebuffFocus.lua")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "TOC Interface 16001")

@@ -167,6 +167,9 @@ local function Build()
     local r = L.PinsPanelRects(MAX)
     panel = CreateFrame("Frame", PANEL, UIParent)
     panel:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(panel)
+    end
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
     panel:EnableMouse(true)
@@ -185,10 +188,6 @@ local function Build()
             frames[#frames + 1] = PANEL
         end
     end
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
-
     local titleBar = CreateFrame("Frame", PANEL .. "Title", panel)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
@@ -197,12 +196,22 @@ local function Build()
     end)
     titleBar:SetScript("OnDragStop", function()
         panel:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(panel)
+        end
     end)
     titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
     titleBar:SetSize(r.titleBar.w, r.titleBar.h)
-    local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-    tbg:SetAllPoints()
-    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(panel, titleBar)
+    else
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
+        tbg:SetAllPoints()
+        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    end
     local title = titleBar:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
@@ -294,14 +303,24 @@ local function Build()
     local slash = MakeText(panel, r.slash, GameFontDisableSmall)
     slash:SetText("Opens with: /frf pins")
     lowerUI[#lowerUI + 1] = { key = "slash", obj = slash }
+    F.pinsPanel = panel
     built = true
 end
 
 function F.OpenPinsPanel()
     Build()
     Refresh()
+    if F.PlaceConfigSubWindow then
+        local placed = F.PlaceConfigSubWindow(panel)
+        if placed == "default" and not panel._frfUserMoved then
+            panel:ClearAllPoints()
+            panel:SetPoint("CENTER", UIParent, "CENTER", 240, 0)
+        end
+    end
     panel:Show()
-    if panel.Raise then
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(panel)
+    elseif panel.Raise then
         panel:Raise()
     end
 end

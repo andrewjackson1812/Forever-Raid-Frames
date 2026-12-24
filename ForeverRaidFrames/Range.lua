@@ -1292,6 +1292,9 @@ local function BuildPanel()
     local r = L.RangeRects()
     panel = CreateFrame("Frame", "ForeverRaidFramesRangePanel", UIParent)
     panel:SetFrameStrata("DIALOG")
+    if F.ArmOptionsWindow then
+        F.ArmOptionsWindow(panel)
+    end
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
     panel:EnableMouse(true)
@@ -1299,9 +1302,6 @@ local function BuildPanel()
     panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     panel:Hide()
     AddSpecial("ForeverRaidFramesRangePanel")
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.09, 0.12, 0.96)
     local tb = CreateFrame("Frame", "ForeverRaidFramesRangePanelTitle", panel)
     tb:EnableMouse(true)
     tb:RegisterForDrag("LeftButton")
@@ -1310,12 +1310,22 @@ local function BuildPanel()
     end)
     tb:SetScript("OnDragStop", function()
         panel:StopMovingOrSizing()
+        if F.MarkOptionsMoved then
+            F.MarkOptionsMoved(panel)
+        end
     end)
     tb:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
     tb:SetSize(r.titleBar.w, r.titleBar.h)
-    local tbg = tb:CreateTexture(nil, "ARTWORK")
-    tbg:SetAllPoints()
-    tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    if F.PaintOptionsChrome then
+        F.PaintOptionsChrome(panel, tb)
+    else
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
+        local tbg = tb:CreateTexture(nil, "ARTWORK")
+        tbg:SetAllPoints()
+        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
+    end
     local title = tb:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", tb, "LEFT", 12, 0)
@@ -1379,12 +1389,25 @@ function F.ToggleRangePanel()
         panel:Hide()
         return
     end
-    panel:ClearAllPoints()
-    if F.settings and F.settings.IsShown and F.settings:IsShown() then
-        panel:SetPoint("TOPLEFT", F.settings, "TOPRIGHT", 8, 0)
+    if F.PlaceConfigSubWindow then
+        local placed = F.PlaceConfigSubWindow(panel)
+        if placed == "default" and not panel._frfUserMoved then
+            panel:ClearAllPoints()
+            panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
     else
-        panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        panel:ClearAllPoints()
+        if F.settings and F.settings.IsShown and F.settings:IsShown() then
+            panel:SetPoint("TOPLEFT", F.settings, "TOPRIGHT", 8, 0)
+        else
+            panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
     end
     F.RefreshRangePanel()
     panel:Show()
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(panel)
+    elseif panel.Raise then
+        panel:Raise()
+    end
 end
