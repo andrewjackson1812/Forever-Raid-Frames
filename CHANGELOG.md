@@ -19,6 +19,11 @@
   1.60.1 marks those values secret, the scan falls back to
   `HARMFUL|RAID_IN_COMBAT` and displays the aura with `SetText` /
   `SetTexture`.
+- Claude PR #14: unused checklist checkboxes and remove buttons hide on
+  short raid tabs (M1); curated boss labels and non-debuffs cleaned up
+  (S1); focus rows use a 2 px color border (S2); checked debuffs match
+  across every raid tab, and the tab follows the current raid zone (S3);
+  combat scans run only when the aura list is dirty (SG1).
 - Tests: tests/raid_debuff_focus_0620.lua.
 
 ## 0.6.19 (out of combat boxes, On CD look, and spell picks)

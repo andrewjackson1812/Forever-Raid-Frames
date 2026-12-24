@@ -76,25 +76,21 @@ RD.DEBUFFS = {
         { key = "gehennascurse", name = "Gehennas' Curse", boss = "Gehennas", dispel = "Curse", id = 19716 },
         { key = "magmashackles", name = "Magma Shackles", boss = "Garr", dispel = "Boss", id = 19496 },
         { key = "livingbomb", name = "Living Bomb", boss = "Baron Geddon", dispel = "Magic", id = 20475 },
-        { key = "deadenmagic", name = "Deaden Magic", boss = "Shazzrah", dispel = "Magic", id = 19714 },
         { key = "shazzrahcurse", name = "Shazzrah's Curse", boss = "Shazzrah", dispel = "Curse", id = 19713 },
-        { key = "ignitemana", name = "Ignite Mana", boss = "Sulfuron Harbinger", dispel = "Magic", id = 19659 },
+        { key = "ignitemana", name = "Ignite Mana", boss = "Baron Geddon", dispel = "Magic", id = 19659 },
         { key = "magmasplash", name = "Magma Splash", boss = "Golemagg", dispel = "Boss", id = 13880 },
         { key = "elementalfire", name = "Elemental Fire", boss = "Ragnaros", dispel = "Boss", id = 20564 },
     },
     onyxia = {
         { key = "bellowingroar", name = "Bellowing Roar", boss = "Onyxia", dispel = "Boss", id = 18431 },
-        { key = "flamebreath", name = "Flame Breath", boss = "Onyxia", dispel = "Boss", id = 18435 },
         { key = "fireball", name = "Fireball", boss = "Onyxia", dispel = "Magic", id = 18392 },
-        { key = "wingbuffet", name = "Wing Buffet", boss = "Onyxia", dispel = "Boss", id = 18500 },
-        { key = "knockaway", name = "Knock Away", boss = "Onyxia", dispel = "Boss", id = 19633 },
     },
     bwl = {
         { key = "burningadrenaline", name = "Burning Adrenaline", boss = "Vaelastrasz", dispel = "Boss", id = 18173 },
         { key = "flamebuffet", name = "Flame Buffet", boss = "Firemaw", dispel = "Boss", id = 23341 },
         { key = "shadowflame", name = "Shadow Flame", boss = "Nefarian", dispel = "Boss", id = 22539 },
         { key = "mortalstrike", name = "Mortal Strike", boss = "Broodlord Lashlayer", dispel = "Boss", id = 24573 },
-        { key = "veilofshadow", name = "Veil of Shadow", boss = "Ebonroc", dispel = "Boss", id = 22687 },
+        { key = "veilofshadow", name = "Veil of Shadow", boss = "Nefarian", dispel = "Boss", id = 22687 },
         { key = "shadowofebonroc", name = "Shadow of Ebonroc", boss = "Ebonroc", dispel = "Boss", id = 23340 },
         { key = "broodblue", name = "Brood Affliction: Blue", boss = "Chromaggus", dispel = "Magic", id = 23153 },
         { key = "broodblack", name = "Brood Affliction: Black", boss = "Chromaggus", dispel = "Curse", id = 23154 },
@@ -107,11 +103,10 @@ RD.DEBUFFS = {
         { key = "corruptedblood", name = "Corrupted Blood", boss = "Hakkar", dispel = "Disease", id = 24328 },
         { key = "hex", name = "Hex", boss = "High Priestess Jeklik", dispel = "Curse", id = 17172 },
         { key = "delusions", name = "Delusions of Jin'do", boss = "Jin'do the Hexxer", dispel = "Magic", id = 24306 },
-        { key = "holyfire", name = "Holy Fire", boss = "High Priestess Mar'li", dispel = "Magic", id = 23860 },
-        { key = "sonicburst", name = "Sonic Burst", boss = "High Priestess Mar'li", dispel = "Boss", id = 23918 },
-        { key = "poisonbolt", name = "Poison Bolt Volley", boss = "High Priest Venoxis", dispel = "Poison", id = 24099 },
+        { key = "holyfire", name = "Holy Fire", boss = "High Priest Venoxis", dispel = "Magic", id = 23860 },
+        { key = "sonicburst", name = "Sonic Burst", boss = "High Priestess Jeklik", dispel = "Boss", id = 23918 },
+        { key = "poisonbolt", name = "Poison Bolt Volley", boss = "Hakkar", dispel = "Poison", id = 24099 },
         { key = "psychicscream", name = "Psychic Scream", boss = "High Priestess Arlokk", dispel = "Boss", id = 22884 },
-        { key = "corrosivepoison", name = "Corrosive Poison", boss = "High Priest Venoxis", dispel = "Poison", id = 24111 },
     },
     aq20 = {
         { key = "mortalwound", name = "Mortal Wound", boss = "Kurinnaxx", dispel = "Boss", id = 25646 },
@@ -126,18 +121,17 @@ RD.DEBUFFS = {
         { key = "acidspit", name = "Acid Spit", boss = "Princess Huhuran", dispel = "Boss", id = 26050 },
         { key = "noxiouspoison", name = "Noxious Poison", boss = "Princess Huhuran", dispel = "Poison", id = 26053 },
         { key = "wyvernsting", name = "Wyvern Sting", boss = "Princess Huhuran", dispel = "Poison", id = 26180 },
-        { key = "fear", name = "Fear", boss = "Twin Emperors", dispel = "Magic", id = 26580 },
-        { key = "darkglare", name = "Dark Glare", boss = "C'Thun", dispel = "Boss", id = 26029 },
-        { key = "digestiveacid", name = "Digestive Acid", boss = "Princess Huhuran", dispel = "Boss", id = 26476 },
+        { key = "fear", name = "Fear", boss = "Princess Yauj", dispel = "Magic", id = 26580 },
+        { key = "digestiveacid", name = "Digestive Acid", boss = "C'Thun", dispel = "Boss", id = 26476 },
     },
     naxx = {
         { key = "webwrap", name = "Web Wrap", boss = "Maexxna", dispel = "Boss", id = 28622 },
-        { key = "widowsembrace", name = "Widow's Embrace", boss = "Maexxna", dispel = "Curse", id = 28732 },
         { key = "mutatinginjection", name = "Mutating Injection", boss = "Grobbulus", dispel = "Poison", id = 28169 },
         { key = "plaguebringer", name = "Curse of the Plaguebringer", boss = "Noth the Plaguebringer", dispel = "Curse", id = 29213 },
         { key = "decrepitfever", name = "Decrepit Fever", boss = "Heigan the Unclean", dispel = "Disease", id = 29998 },
         { key = "markofzeliek", name = "Mark of Zeliek", boss = "Four Horsemen", dispel = "Magic", id = 28835 },
-        { key = "frostblast", name = "Frost Blast", boss = "Sapphiron", dispel = "Magic", id = 27808 },
+        { key = "lifedrain", name = "Life Drain", boss = "Sapphiron", dispel = "Curse", id = 28522 },
+        { key = "frostblast", name = "Frost Blast", boss = "Kel'Thuzad", dispel = "Magic", id = 27808 },
         { key = "chainsofkel", name = "Chains of Kel'Thuzad", boss = "Kel'Thuzad", dispel = "Boss", id = 28410 },
         { key = "detonatemana", name = "Detonate Mana", boss = "Kel'Thuzad", dispel = "Magic", id = 27819 },
         { key = "positivecharge", name = "Positive Charge", boss = "Thaddius", dispel = "Boss", id = 28062 },
@@ -385,6 +379,38 @@ function RD.MatchPlain(db, raid, spellId, name)
         end
     end
     return false, nil
+end
+
+-- S3: a checked debuff on any raid tab (plus custom entries) matches in combat.
+function RD.MatchAnyChecked(db, spellId, name)
+    for i = 1, #RD.RAIDS do
+        local ok, entry = RD.MatchPlain(db, RD.RAIDS[i].key, spellId, name)
+        if ok then
+            return true, entry
+        end
+    end
+    return false, nil
+end
+
+RD.ZONE_RAID = {
+    ["Hyjal Summit"] = "hyjal",
+    ["The Barrow Deeps"] = "barrow",
+    ["Barrow Deeps"] = "barrow",
+    ["Molten Core"] = "mc",
+    ["Onyxia's Lair"] = "onyxia",
+    ["Blackwing Lair"] = "bwl",
+    ["Zul'Gurub"] = "zg",
+    ["Ruins of Ahn'Qiraj"] = "aq20",
+    ["Ahn'Qiraj"] = "aq40",
+    ["Temple of Ahn'Qiraj"] = "aq40",
+    ["Naxxramas"] = "naxx",
+}
+
+function RD.RaidFromZone(name)
+    if type(name) ~= "string" then
+        return nil
+    end
+    return RD.ZONE_RAID[name]
 end
 
 function RD.FocusSize(maxRows)

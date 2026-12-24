@@ -242,7 +242,7 @@ local function AuraSecretIdentity(aura)
     return idTag == "secret" or nameTag == "secret"
 end
 
-local function CollectFromList(list, unit, db, raid, forceShow, out)
+local function CollectFromList(list, unit, db, forceShow, out)
     if type(list) ~= "table" then
         return false
     end
@@ -269,7 +269,7 @@ local function CollectFromList(list, unit, db, raid, forceShow, out)
                 local name = Field(aura, "name")
                 local idPlain = Plain(spellId)
                 local namePlain = Plain(name)
-                if RD.MatchPlain(db, raid, idPlain, namePlain) then
+                if RD.MatchAnyChecked(db, idPlain, namePlain) then
                     out[#out + 1] = { unit = unit, aura = aura, fallback = false }
                 end
             end
@@ -285,7 +285,6 @@ function F.RaidDebuffScan()
     S.dirty = false
     S.scans = (S.scans or 0) + 1
     local db = F.RaidDebuffDB()
-    local raid = db.raid
     local found = {}
     local usedFallback = false
     local units = F.RaidDebuffUnits()
@@ -295,7 +294,7 @@ function F.RaidDebuffScan()
         local needFallback = state ~= "ok"
         if state == "ok" then
             local before = #found
-            local sawSecret = CollectFromList(list, unit, db, raid, false, found)
+            local sawSecret = CollectFromList(list, unit, db, false, found)
             if sawSecret then
                 needFallback = true
                 -- Drop any rows we just added for this unit; the fallback
@@ -309,7 +308,7 @@ function F.RaidDebuffScan()
             usedFallback = true
             local raidList, raidState = ReadAuraList(unit, RD.FILTER_RAID)
             if raidState == "ok" then
-                CollectFromList(raidList, unit, db, raid, true, found)
+                CollectFromList(raidList, unit, db, true, found)
             end
         end
         if #found >= db.maxRows then
@@ -336,6 +335,11 @@ local function MakeFocusRow(parent, i)
     row:SetSize(rect.w, rect.h)
     row.border = row:CreateTexture(nil, "BACKGROUND")
     row.border:SetAllPoints()
+    -- S2: dark inner fill inset 2 px so the dispel color reads as a border.
+    row.bg = row:CreateTexture(nil, "BORDER")
+    row.bg:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -2)
+    row.bg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -2, 2)
+    row.bg:SetColorTexture(0.06, 0.07, 0.09, 0.95)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
     row.icon:SetSize(20, 20)
@@ -499,6 +503,51 @@ local function FillLiveRow(row, item)
     row:Show()
 end
 
+function F.RaidDebuffTickTimes()
+    local f = S.frame
+    if not f or not f.rows then
+        return
+    end
+    local now = Now()
+    for i = 1, RD.ROWS_MAX do
+        local row = f.rows[i]
+        if row and row:IsShown() and type(row.endAt) == "number" then
+            local left = row.endAt - now
+            if left < 0 then
+                left = 0
+            end
+            row.timeText:SetText(string.format("%.0fs", left))
+        end
+    end
+end
+
+function F.RaidDebuffDetectRaid()
+    local name
+    if type(_G.GetInstanceInfo) == "function" then
+        local ok, n = pcall(_G.GetInstanceInfo)
+        if ok then
+            name = Plain(n)
+        end
+    end
+    if type(name) ~= "string" and type(_G.GetRealZoneText) == "function" then
+        local ok, n = pcall(_G.GetRealZoneText)
+        if ok then
+            name = Plain(n)
+        end
+    end
+    local key = RD.RaidFromZone(name)
+    if not key then
+        return
+    end
+    local db = F.RaidDebuffDB()
+    if db.raid ~= key then
+        db.raid = key
+        S.page = 1
+        Save()
+        RefreshPanel()
+    end
+end
+
 function F.RaidDebuffShowRows(found, sample)
     local f = FocusFrame()
     SizeFocus(f)
@@ -608,10 +657,18 @@ end
 
 local function OnTick(self, elapsed)
     S.accum = (S.accum or 0) + (elapsed or 0)
-    if S.dirty or S.accum >= RD.TICK then
+    -- SG1: re-read auras only when something marked the list dirty.
+    if S.dirty then
         S.accum = 0
         if F.RaidDebuffOn() and (InCombat() or S.forceScan) then
             F.RaidDebuffScan()
+        else
+            S.dirty = false
+        end
+    elseif S.accum >= 1 then
+        S.accum = 0
+        if F.RaidDebuffTickTimes then
+            F.RaidDebuffTickTimes()
         end
     end
     if not F.RaidDebuffOn() or (not InCombat() and not S.forceScan) then
@@ -666,11 +723,18 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         return
     end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" and F.RaidDebuffDetectRaid then
+            F.RaidDebuffDetectRaid()
+        end
         StopTicker()
         if S.frame and not (F.FlashShowBoxesOoc and F.FlashShowBoxesOoc() and not InCombat()) then
             S.frame:Hide()
         end
         F.RefreshRaidDebuffOoc()
+        if InCombat() and F.RaidDebuffOn() then
+            S.dirty = true
+            StartTicker()
+        end
         return
     end
     if event == "UNIT_AURA" then
@@ -937,6 +1001,9 @@ function F.RefreshRaidDebuffPanel()
             row.boss:SetText(entry.boss or "")
             row.badge:SetText(entry.dispel or "Boss")
             row:Show()
+            if row.check then
+                row.check:Show()
+            end
             if row.remove then
                 if row.custom then
                     row.remove:Show()
@@ -947,6 +1014,12 @@ function F.RefreshRaidDebuffPanel()
         else
             row.entryKey = nil
             row:Hide()
+            if row.check then
+                row.check:Hide()
+            end
+            if row.remove then
+                row.remove:Hide()
+            end
         end
     end
     ui.scaleValue:SetText(string.format("%.0f%%", db.scale * 100))
@@ -1034,10 +1107,15 @@ local function BuildPanel()
             local on = not RD.IsChecked(db, db.raid, { key = key })
             F.SetRaidDebuffChecked(db.raid, key, on)
         end)
-        -- Re-parent the check onto the row so the click target stays small.
+        if check.SetParent then
+            check:SetParent(row)
+        end
         check:ClearAllPoints()
         check:SetPoint("LEFT", row, "LEFT", 0, 0)
         check:SetSize(18, rect.h)
+        if check.label and check.label.SetWidth then
+            check.label:SetWidth(1)
+        end
         row.check = check
         row.name = row:CreateFontString(nil, "OVERLAY")
         row.name:SetFontObject(GameFontHighlightSmall or GameFontNormal)
@@ -1058,6 +1136,9 @@ local function BuildPanel()
                 F.RemoveRaidDebuffCustom(F.RaidDebuffDB().raid, row.entryKey)
             end
         end)
+        if row.remove.SetParent then
+            row.remove:SetParent(row)
+        end
         row.remove:ClearAllPoints()
         row.remove:SetPoint("RIGHT", row, "RIGHT", 0, 0)
         row.remove:Hide()

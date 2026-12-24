@@ -4,7 +4,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.6.20. TOC `## Version: 0.6.20`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.6.20** (Raid Debuff Focus) is on branch `cursor/raid-debuff-focus-0620-fffd`, built on `cursor/cd-ooc-boxes-0619-4e7d` 0.6.19 (`247795a`).
+- **0.6.20** (Raid Debuff Focus) is on branch `cursor/raid-debuff-focus-0620-fffd`, built on `cursor/cd-ooc-boxes-0619-4e7d` 0.6.19 R2 (`059b336`).
 - **0.6.19** (out of combat boxes, On CD look, and spell picks) is on branch `cursor/cd-ooc-boxes-0619-4e7d`, built on `cursor/cd-stay-until-used-975f` 0.6.18.
 
 ## 0.6.20 (Raid Debuff Focus)
@@ -14,6 +14,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - Scan units: `player` plus `raid1..raid40` or `party1..party4`. Plain `spellId` / `name` match the checked list by id or case-insensitive name. Secret identity never compares; the unit is re-read with `HARMFUL|RAID_IN_COMBAT` and shown through `SetText` / `SetTexture`.
 - Options: enable, Show box out of combat, 9 raid tabs, checklist pages of 16, custom add/remove, Window Size, Max rows, Reset window place, Forever 1.60.1 secret-value note.
 - Tests: `lua5.1 tests/raid_debuff_focus_0620.lua`.
+- Claude PR #14: M1 hides unused checklist checkboxes and `x` buttons; S1 catalog cleanup; S2 2 px row border; S3 match checked debuffs across raids and auto-select the current raid; SG1 scan only when dirty.
 - **0.6.18** (ready flash stays until used) is on branch `cursor/cd-stay-until-used-975f`, built on `main` 0.6.17.
 - **0.6.17** (optional cooldown ready sounds) was merged to main in pull request #11.
 - **0.6.16** (alerts movable at all times) was merged to main in pull request #10.

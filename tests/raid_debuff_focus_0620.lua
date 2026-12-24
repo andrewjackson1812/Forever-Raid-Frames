@@ -122,6 +122,10 @@ local function widget()
                 self._moving = true
             elseif key == "StopMovingOrSizing" then
                 self._moving = false
+            elseif key == "SetParent" then
+                self._parent = a
+            elseif key == "GetParent" then
+                return self._parent
             elseif key == "SetDontSavePosition" then
                 self._dontSave = a
             elseif key == "GetFrameLevel" then
@@ -205,6 +209,12 @@ function _G.GetSpellInfo(id)
         return "Living Bomb"
     end
     return nil
+end
+function _G.GetInstanceInfo()
+    return _G.__instance
+end
+function _G.GetRealZoneText()
+    return _G.__zone
 end
 
 _G.__auras = {}
@@ -503,6 +513,100 @@ end
 check(usedRaidFilter, "fallback reads HARMFUL|RAID_IN_COMBAT")
 check(focus:IsShown() == true, "secret fallback still shows a row")
 check(_G.ForeverRaidFramesRaidDebuffRow1:IsShown() == true, "secret fallback row is visible")
+
+-- M1: short raid tabs hide unused checkboxes and remove buttons.
+F.OpenRaidDebuffPanel()
+F.SetRaidDebuffRaid("onyxia")
+check(#RD.RaidEntries(F.RaidDebuffDB(), "onyxia") == 2, "Onyxia list is short after the catalog cleanup")
+local onyxiaShown = 0
+for i = 1, 16 do
+    local row = F.raidDebuffUI.rows[i]
+    if row.entryKey then
+        onyxiaShown = onyxiaShown + 1
+        check(row:IsShown() == true, "Onyxia used row " .. i .. " stays shown")
+        check(row.check:IsShown() == true, "Onyxia used row " .. i .. " keeps its checkbox")
+    else
+        check(row:IsShown() == false, "Onyxia unused row " .. i .. " is hidden")
+        check(row.check:IsShown() == false, "Onyxia unused row " .. i .. " hides its checkbox")
+        check(row.remove:IsShown() == false, "Onyxia unused row " .. i .. " hides its remove button")
+    end
+end
+check(onyxiaShown == 2, "Onyxia shows exactly 2 checklist rows")
+F.AddRaidDebuffCustom("Onyxia Custom")
+F.RefreshRaidDebuffPanel()
+local customRow
+for i = 1, 16 do
+    local row = F.raidDebuffUI.rows[i]
+    if row.custom and row.entryKey then
+        customRow = row
+    end
+end
+check(customRow ~= nil, "custom Onyxia row exists")
+check(customRow.remove:IsShown() == true, "custom row shows its remove button")
+local customKey2 = customRow.entryKey
+F.RemoveRaidDebuffCustom("onyxia", customKey2)
+check(customRow.remove:IsShown() == false, "removing a custom entry hides its remove button")
+
+-- S1 catalog labels.
+local function findDebuff(raid, key)
+    local list = RD.DEBUFFS[raid] or {}
+    for i = 1, #list do
+        if list[i].key == key then
+            return list[i]
+        end
+    end
+    return nil
+end
+check(findDebuff("mc", "ignitemana").boss == "Baron Geddon", "Ignite Mana is listed under Baron Geddon")
+check(findDebuff("mc", "deadenmagic") == nil, "Deaden Magic is not in the Molten Core list")
+check(findDebuff("onyxia", "flamebreath") == nil, "Flame Breath is not listed as an Onyxia debuff")
+check(findDebuff("zg", "holyfire").boss == "High Priest Venoxis", "Holy Fire is listed under Venoxis")
+check(findDebuff("zg", "poisonbolt").boss == "Hakkar", "Poison Bolt Volley is listed under Hakkar")
+check(findDebuff("zg", "sonicburst").boss == "High Priestess Jeklik", "Sonic Burst is listed under Jeklik")
+check(findDebuff("zg", "corrosivepoison") == nil, "Corrosive Poison is not in the ZG list")
+check(findDebuff("bwl", "veilofshadow").boss == "Nefarian", "Veil of Shadow is listed under Nefarian")
+check(findDebuff("aq40", "digestiveacid").boss == "C'Thun", "Digestive Acid is listed under C'Thun")
+check(findDebuff("aq40", "fear").boss == "Princess Yauj", "Fear 26580 is listed under Princess Yauj")
+check(findDebuff("aq40", "darkglare") == nil, "Dark Glare is not listed as a player debuff")
+check(findDebuff("naxx", "frostblast").boss == "Kel'Thuzad", "Frost Blast is listed under Kel'Thuzad")
+check(findDebuff("naxx", "lifedrain").boss == "Sapphiron", "Life Drain stays on Sapphiron")
+check(findDebuff("naxx", "widowsembrace") == nil, "Widow's Embrace is not a player debuff")
+
+-- S2: focus rows have a dark inner fill so the color is a border.
+check(F.RaidDebuffFrame().rows[1].bg ~= nil, "focus row has an inner dark fill")
+
+-- S3: a checked BWL debuff still matches when the UI tab is Molten Core.
+F.SetRaidDebuffRaid("mc")
+F.SetRaidDebuffChecked("bwl", "burningadrenaline", true)
+_G.__lock = true
+_G.__auraMode = "plain"
+_G.__auras.player.harmful = {
+    { name = "Burning Adrenaline", spellId = 18173, icon = 135805, dispelName = "Boss", duration = 20, expirationTime = 5020 },
+}
+local crossOk, crossErr = pcall(F.RaidDebuffScan)
+check(crossOk, "cross-raid scan does not error: " .. tostring(crossErr))
+check(_G.ForeverRaidFramesRaidDebuffRow1.nameText:GetText() == "Burning Adrenaline",
+    "checked BWL Burning Adrenaline matches while the MC tab is selected")
+_G.__instance = "Blackwing Lair"
+F.RaidDebuffDetectRaid()
+check(F.RaidDebuffDB().raid == "bwl", "PLAYER_ENTERING_WORLD zone detect selects the BWL tab")
+
+-- SG1: a tick without dirty does not rescan.
+F.SetRaidDebuffEnabled(true)
+F.RaidDebuffApply()
+local scansBefore = F.raidDebuffState.scans or 0
+F.raidDebuffState.dirty = false
+local ticker = F.raidDebuffEventFrame:GetScript("OnUpdate")
+check(type(ticker) == "function", "combat ticker is running")
+if type(ticker) == "function" then
+    ticker(F.raidDebuffEventFrame, 0.3)
+end
+check((F.raidDebuffState.scans or 0) == scansBefore, "tick without dirty does not rescan unit debuffs")
+F.raidDebuffEventFrame:GetScript("OnEvent")(F.raidDebuffEventFrame, "UNIT_AURA", "player")
+if type(ticker) == "function" then
+    ticker(F.raidDebuffEventFrame, 0.3)
+end
+check((F.raidDebuffState.scans or 0) == scansBefore + 1, "UNIT_AURA marks dirty and the next tick rescans")
 
 -- Slash command opens the panel.
 F.ToggleRaidDebuffPanel()
