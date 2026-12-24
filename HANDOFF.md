@@ -15,6 +15,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - Options: enable, Show box out of combat, 9 raid tabs, checklist pages of 16, custom add/remove, Window Size, Max rows, Reset window place, Forever 1.60.1 secret-value note.
 - Tests: `lua5.1 tests/raid_debuff_focus_0620.lua`.
 - Claude PR #14: M1 hides unused checklist checkboxes and `x` buttons; S1 catalog cleanup; S2 2 px row border; S3 match checked debuffs across raids and auto-select the current raid; SG1 scan only when dirty.
+- Claude PR #14 follow-ups: F1 Life Drain 28542; F2 name match only inside the current raid zone, spell ID only outside; F3 dirty scans at most once per `RD.TICK`; N1 `Ahn'Qiraj Temple` plus zone-text fallback.
 - **0.6.18** (ready flash stays until used) is on branch `cursor/cd-stay-until-used-975f`, built on `main` 0.6.17.
 - **0.6.17** (optional cooldown ready sounds) was merged to main in pull request #11.
 - **0.6.16** (alerts movable at all times) was merged to main in pull request #10.

@@ -269,7 +269,8 @@ local function CollectFromList(list, unit, db, forceShow, out)
                 local name = Field(aura, "name")
                 local idPlain = Plain(spellId)
                 local namePlain = Plain(name)
-                if RD.MatchAnyChecked(db, idPlain, namePlain) then
+                local zoneRaid = F.RaidDebuffZoneKey and F.RaidDebuffZoneKey() or nil
+                if RD.MatchAnyChecked(db, idPlain, namePlain, zoneRaid) then
                     out[#out + 1] = { unit = unit, aura = aura, fallback = false }
                 end
             end
@@ -521,7 +522,7 @@ function F.RaidDebuffTickTimes()
     end
 end
 
-function F.RaidDebuffDetectRaid()
+function F.RaidDebuffZoneKey()
     local name
     if type(_G.GetInstanceInfo) == "function" then
         local ok, n = pcall(_G.GetInstanceInfo)
@@ -529,13 +530,22 @@ function F.RaidDebuffDetectRaid()
             name = Plain(n)
         end
     end
-    if type(name) ~= "string" and type(_G.GetRealZoneText) == "function" then
+    local key = RD.RaidFromZone(name)
+    if key then
+        return key
+    end
+    -- N1: instance name missed the table; try the zone text.
+    if type(_G.GetRealZoneText) == "function" then
         local ok, n = pcall(_G.GetRealZoneText)
         if ok then
-            name = Plain(n)
+            key = RD.RaidFromZone(Plain(n))
         end
     end
-    local key = RD.RaidFromZone(name)
+    return key
+end
+
+function F.RaidDebuffDetectRaid()
+    local key = F.RaidDebuffZoneKey()
     if not key then
         return
     end
@@ -657,15 +667,15 @@ end
 
 local function OnTick(self, elapsed)
     S.accum = (S.accum or 0) + (elapsed or 0)
-    -- SG1: re-read auras only when something marked the list dirty.
-    if S.dirty then
+    -- SG1 / F3: re-read auras only when dirty, and at most once per RD.TICK.
+    if S.dirty and S.accum >= RD.TICK then
         S.accum = 0
         if F.RaidDebuffOn() and (InCombat() or S.forceScan) then
             F.RaidDebuffScan()
         else
             S.dirty = false
         end
-    elseif S.accum >= 1 then
+    elseif (not S.dirty) and S.accum >= 1 then
         S.accum = 0
         if F.RaidDebuffTickTimes then
             F.RaidDebuffTickTimes()

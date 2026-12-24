@@ -24,6 +24,10 @@
   (S1); focus rows use a 2 px color border (S2); checked debuffs match
   across every raid tab, and the tab follows the current raid zone (S3);
   combat scans run only when the aura list is dirty (SG1).
+- Claude PR #14 follow-ups: Sapphiron Life Drain ID 28542 (F1); name
+  matching only inside the current raid, spell ID only outside (F2);
+  dirty scans capped at about 4 per second (F3); AQ40 zone name
+  `Ahn'Qiraj Temple` (N1).
 - Tests: tests/raid_debuff_focus_0620.lua.
 
 ## 0.6.19 (out of combat boxes, On CD look, and spell picks)

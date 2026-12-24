@@ -570,6 +570,9 @@ check(findDebuff("aq40", "fear").boss == "Princess Yauj", "Fear 26580 is listed 
 check(findDebuff("aq40", "darkglare") == nil, "Dark Glare is not listed as a player debuff")
 check(findDebuff("naxx", "frostblast").boss == "Kel'Thuzad", "Frost Blast is listed under Kel'Thuzad")
 check(findDebuff("naxx", "lifedrain").boss == "Sapphiron", "Life Drain stays on Sapphiron")
+check(findDebuff("naxx", "lifedrain").id == 28542, "Life Drain uses Sapphiron spell ID 28542")
+check(RD.ZONE_RAID["Ahn'Qiraj Temple"] == "aq40", "Ahn'Qiraj Temple maps to AQ40")
+check(RD.ZONE_RAID["Temple of Ahn'Qiraj"] == "aq40", "Temple of Ahn'Qiraj maps to AQ40")
 check(findDebuff("naxx", "widowsembrace") == nil, "Widow's Embrace is not a player debuff")
 
 -- S2: focus rows have a dark inner fill so the color is a border.
@@ -588,8 +591,15 @@ check(crossOk, "cross-raid scan does not error: " .. tostring(crossErr))
 check(_G.ForeverRaidFramesRaidDebuffRow1.nameText:GetText() == "Burning Adrenaline",
     "checked BWL Burning Adrenaline matches while the MC tab is selected")
 _G.__instance = "Blackwing Lair"
+_G.__zone = nil
 F.RaidDebuffDetectRaid()
 check(F.RaidDebuffDB().raid == "bwl", "PLAYER_ENTERING_WORLD zone detect selects the BWL tab")
+_G.__instance = "Unknown Instance"
+_G.__zone = "Ahn'Qiraj Temple"
+F.RaidDebuffDetectRaid()
+check(F.RaidDebuffDB().raid == "aq40", "zone text Ahn'Qiraj Temple selects AQ40 when instance name misses")
+_G.__instance = nil
+_G.__zone = nil
 
 -- SG1: a tick without dirty does not rescan.
 F.SetRaidDebuffEnabled(true)
@@ -607,6 +617,98 @@ if type(ticker) == "function" then
     ticker(F.raidDebuffEventFrame, 0.3)
 end
 check((F.raidDebuffState.scans or 0) == scansBefore + 1, "UNIT_AURA marks dirty and the next tick rescans")
+
+-- F2: generic names do not match outside a raid; raid zones stay scoped.
+F.SetRaidDebuffChecked("aq40", "fear", true)
+F.SetRaidDebuffChecked("onyxia", "fireball", true)
+_G.__instance = nil
+_G.__zone = "Elwynn Forest"
+_G.__auras.player.harmful = {
+    { name = "Fear", spellId = 5782, icon = 136183, dispelName = "Magic", duration = 8, expirationTime = 5008 },
+    { name = "Fireball", spellId = 133, icon = 135812, dispelName = "Magic", duration = 4, expirationTime = 5004 },
+}
+F.RaidDebuffScan()
+local sawFear, sawFireball = false, false
+for i = 1, 5 do
+    local row = _G["ForeverRaidFramesRaidDebuffRow" .. i]
+    if row and row:IsShown() then
+        if row.nameText:GetText() == "Fear" then
+            sawFear = true
+        end
+        if row.nameText:GetText() == "Fireball" then
+            sawFireball = true
+        end
+    end
+end
+check(sawFear == false, "outside a raid, warlock Fear 5782 does not match checked raid Fear")
+check(sawFireball == false, "outside a raid, Fireball 133 does not match checked Onyxia Fireball")
+
+_G.__instance = "Blackwing Lair"
+_G.__zone = "Blackwing Lair"
+F.SetRaidDebuffRaid("mc")
+F.SetRaidDebuffChecked("bwl", "burningadrenaline", true)
+_G.__auras.player.harmful = {
+    { name = "Burning Adrenaline", spellId = 18173, icon = 135805, dispelName = "Boss", duration = 20, expirationTime = 5020 },
+    { name = "Fear", spellId = 5782, icon = 136183, dispelName = "Magic", duration = 8, expirationTime = 5008 },
+}
+F.RaidDebuffScan()
+check(_G.ForeverRaidFramesRaidDebuffRow1.nameText:GetText() == "Burning Adrenaline",
+    "inside BWL, checked Burning Adrenaline matches even if the UI tab is MC")
+local leakedFear = false
+for i = 1, 5 do
+    local row = _G["ForeverRaidFramesRaidDebuffRow" .. i]
+    if row and row:IsShown() and row.nameText:GetText() == "Fear" then
+        leakedFear = true
+    end
+end
+check(leakedFear == false, "inside BWL, AQ40 Fear does not leak in by name")
+
+_G.__instance = "Ahn'Qiraj Temple"
+_G.__zone = "Ahn'Qiraj Temple"
+F.SetRaidDebuffRaid("hyjal")
+_G.__auras.player.harmful = {
+    { name = "Fear", spellId = 26580, icon = 136183, dispelName = "Magic", duration = 6, expirationTime = 5006 },
+    { name = "Fireball", spellId = 133, icon = 135812, dispelName = "Magic", duration = 4, expirationTime = 5004 },
+}
+F.RaidDebuffScan()
+check(_G.ForeverRaidFramesRaidDebuffRow1.nameText:GetText() == "Fear",
+    "inside AQ40, checked Princess Yauj Fear matches by name or id")
+local leakedFireball = false
+for i = 1, 5 do
+    local row = _G["ForeverRaidFramesRaidDebuffRow" .. i]
+    if row and row:IsShown() and row.nameText:GetText() == "Fireball" then
+        leakedFireball = true
+    end
+end
+check(leakedFireball == false, "inside AQ40, Onyxia Fireball does not leak in by name")
+_G.__instance = nil
+_G.__zone = nil
+
+-- F3: rapid UNIT_AURA bursts scan at most once per RD.TICK.
+F.SetRaidDebuffEnabled(true)
+F.RaidDebuffApply()
+F.raidDebuffState.dirty = false
+F.raidDebuffState.accum = 0
+local burstBefore = F.raidDebuffState.scans or 0
+ticker = F.raidDebuffEventFrame:GetScript("OnUpdate")
+for _ = 1, 8 do
+    F.raidDebuffEventFrame:GetScript("OnEvent")(F.raidDebuffEventFrame, "UNIT_AURA", "player")
+    if type(ticker) == "function" then
+        ticker(F.raidDebuffEventFrame, 0.02)
+    end
+end
+check((F.raidDebuffState.scans or 0) == burstBefore, "UNIT_AURA burst under RD.TICK does not scan yet")
+if type(ticker) == "function" then
+    ticker(F.raidDebuffEventFrame, RD.TICK)
+end
+check((F.raidDebuffState.scans or 0) == burstBefore + 1, "dirty scan runs once RD.TICK has elapsed")
+for _ = 1, 8 do
+    F.raidDebuffEventFrame:GetScript("OnEvent")(F.raidDebuffEventFrame, "UNIT_AURA", "player")
+    if type(ticker) == "function" then
+        ticker(F.raidDebuffEventFrame, 0.02)
+    end
+end
+check((F.raidDebuffState.scans or 0) == burstBefore + 1, "a second UNIT_AURA burst still waits for RD.TICK")
 
 -- Slash command opens the panel.
 F.ToggleRaidDebuffPanel()

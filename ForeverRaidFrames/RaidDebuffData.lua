@@ -130,7 +130,7 @@ RD.DEBUFFS = {
         { key = "plaguebringer", name = "Curse of the Plaguebringer", boss = "Noth the Plaguebringer", dispel = "Curse", id = 29213 },
         { key = "decrepitfever", name = "Decrepit Fever", boss = "Heigan the Unclean", dispel = "Disease", id = 29998 },
         { key = "markofzeliek", name = "Mark of Zeliek", boss = "Four Horsemen", dispel = "Magic", id = 28835 },
-        { key = "lifedrain", name = "Life Drain", boss = "Sapphiron", dispel = "Curse", id = 28522 },
+        { key = "lifedrain", name = "Life Drain", boss = "Sapphiron", dispel = "Curse", id = 28542 },
         { key = "frostblast", name = "Frost Blast", boss = "Kel'Thuzad", dispel = "Magic", id = 27808 },
         { key = "chainsofkel", name = "Chains of Kel'Thuzad", boss = "Kel'Thuzad", dispel = "Boss", id = 28410 },
         { key = "detonatemana", name = "Detonate Mana", boss = "Kel'Thuzad", dispel = "Magic", id = 27819 },
@@ -381,10 +381,54 @@ function RD.MatchPlain(db, raid, spellId, name)
     return false, nil
 end
 
--- S3: a checked debuff on any raid tab (plus custom entries) matches in combat.
-function RD.MatchAnyChecked(db, spellId, name)
+local function EntryMatches(entry, spellId, name, allowName)
+    if type(spellId) == "number" and type(entry.id) == "number" and spellId == entry.id then
+        return true
+    end
+    if allowName then
+        local wantName = RD.NormName(name)
+        if wantName and RD.NormName(entry.name) == wantName then
+            return true
+        end
+    end
+    return false
+end
+
+local function MatchRaidList(db, raid, spellId, name, allowName, customOnly)
+    local entries = RD.RaidEntries(db, raid)
+    for i = 1, #entries do
+        local e = entries[i]
+        if (not customOnly or e.custom == true) and RD.IsChecked(db, raid, e) then
+            if EntryMatches(e, spellId, name, allowName) then
+                return true, e
+            end
+        end
+    end
+    return false, nil
+end
+
+-- S3 / F2: inside a known raid, match that raid's ticked list by id or name,
+-- plus custom entries. Outside a raid, match ticked and custom entries by
+-- spell id only so generic names such as Fear or Fireball do not fire.
+function RD.MatchAnyChecked(db, spellId, name, zoneRaid)
+    if RD.IsRaid(zoneRaid) then
+        local ok, entry = MatchRaidList(db, zoneRaid, spellId, name, true, false)
+        if ok then
+            return true, entry
+        end
+        for i = 1, #RD.RAIDS do
+            local raid = RD.RAIDS[i].key
+            if raid ~= zoneRaid then
+                ok, entry = MatchRaidList(db, raid, spellId, name, true, true)
+                if ok then
+                    return true, entry
+                end
+            end
+        end
+        return false, nil
+    end
     for i = 1, #RD.RAIDS do
-        local ok, entry = RD.MatchPlain(db, RD.RAIDS[i].key, spellId, name)
+        local ok, entry = MatchRaidList(db, RD.RAIDS[i].key, spellId, name, false, false)
         if ok then
             return true, entry
         end
@@ -403,6 +447,7 @@ RD.ZONE_RAID = {
     ["Ruins of Ahn'Qiraj"] = "aq20",
     ["Ahn'Qiraj"] = "aq40",
     ["Temple of Ahn'Qiraj"] = "aq40",
+    ["Ahn'Qiraj Temple"] = "aq40",
     ["Naxxramas"] = "naxx",
 }
 
