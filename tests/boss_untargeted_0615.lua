@@ -182,7 +182,7 @@ check(F and BP, "addon loaded")
 local toc = assert(io.open(ADDON .. "/ForeverRaidFrames.toc", "r")):read("*a")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "toc interface is 16001")
 check(toc:find("## Version: " .. tostring(F.VERSION), 1, true) ~= nil, "toc version matches F.VERSION " .. tostring(F.VERSION))
-check(F.VERSION == "0.6.17", "version is 0.6.17, got " .. tostring(F.VERSION))
+check(F.VERSION == "0.6.18", "version is 0.6.18, got " .. tostring(F.VERSION))
 
 -- ---------------------------------------------------------------- unit model
 -- A token maps to a mob id. Level, classification, enemy flag and the cast are

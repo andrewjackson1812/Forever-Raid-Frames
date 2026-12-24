@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.17
+# Forever Raid Frames 0.6.18
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -18,11 +18,15 @@ Removable debuffs (0.2.0): a colored outline around a square means that player h
 
 Split groups (0.2.0): turn on "Split groups" in options (or `/frf split on`) and each raid group becomes its own small window with a name bar (in By class, each class block). Drag a group by its name bar and put it anywhere on screen; each place is saved on this character. The main bar (title, Options, Hide) stays and still turns everything on and off. "Reset places" (or `/frf split reset`) puts the groups back next to the main bar. `/frf split off` joins them again. Like every layout change, moving or splitting works only out of combat.
 
-Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during combat, its icon and name flash in the middle of the screen. Nothing pops out of combat, and it works only while you are in a party or raid, like the frames; never solo. Open the list with "Cooldown flash..." in options or `/frf flash`, and tick the spells you want (Holy Shock and Divine Favor are on to start; Lay on Hands, Blessing of Protection, Blessing of Freedom, Divine Shield, Divine Protection, Hammer of Justice, Hammer of Wrath, Consecration, Exorcism, Holy Wrath and Divine Intervention are there to turn on). Each spell can also play a ready sound (0.6.17); the default is Off. "Test" shows what a flash and a proc alert look like. `/frf flash off` turns all flashes off; `/frf flash on` back on. The global cooldown never flashes.
+Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during combat, its icon and name flash in the middle of the screen. Nothing pops out of combat, and it works only while you are in a party or raid, like the frames; never solo. Open the list with "Cooldown flash..." in options or `/frf flash`, and tick the spells you want (Holy Shock and Divine Favor are on to start; Lay on Hands, Blessing of Protection, Blessing of Freedom, Divine Shield, Divine Protection, Hammer of Justice, Hammer of Wrath, Consecration, Exorcism, Holy Wrath and Divine Intervention are there to turn on). Each spell can also play a ready sound (0.6.17); the default is Off. Stay until used (0.6.18) keeps that ready flash on screen until you cast the spell; it starts On, and you can turn it off in `/frf flash` to keep the 1.2 second fade. "Test" shows what a flash and a proc alert look like, and still fades after 1.2 seconds. `/frf flash off` turns all flashes off; `/frf flash on` back on. The global cooldown never flashes.
 
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.6.18 (ready flash stays until used)
+
+When a ticked cooldown becomes ready in combat, the ready flash stays on screen until you cast that spell. The `Stay until used` checkbox in `/frf flash` starts On. Turn it off to keep the old 1.2 second fade. The flash hides as soon as you use the spell, and also when combat ends, you leave the group, you untick the spell, or you open Preview and move. If two spells are ready, using one shows the other without playing its sound again. The Test button still fades after 1.2 seconds. You can drag the staying flash at any time.
 
 ## 0.6.17 (optional cooldown ready sounds)
 

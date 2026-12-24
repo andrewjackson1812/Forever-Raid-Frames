@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.17
+# Forever Raid Frames 0.6.18
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.18 (ready flash stays until used)
+
+When a cooldown becomes ready in combat, the ready flash stays up until you use that spell. `/frf flash` has a `Stay until used` checkbox, On by default. Turn it off to keep the 1.2 second fade. Test still fades after 1.2 seconds.
 
 ## 0.6.17 (optional cooldown ready sounds)
 
