@@ -483,17 +483,25 @@ end
 -- 0.2.0 cooldown-flash panel: master toggle, one row per spell, a Test button.
 -- 0.6.17: each spell row also has a sound cycle button and a Test play button.
 -- 0.6.18: Stay until used keeps the ready flash up until the spell is cast.
+-- 0.6.19: Show boxes out of combat, On CD / Avail picks, and four Look rows.
+L.FLASH_LOOK_ROWS = {
+    { kind = "countdown", label = "On CD box" },
+    { kind = "flash", label = "Available box" },
+    { kind = "boss", label = "Boss & Dungeon Callouts" },
+    { kind = "proc", label = "Proc popup" },
+}
+
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
-    -- 13 paladin spells in one column make the window taller than 700.
-    -- Two columns keep it shorter. "Blessing of Protection" is 23 characters;
-    -- at 7 px plus the checkbox that needs about 185 px. 0.6.17 adds a sound
-    -- line under each name ("Sound: Bell / Auction" plus Test), so the wide
-    -- window is 460.
+    -- Two columns keep 8+ spells shorter. Each spell row shows the name plus
+    -- On CD and Avail. "Blessing of Protection" is 23 characters; at 7 px that
+    -- is 161. On CD is 62 px and Avail is 58 px, so a 2-column cell needs
+    -- about 290 px. The wide window is 640. The 1-column window is 440 so the
+    -- Look label "Boss & Dungeon Callouts" (24 characters, 168 px) fits.
     local cols = spellCount > 7 and 2 or 1
-    local w = cols == 2 and 460 or 320
+    local w = cols == 2 and 640 or 440
     local rowH = 24
-    local nameH = 20
+    local nameH = 18
     local soundH = 16
     local spellPitch = nameH + soundH
     local y = 40
@@ -504,18 +512,23 @@ function L.FlashPanelRects(count, procCount)
     local countdown = { name = "countdown", x = 16, y = y, w = w - 32, h = rowH, label = "Show countdown after cast" }
     y = y + rowH + 4
     -- 0.6.18: "Stay until used" is 16 characters; at 7 px plus the checkbox
-    -- that is 140, inside the 1-column 288 px row and the 2-column 428 px row.
+    -- that is 140, inside the row.
     local stayUntilUsed = { name = "stayUntilUsed", x = 16, y = y, w = w - 32, h = rowH, label = "Stay until used" }
+    y = y + rowH + 4
+    -- 0.6.19: "Show boxes out of combat" is 25 characters; at 7 px plus the
+    -- checkbox that is 203, inside the 1-column 408 px row.
+    local showBoxesOoc = { name = "showBoxesOoc", x = 16, y = y, w = w - 32, h = rowH, label = "Show boxes out of combat" }
     y = y + rowH + 4
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
-    local rows, soundBtns, soundTests = {}, {}, {}
+    local rows, soundBtns, soundTests, cdChecks, availChecks = {}, {}, {}, {}, {}
     local spellRows = cols == 2 and math.ceil(spellCount / 2) or spellCount
     local gutter = 12
-    local colW = cols == 2 and math.floor((w - 32 - gutter) / 2) or (w - 44)
+    local colW = cols == 2 and math.floor((w - 32 - gutter) / 2) or (w - 32)
     local testW = 36
     local soundGap = 4
     local soundW = colW - testW - soundGap
+    local cdW, availW, pickGap = 62, 58, 4
     for i = 1, spellCount do
         local col, row
         if cols == 2 then
@@ -524,9 +537,18 @@ function L.FlashPanelRects(count, procCount)
         else
             col, row = 0, i - 1
         end
-        local x = cols == 2 and (16 + col * (colW + gutter)) or 28
+        local x = 16 + col * (colW + gutter)
         local cellY = y + row * spellPitch
-        rows[i] = { name = "row-" .. i, x = x, y = cellY, w = colW, h = nameH }
+        local nameW = colW - cdW - availW - pickGap * 2
+        rows[i] = { name = "row-" .. i, x = x, y = cellY, w = nameW, h = nameH }
+        cdChecks[i] = {
+            name = "cdCheck-" .. i, x = x + nameW + pickGap, y = cellY, w = cdW, h = nameH,
+            label = "On CD",
+        }
+        availChecks[i] = {
+            name = "availCheck-" .. i, x = x + nameW + pickGap + cdW + pickGap, y = cellY,
+            w = availW, h = nameH, label = "Avail",
+        }
         soundBtns[i] = {
             name = "sound-" .. i, x = x, y = cellY + nameH, w = soundW, h = soundH,
             label = "Sound: Bell / Auction",
@@ -544,25 +566,29 @@ function L.FlashPanelRects(count, procCount)
         procRows[i] = { name = "proc-" .. i, x = 28, y = y + (i - 1) * rowH, w = w - 44, h = rowH }
     end
     y = y + (procCount or 0) * rowH + 4
-    -- Look: one line per alert with a Size and an Opacity stepper.
-    local lookHeader = { name = "lookHeader", x = 16, y = y, w = w - 32, h = 18 }
-    local sizeHead = { name = "sizeHead", x = 128, y = y, w = 70, h = 18 }
-    local alphaHead = { name = "alphaHead", x = 208, y = y, w = 76, h = 18 }
-    y = y + 22
+    -- Look: one line per box with a Size and an Opacity stepper.
+    -- "Boss & Dungeon Callouts" is 24 characters; at 7 px that is 168, so the
+    -- label is 176 px and the steppers start at 196.
+    local lookHeader = { name = "lookHeader", x = 16, y = y, w = 176, h = 18 }
+    local sizeHead = { name = "sizeHead", x = 196, y = y, w = 70, h = 18 }
+    local alphaHead = { name = "alphaHead", x = 278, y = y, w = 76, h = 18 }
+    y = y + 20
     local lookRows = {}
-    for i = 1, 2 do
-        local ry = y + (i - 1) * 24
+    local lookPitch = 22
+    for i = 1, #L.FLASH_LOOK_ROWS do
+        local ry = y + (i - 1) * lookPitch
         lookRows[i] = {
-            label = { name = "lookLabel-" .. i, x = 28, y = ry, w = 96, h = 22 },
-            sizeMinus = { name = "sizeMinus-" .. i, x = 128, y = ry, w = 18, h = 22 },
-            sizeValue = { name = "sizeValue-" .. i, x = 148, y = ry, w = 36, h = 22 },
-            sizePlus = { name = "sizePlus-" .. i, x = 186, y = ry, w = 18, h = 22 },
-            alphaMinus = { name = "alphaMinus-" .. i, x = 212, y = ry, w = 18, h = 22 },
-            alphaValue = { name = "alphaValue-" .. i, x = 232, y = ry, w = 36, h = 22 },
-            alphaPlus = { name = "alphaPlus-" .. i, x = 270, y = ry, w = 18, h = 22 },
+            kind = L.FLASH_LOOK_ROWS[i].kind,
+            label = { name = "lookLabel-" .. i, x = 16, y = ry, w = 176, h = 20, text = L.FLASH_LOOK_ROWS[i].label },
+            sizeMinus = { name = "sizeMinus-" .. i, x = 196, y = ry, w = 18, h = 20 },
+            sizeValue = { name = "sizeValue-" .. i, x = 216, y = ry, w = 36, h = 20 },
+            sizePlus = { name = "sizePlus-" .. i, x = 254, y = ry, w = 18, h = 20 },
+            alphaMinus = { name = "alphaMinus-" .. i, x = 278, y = ry, w = 18, h = 20 },
+            alphaValue = { name = "alphaValue-" .. i, x = 298, y = ry, w = 36, h = 20 },
+            alphaPlus = { name = "alphaPlus-" .. i, x = 336, y = ry, w = 18, h = 20 },
         }
     end
-    y = y + 2 * 24 + 2
+    y = y + #L.FLASH_LOOK_ROWS * lookPitch + 2
     local preview = { name = "preview", x = 16, y = y, w = w - 32, h = 24, label = "Preview and move" }
     y = y + 24 + 6
     local savePreview = { name = "savePreview", x = 16, y = y, w = 130, h = 24, label = "Save" }
@@ -580,8 +606,11 @@ function L.FlashPanelRects(count, procCount)
         master = master,
         countdown = countdown,
         stayUntilUsed = stayUntilUsed,
+        showBoxesOoc = showBoxesOoc,
         cdHeader = cdHeader,
         rows = rows,
+        cdChecks = cdChecks,
+        availChecks = availChecks,
         soundBtns = soundBtns,
         soundTests = soundTests,
         procHeader = procHeader,
@@ -600,9 +629,10 @@ function L.FlashPanelRects(count, procCount)
     }
 end
 
--- The cooldown panel, including the countdown and Stay until used checkboxes. Title-bar chrome is
--- allowed to sit on the bar. Every other pair must be clear, and the new
--- label must fit at 7 px per character.
+-- The cooldown panel, including the countdown, Stay until used, and Show boxes
+-- out of combat checkboxes. Title-bar chrome is allowed to sit on the bar.
+-- Every other pair must be clear, and the new label must fit at 7 px per
+-- character.
 function L.FlashPanelIssues(count, procCount)
     local r = L.FlashPanelRects(count, procCount)
     local list = {}
@@ -616,6 +646,7 @@ function L.FlashPanelIssues(count, procCount)
     add(r.master)
     add(r.countdown)
     add(r.stayUntilUsed)
+    add(r.showBoxesOoc)
     add(r.cdHeader)
     add(r.procHeader)
     add(r.lookHeader)
@@ -630,6 +661,12 @@ function L.FlashPanelIssues(count, procCount)
     add(r.slash)
     for i = 1, #(r.rows or {}) do
         add(r.rows[i])
+    end
+    for i = 1, #(r.cdChecks or {}) do
+        add(r.cdChecks[i])
+    end
+    for i = 1, #(r.availChecks or {}) do
+        add(r.availChecks[i])
     end
     for i = 1, #(r.soundBtns or {}) do
         add(r.soundBtns[i])
@@ -690,6 +727,10 @@ function L.FlashPanelIssues(count, procCount)
     if type(stayLabel) == "string" and #stayLabel * 7 > (r.stayUntilUsed.w - 28) + 0.5 then
         issues[#issues + 1] = "clip stayUntilUsed"
     end
+    local oocLabel = r.showBoxesOoc and r.showBoxesOoc.label
+    if type(oocLabel) == "string" and #oocLabel * 7 > (r.showBoxesOoc.w - 28) + 0.5 then
+        issues[#issues + 1] = "clip showBoxesOoc"
+    end
     if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
         issues[#issues + 1] = "clip preview"
     end
@@ -699,7 +740,35 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(btn.name)
         end
     end
-    if r.window.h > 700 then
+    for i = 1, #(r.cdChecks or {}) do
+        local btn = r.cdChecks[i]
+        if type(btn.label) == "string" and #btn.label * 7 > (btn.w - 20) + 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(btn.name)
+        end
+    end
+    for i = 1, #(r.availChecks or {}) do
+        local btn = r.availChecks[i]
+        if type(btn.label) == "string" and #btn.label * 7 > (btn.w - 20) + 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(btn.name)
+        end
+    end
+    -- Longest paladin name: "Blessing of Protection" (23 characters).
+    for i = 1, #(r.rows or {}) do
+        local row = r.rows[i]
+        if row.w < 23 * 7 - 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(row.name)
+        end
+    end
+    for i = 1, #(r.lookRows or {}) do
+        local lab = r.lookRows[i] and r.lookRows[i].label
+        local text = lab and lab.text
+        if type(text) == "string" and #text * 7 > lab.w + 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(lab.name)
+        end
+    end
+    -- 0.6.19: four Look rows, the extra checkbox, 18 px spell names, and a
+    -- 36 px help box. 16 spells and 3 procs stay under 820.
+    if r.window.h > 820 then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)
     end
     return issues

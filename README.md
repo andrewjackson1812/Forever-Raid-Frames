@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.18
+# Forever Raid Frames 0.6.19
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.19 (out of combat boxes, On CD look, and spell picks)
+
+`/frf flash` and `/frf boss` have a `Show boxes out of combat` checkbox, Off by default. Turn it on to see and drag the On CD box, the Available box, and the Boss & Dungeon Callouts box without entering combat. Combat hides those placeholders. The On CD box has its own size and opacity. Each spell has separate On CD and Avail checkboxes.
 
 ## 0.6.18 (ready flash stays until used)
 

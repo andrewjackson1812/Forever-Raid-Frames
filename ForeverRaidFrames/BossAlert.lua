@@ -697,6 +697,9 @@ local function ResetFrame(f)
     if f.unlockBox then
         f.unlockBox:Hide()
     end
+    if f.oocTag then
+        f.oocTag:Hide()
+    end
     if f.spellText then
         f.spellText:SetText("")
     end
@@ -735,6 +738,10 @@ local function HideSlot(i)
             A.edge:Hide()
         end
         A.shownStyle = nil
+        -- S2: a finished Test (or last live alert) can restore the OOC placeholder.
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
     else
         ApplyEdgeGlow()
     end
@@ -1094,6 +1101,9 @@ local function OnDebuffUpdate(f)
         if F.BossDebuffsOn() then
             D.dirty = true
             F.BossScanDebuffs()
+        end
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
         end
         return
     end
@@ -2044,6 +2054,10 @@ function F.BossUnlock(on)
         if F.RefreshBossPanel then
             F.RefreshBossPanel()
         end
+        -- S2: locking restores the out-of-combat boss placeholder at once.
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
         return
     end
     local style = b.style
@@ -2102,6 +2116,176 @@ function F.BossUnlock(on)
     end
 end
 
+local function OocTag(frame, text)
+    if not frame then
+        return
+    end
+    if not frame.oocTag then
+        local fs = frame:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall or GameFontNormal)
+        fs:SetPoint("BOTTOM", frame, "TOP", 0, 8)
+        frame.oocTag = fs
+    end
+    frame.oocTag:SetText(text or "")
+    frame.oocTag:Show()
+end
+
+local function HideOocTag(frame)
+    if frame and frame.oocTag then
+        frame.oocTag:Hide()
+    end
+end
+
+-- 0.6.19: out-of-combat placeholder for the active boss style, plus the
+-- debuff strip when Debuffs on me is on. Plain frames, no combat calls.
+function F.ShowBossOocBoxes()
+    if A.unlocked then
+        return
+    end
+    if F.FlashInCombat and F.FlashInCombat() then
+        return
+    end
+    A.oocBoxes = true
+    local b = F.BossDB()
+    local style = b.style
+    local f = Frame(style, 1)
+    PlaceFrame(style, 1)
+    PaintColor(style)
+    f.spellText:SetText("Shadow Cleave")
+    f.icon:SetTexture(136197)
+    if f.unitText then
+        f.unitText:SetText("Boss name")
+    end
+    if f.kindText then
+        f.kindText:SetText("casting")
+    end
+    f.bar:SetMinMaxValues(0, 1)
+    f.bar:SetValue(0.6)
+    f.timeText:SetText("2.3s")
+    f:SetAlpha(b.opacity)
+    if f.unlockBox then
+        f.unlockBox:Show()
+    end
+    f:EnableMouse(true)
+    if f.grip then
+        f.grip:Show()
+    end
+    if f.sizeText then
+        f.sizeText:SetText(BP.ScaleText(style, b.scale))
+        f.sizeText:Show()
+    end
+    OocTag(f, "Boss & Dungeon Callouts - drag / resize")
+    f:Show()
+    if style == "edge" and A.edge then
+        A.edge:SetAlpha(b.opacity * 0.6)
+        A.edge:Show()
+    end
+    A.shownStyle = style
+    if F.BossDebuffsOn() then
+        local d = DebuffFrame()
+        PlaceFrame("debuffs", 1)
+        PaintColor("debuffs")
+        for i = 1, BP.DEBUFF_MAX do
+            local row = d.rows[i]
+            row.nameText:SetText(i == 1 and "Debuffs on me" or ("Debuff " .. i))
+            row.icon:SetTexture(136207)
+            row.bar:SetMinMaxValues(0, 1)
+            row.bar:SetValue(0.5)
+            row.timeText:SetText("6s")
+            row:Show()
+        end
+        d:SetAlpha(b.opacity)
+        d:EnableMouse(true)
+        if d.grip then
+            d.grip:Show()
+        end
+        if d.sizeText then
+            d.sizeText:SetText(BP.ScaleText("debuffs", b.debuffScale))
+            d.sizeText:Show()
+        end
+        if d.unlockBox then
+            d.unlockBox:Show()
+        end
+        OocTag(d, "Boss & Dungeon Callouts - drag / resize")
+        d:Show()
+    elseif D.frame then
+        HideOocTag(D.frame)
+        HideDebuffFrame()
+    end
+end
+
+function F.HideBossOocBoxes()
+    if not A.oocBoxes then
+        return
+    end
+    A.oocBoxes = false
+    if A.unlocked then
+        return
+    end
+    local style = F.BossDB().style
+    local f = FrameOf(style, 1)
+    HideOocTag(f)
+    if D.frame then
+        HideOocTag(D.frame)
+    end
+    -- Live combat alerts own the frames once a fight starts. Out of combat,
+    -- hide the placeholders unless a Test is still running.
+    if not (F.FlashInCombat and F.FlashInCombat()) then
+        HideAll()
+        if not D.test then
+            HideDebuffFrame()
+        end
+    else
+        HideAll()
+        if F.BossDebuffsOn() then
+            F.BossScanDebuffs()
+        else
+            HideDebuffFrame()
+        end
+    end
+end
+
+function F.SetBossOpacity(v)
+    local b = F.BossDB()
+    b.opacity = BP.Clamp(v, BP.OPACITY_MIN, BP.OPACITY_MAX)
+    if F.Save then
+        F.Save()
+    end
+    F.BossPlaceEverything()
+    if A.oocBoxes and F.ShowBossOocBoxes then
+        F.ShowBossOocBoxes()
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    if F.RefreshFlashPanel then
+        F.RefreshFlashPanel()
+    end
+end
+
+function F.StepBossLook(field, dir)
+    local b = F.BossDB()
+    dir = dir or 0
+    if field == "scale" then
+        F.SetBossScale((b.scale or 1) + dir * 0.1)
+        if F.Save then
+            F.Save()
+        end
+    elseif field == "alpha" then
+        F.SetBossOpacity((b.opacity or 1) + dir * 0.1)
+        return
+    end
+    if A.oocBoxes and F.ShowBossOocBoxes then
+        F.ShowBossOocBoxes()
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+    if F.RefreshFlashPanel then
+        F.RefreshFlashPanel()
+    end
+end
+
 function F.SetBossStyle(style)
     if not BP.IsStyle(style) then
         return false
@@ -2128,6 +2312,9 @@ function F.SetBossScale(v)
         if f and f.sizeText then
             f.sizeText:SetText(BP.ScaleText(style, b.scale))
         end
+    end
+    if F.Save then
+        F.Save()
     end
 end
 
@@ -2574,6 +2761,9 @@ local function RefreshPanel()
     SetCheck(ui.debuffsOn, b.debuffs)
     SetCheck(ui.emotes, b.emotes)
     SetCheck(ui.announceEmotes, b.announceEmotes)
+    if ui.showBoxesOoc then
+        SetCheck(ui.showBoxesOoc, F.FlashShowBoxesOoc and F.FlashShowBoxesOoc())
+    end
     ui.scale:SetValue(b.scale)
     ui.scaleValue:SetText(BP.ScaleText(b.style, b.scale))
     ui.opacity:SetValue(b.opacity)
@@ -2828,6 +3018,12 @@ local function BuildPanel()
     end)
     ui.testEmote = MakeButton(PANEL .. "TestEmote", r.testEmote, function()
         F.BossTestEmote()
+    end)
+    ui.showBoxesOoc = MakeCheck(PANEL .. "ShowBoxesOoc", r.showBoxesOoc, function()
+        if F.SetFlashShowBoxesOoc and F.FlashShowBoxesOoc then
+            F.SetFlashShowBoxesOoc(not F.FlashShowBoxesOoc())
+        end
+        RefreshPanel()
     end)
     local note = MakeText(r.note, GameFontDisableSmall)
     note:SetWordWrap(true)

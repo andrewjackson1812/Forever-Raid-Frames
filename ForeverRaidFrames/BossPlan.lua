@@ -541,10 +541,11 @@ function BP.StatusWorst()
         announceHeld = ann, debuffs = true, debuffHeld = longest, emotes = true })
 end
 
--- Boss alerts window (600 x 632). Rows top to bottom; see layout_qc.
+-- Boss alerts window (600 x 660). Rows top to bottom; see layout_qc.
 -- 0.6.11 adds the Boss emotes row and one extra note line. The note wraps.
+-- 0.6.19 adds Show boxes out of combat under the emote row.
 BP.PANEL_W = 600
-BP.PANEL_H = 632
+BP.PANEL_H = 660
 function BP.PanelRects()
     local w = BP.PANEL_W
     local r = {
@@ -581,9 +582,12 @@ function BP.PanelRects()
         emotes = { name = "emotes", x = 16, y = 430, w = 160, h = 24, label = "Boss emotes" },
         announceEmotes = { name = "announceEmotes", x = 184, y = 430, w = 260, h = 24, label = "Announce emotes" },
         testEmote = { name = "testEmote", x = 456, y = 429, w = 128, h = 26, label = "Test Emote" },
-        note = { name = "note", x = 16, y = 464, w = 568, h = 100, label = BP.NOTE },
-        slash = { name = "slash", x = 16, y = 572, w = 568, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
-        status = { name = "status", x = 16, y = 596, w = 568, h = 28 },
+        -- 0.6.19: mirrors /frf flash. "Show boxes out of combat" is 25
+        -- characters; at 6.6 px plus the checkbox that is 187, inside 280.
+        showBoxesOoc = { name = "showBoxesOoc", x = 16, y = 460, w = 280, h = 24, label = "Show boxes out of combat" },
+        note = { name = "note", x = 16, y = 492, w = 568, h = 100, label = BP.NOTE },
+        slash = { name = "slash", x = 16, y = 600, w = 568, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
+        status = { name = "status", x = 16, y = 624, w = 568, h = 28 },
         units = {}, styles = {}, swatches = {}, announce = {}, filters = {},
     }
     local ux = { 96, 160, 224, 288, 352, 416, 490 }
@@ -613,7 +617,8 @@ function BP.PanelList(r)
     for _, k in ipairs({ "enable", "watchLabel", "styleLabel", "scaleLabel", "scale", "scaleValue", "opacityLabel",
         "opacity", "opacityValue", "durationLabel", "duration", "durationValue", "colorLabel", "custom", "pulse",
         "sound", "unlock", "test", "reset", "unlockHelp", "announceLabel", "textLabel", "text", "note", "slash",
-        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote" }) do
+        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote",
+        "showBoxesOoc" }) do
         list[#list + 1] = r[k]
     end
     for _, group in ipairs({ r.units, r.styles, r.swatches, r.announce, r.filters }) do
@@ -649,6 +654,7 @@ end
 local PANEL_CHECKS = {
     enable = true, trash = true, pulse = true, sound = true,
     announceTrash = true, debuffsOn = true, emotes = true, announceEmotes = true,
+    showBoxesOoc = true,
 }
 
 local function RectOutside(a, w, h)

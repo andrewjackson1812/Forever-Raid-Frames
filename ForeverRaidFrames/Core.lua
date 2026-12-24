@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.18 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.19 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.18"
+F.VERSION = "0.6.19"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -393,6 +393,9 @@ local function ApplyDefaults(db)
     -- 0.6.17: db.flash.sounds holds per-spell ready-sound keys. Missing or
     -- unknown keys become Off. Saved data version stays 9.
     -- 0.6.18: db.flash.stayUntilUsed defaults true. A saved false stays false.
+    -- 0.6.19: db.flash.showBoxesOoc defaults false. db.flash.spellCd and
+    -- db.flash.spellAvail split the old per-spell boolean. db.flash.look.countdown
+    -- holds the On CD box size and opacity.
     local BP = _G.ForeverRaidFrames_BossPlan
     if BP and BP.NormalizeDB then
         db.bossAlert = BP.NormalizeDB(db.bossAlert)
@@ -407,6 +410,17 @@ local function ApplyDefaults(db)
         F.NormalizeFlashStay(db.flash)
     elseif db.flash.stayUntilUsed ~= false then
         db.flash.stayUntilUsed = true
+    end
+    if F.NormalizeFlashBoxes then
+        F.NormalizeFlashBoxes(db.flash)
+    elseif db.flash.showBoxesOoc ~= true then
+        db.flash.showBoxesOoc = false
+    end
+    if F.NormalizeFlashSpellPicks then
+        F.NormalizeFlashSpellPicks(db.flash)
+    end
+    if F.SavedAlertLook then
+        F.SavedAlertLook("countdown")
     end
     local L = _G.ForeverRaidFrames_Layout
     local maxPins = (L and L.MAX_PINS) or 10
