@@ -498,15 +498,15 @@ function L.FlashPanelRects(count, procCount)
     local spellPitch = nameH + soundH
     local y = 40
     local master = { name = "master", x = 16, y = y, w = w - 32, h = rowH }
-    y = y + rowH + 6
+    y = y + rowH + 4
     -- 0.6.13: countdown after you cast. Text width is w - 28. The label is 25
     -- characters; at 7 px each that is 175, inside the row.
     local countdown = { name = "countdown", x = 16, y = y, w = w - 32, h = rowH, label = "Show countdown after cast" }
-    y = y + rowH + 6
+    y = y + rowH + 4
     -- 0.6.18: "Stay until used" is 16 characters; at 7 px plus the checkbox
     -- that is 140, inside the 1-column 288 px row and the 2-column 428 px row.
     local stayUntilUsed = { name = "stayUntilUsed", x = 16, y = y, w = w - 32, h = rowH, label = "Stay until used" }
-    y = y + rowH + 6
+    y = y + rowH + 4
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local rows, soundBtns, soundTests = {}, {}, {}
@@ -551,7 +551,7 @@ function L.FlashPanelRects(count, procCount)
     y = y + 22
     local lookRows = {}
     for i = 1, 2 do
-        local ry = y + (i - 1) * 22
+        local ry = y + (i - 1) * 24
         lookRows[i] = {
             label = { name = "lookLabel-" .. i, x = 28, y = ry, w = 96, h = 22 },
             sizeMinus = { name = "sizeMinus-" .. i, x = 128, y = ry, w = 18, h = 22 },
@@ -562,17 +562,17 @@ function L.FlashPanelRects(count, procCount)
             alphaPlus = { name = "alphaPlus-" .. i, x = 270, y = ry, w = 18, h = 22 },
         }
     end
-    y = y + 2 * 22 + 4
+    y = y + 2 * 24 + 2
     local preview = { name = "preview", x = 16, y = y, w = w - 32, h = 24, label = "Preview and move" }
-    y = y + 24 + 4
+    y = y + 24 + 6
     local savePreview = { name = "savePreview", x = 16, y = y, w = 130, h = 24, label = "Save" }
     local cancelPreview = { name = "cancelPreview", x = 154, y = y, w = 130, h = 24, label = "Cancel" }
-    y = y + 24 + 4
+    y = y + 24 + 6
     local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
     local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
-    local help = { name = "help", x = 16, y = y + 26, w = w - 32, h = 36 }
-    local slash = { name = "slash", x = 16, y = y + 26 + 36 + 2, w = w - 32, h = 16 }
-    local h = y + 26 + 36 + 2 + 16 + 4
+    local help = { name = "help", x = 16, y = y + 28, w = w - 32, h = 36 }
+    local slash = { name = "slash", x = 16, y = y + 28 + 36 + 2, w = w - 32, h = 16 }
+    local h = y + 28 + 36 + 2 + 16 + 2
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },

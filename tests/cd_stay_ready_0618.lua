@@ -104,6 +104,11 @@ local function widget()
                 self._swipe = { a, b }
             elseif key == "SetHideCountdownNumbers" then
                 self._hideNumbers = a
+            elseif key == "SetHitRectInsets" then
+                self._hitInsets = { a, b, c, d }
+            elseif key == "GetHitRectInsets" then
+                local h = self._hitInsets or {}
+                return h[1], h[2], h[3], h[4]
             end
             return nil
         end
@@ -269,11 +274,41 @@ for n = 0, 16 do
     check(rects.window.h <= 700,
         "flash panel stays under 700 px at " .. n .. " spells, got " .. tostring(rects.window.h))
 end
+-- S3: 0-16 spells and 0-3 procs, 1-column and 2-column, no overlap or clip.
+for n = 0, 16 do
+    for p = 0, 3 do
+        local issues = L.FlashPanelIssues(n, p)
+        local bad = 0
+        for i = 1, #issues do
+            if issues[i]:find("overlap", 1, true) or issues[i]:find("outside", 1, true)
+                or issues[i]:find("clip", 1, true) then
+                bad = bad + 1
+                io.stderr:write("PANEL " .. n .. "/" .. p .. ": " .. issues[i] .. "\n")
+            end
+        end
+        check(bad == 0, "flash panel has no overlap or clip at " .. n .. " spells, " .. p .. " procs")
+        local rects = L.FlashPanelRects(n, p)
+        if n <= 7 then
+            check(rects.window.w == 320, n .. " spells use the 1-column panel")
+        else
+            check(rects.window.w == 460, n .. " spells use the 2-column panel")
+        end
+    end
+end
 local oneCol = L.FlashPanelRects(7, 1)
 local twoCol = L.FlashPanelRects(13, 1)
 check(oneCol.window.w == 320, "7 spells stay in the 1-column panel")
 check(twoCol.window.w == 460, "13 spells stay in the 2-column panel")
 check(oneCol.stayUntilUsed.y > oneCol.countdown.y, "Stay until used sits under the countdown checkbox")
+check(twoCol.window.h < 700, "13-spell panel stays well under 700 px, got " .. tostring(twoCol.window.h))
+check(twoCol.lookRows[2].label.y - (twoCol.lookRows[1].label.y + twoCol.lookRows[1].label.h) >= 2,
+    "Look rows keep 2 px between the 22 px controls")
+check(twoCol.savePreview.y - (twoCol.preview.y + twoCol.preview.h) >= 6,
+    "Preview and Save rows keep breathing room")
+check(twoCol.resetLook.y - (twoCol.savePreview.y + twoCol.savePreview.h) >= 6,
+    "Save and Reset rows keep breathing room")
+check(twoCol.help.y - (twoCol.resetLook.y + twoCol.resetLook.h) >= 4,
+    "help text keeps breathing room under Reset/Test")
 
 F.InitDB()
 F.started = true
@@ -346,6 +381,11 @@ check((F.flashCount or 0) >= 1, "stay-until-used ready flash fires")
 check(flashShown() == true, "stay-until-used flash is shown")
 check(flashText() == "Holy Shock ready", "stay flash names Holy Shock, got " .. tostring(flashText()))
 check(flashFrame():GetScript("OnUpdate") == nil, "stay-until-used flash has no 1.2 s fade OnUpdate")
+local insets = flashFrame()._hitInsets or {}
+check(insets[1] == 82 and insets[2] == 82 and insets[3] == 0 and insets[4] == 40,
+    "stay flash hit rect is inset to the icon, got "
+        .. tostring(insets[1]) .. "," .. tostring(insets[2]) .. ","
+        .. tostring(insets[3]) .. "," .. tostring(insets[4]))
 check(math.abs((flashFrame():GetAlpha() or 0) - 1) < 0.001, "stay flash is at full look alpha")
 check(F.ReadyPendingHas("holyshock") == true, "Holy Shock is in readyPending")
 check(soundCount() == 1, "ready sound plays once on the stay transition, got " .. tostring(soundCount()))
@@ -476,6 +516,30 @@ check(flashShown() == true, "out-of-combat Test shows the flash")
 check(type(flashFrame():GetScript("OnUpdate")) == "function", "out-of-combat Test keeps the 1.2 s fade")
 runFade(1.3)
 check(flashShown() ~= true, "out-of-combat Test fades out after 1.2 s")
+
+-- S1: Test in combat must not drop a ready flash that is still waiting.
+_G.__lock = true
+_G.__group = true
+ready(20930)
+F.ScanCooldowns(true)
+cooling(20930, 10)
+F.ScanCooldowns()
+ready(20930)
+F.ScanCooldowns()
+check(flashShown() == true, "stay flash is up before the in-combat Test")
+check(flashText() == "Holy Shock ready", "in-combat stay flash names Holy Shock")
+check(F.ReadyPendingHas("holyshock") == true, "Holy Shock is pending before the in-combat Test")
+testBtn = _G.ForeverRaidFramesFlashTest
+check(testBtn ~= nil, "Cooldowns Test button exists for the in-combat Test")
+testBtn:GetScript("OnClick")(testBtn)
+check(type(flashFrame():GetScript("OnUpdate")) == "function", "in-combat Test starts the 1.2 s fade")
+runFade(1.3)
+check(flashShown() == true, "in-combat Test restores the waiting ready flash after 1.2 s")
+check(flashText() == "Holy Shock ready",
+    "restored flash still reads Holy Shock ready, got " .. tostring(flashText()))
+check(F.ReadyPendingHas("holyshock") == true, "in-combat Test leaves Holy Shock in readyPending")
+check(#F.readyPending == 1, "readyPending stays intact after the in-combat Test, got " .. tostring(#F.readyPending))
+check(flashFrame():GetScript("OnUpdate") == nil, "restored stay flash has no fade OnUpdate")
 
 -- Stay checkbox is on the panel.
 local stayBtn = _G.ForeverRaidFramesFlashStay

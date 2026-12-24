@@ -12,6 +12,10 @@
 - The Cooldowns `Test` button still uses the timed 1.2 s fade out of combat.
 - The staying flash remains movable with LeftButton and saves its place
   on drag stop.
+- Claude PR #12: an in-combat Test fade restores a waiting ready flash
+  (S1); the flash hit rect is inset to the 56 px icon (S2); the Cooldowns
+  window keeps 2 px between Look rows and breathing room above the help
+  text (S3).
 - Tests: tests/cd_stay_ready_0618.lua.
 
 ## 0.6.17 (optional cooldown ready sounds)

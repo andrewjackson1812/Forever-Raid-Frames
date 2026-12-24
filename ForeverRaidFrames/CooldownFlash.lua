@@ -502,6 +502,11 @@ local function EnsureFlash()
     flash = CreateFrame("Frame", "ForeverRaidFramesCooldownFlash", UIParent)
     flash:SetFrameStrata("HIGH")
     flash:SetSize(220, 96)
+    -- S2: keep the 56 px icon draggable, and leave the rest of the 220 x 96
+    -- frame click-through so a staying ready alert does not eat world clicks.
+    if flash.SetHitRectInsets then
+        flash:SetHitRectInsets(82, 82, 0, 40)
+    end
     flash:SetPoint("CENTER", UIParent, "CENTER", 0, 140) -- moved by F.ApplyAlertLook
     flash:SetMovable(true)
     flash:SetClampedToScreen(true)
@@ -586,6 +591,12 @@ function F.ShowFlash(name, icon, stay)
             local left = 1 - (self.elapsed / FLASH_TIME)
             if left <= 0 then
                 StopFade()
+                -- A Test or /frf flash test in combat must not drop a ready
+                -- flash that is still waiting to be used.
+                if #F.readyPending > 0 and F.FlashStayUntilUsed()
+                    and F.FlashActive() and F.FlashInCombat() then
+                    F.ShowMostRecentReadyPending()
+                end
                 return
             end
             self:SetAlpha(left * look)

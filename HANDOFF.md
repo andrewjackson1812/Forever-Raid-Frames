@@ -12,11 +12,12 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - User request: "This is the count down we made the graphic bigger when it's ready .. can we make it so it stays up until it's used?"
 - `db.flash.stayUntilUsed` defaults true in `InitDB` / `NormalizeFlashStay`. A saved false survives `/reload`.
 - When `stayUntilUsed` is false, the ready flash keeps the 1.2 s fade, including the S2 pause while dragging.
-- In combat, a cooldown-to-ready transition with alerts active adds the spell to `F.readyPending` (ordered by `def.key`) and shows `F.ShowFlash` at full look alpha with no fade OnUpdate. The ready sound plays once on that transition.
+- In combat, a cooldown-to-ready transition with alerts active adds the spell to `F.readyPending` (ordered by when each spell became ready, most recent last) and shows `F.ShowFlash` at full look alpha with no fade OnUpdate. The ready sound plays once on that transition.
 - The spell leaves `readyPending` when `ScanCooldowns` sees it return to cooldown, on player `UNIT_SPELLCAST_SUCCEEDED` matching the resolved id or name, or when the spell is turned off. The most recent remaining pending spell is then shown without replaying its sound. An empty queue hides the flash.
 - Combat end, leaving the group, alerts off, preview, and login/reload clear the queue and hide the live stay flash. Already-ready spells are not shown on login, reload, or combat start.
 - The Cooldowns Test button still runs the 1.2 s fade out of combat. The staying flash remains movable with LeftButton and saves its place on drag stop.
 - `/frf flash` has a `Stay until used` checkbox in both 1-column and 2-column layouts.
+- Claude PR #12: S1 restores a waiting ready flash after an in-combat Test fade; S2 insets the flash hit rect to the 56 px icon (`SetHitRectInsets(82, 82, 0, 40)`); S3 puts 2 px back between Look rows, between the Preview / Save / Reset rows, and above the help text. 13 spells stay at 664 px.
 - Tests: `lua5.1 tests/cd_stay_ready_0618.lua`.
 
 ## 0.6.17 (optional cooldown ready sounds)
