@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.19 (out of combat boxes, On CD look, and spell picks)
+- `/frf flash` and `/frf boss` share a `Show boxes out of combat` checkbox.
+  Default is Off. Turning it on out of combat shows labeled, bordered,
+  left-draggable placeholders for the On CD box, the Available box, and
+  the Boss & Dungeon Callouts box (plus the debuffs strip when Debuffs on
+  me is on). Dragging a box saves its real place at once.
+- Combat start hides those placeholders so live alerts take over. Combat
+  end restores them if the checkbox is still on. Preview and move hides
+  them while the preview is open.
+- The On CD box has its own size and opacity (`db.flash.look.countdown`,
+  default 100% / 100%), separate from the Available box.
+- `/frf flash` Look rows: On CD box, Available box, Boss & Dungeon
+  Callouts, and Proc popup, each with size and opacity `-` / `+`.
+- Each spell has separate `On CD` and `Avail` checkboxes. A legacy
+  `db.flash.spells[key]` boolean still fills both picks. On CD controls
+  the countdown. Avail controls the ready flash and ready sound.
+- Tests: tests/cd_ooc_boxes_0619.lua.
+
 ## 0.6.18 (ready flash stays until used)
 - When a tracked cooldown becomes ready in combat, the bigger ready flash
   stays on screen at full opacity until that spell is used. Default is On.

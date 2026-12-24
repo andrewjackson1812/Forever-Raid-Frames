@@ -1,6 +1,6 @@
--- ForeverRaidFrames 0.2.0 — size, opacity and place of the two alerts
--- (the cooldown flash and the proc popup). Saved per character in
--- flash.look = { flash = {...}, proc = {...} }.
+-- ForeverRaidFrames 0.2.0 — size, opacity and place of the alerts
+-- (the cooldown flash, the proc popup, and since 0.6.19 the On CD countdown).
+-- Saved per character in flash.look = { flash = {...}, proc = {...}, countdown = {...} }.
 -- 0.6.16: live alerts can be dragged at any time; the new place is saved
 -- at once. "Preview and move" still shows a mock for size and opacity.
 -- Cancel, closing the panel, or combat starting drops the draft. The frames
@@ -9,12 +9,13 @@
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.ALERT_KINDS = { "flash", "proc" }
+F.ALERT_KINDS = { "flash", "proc", "countdown" }
 F.ALERT_DEFAULTS = {
     flash = { scale = 1.0, alpha = 1.0, point = "CENTER", relPoint = "CENTER", x = 0, y = 140 },
     proc = { scale = 1.0, alpha = 1.0, point = "CENTER", relPoint = "CENTER", x = 0, y = 250 },
+    countdown = { scale = 1.0, alpha = 1.0, point = "CENTER", relPoint = "CENTER", x = 0, y = 62 },
 }
-F.ALERT_LABELS = { flash = "Cooldown flash", proc = "Proc popup" }
+F.ALERT_LABELS = { flash = "Available box", proc = "Proc popup", countdown = "On CD box" }
 F.ALERT_SCALE_MIN, F.ALERT_SCALE_MAX, F.ALERT_SCALE_STEP = 0.5, 2.0, 0.1
 F.ALERT_ALPHA_MIN, F.ALERT_ALPHA_MAX, F.ALERT_ALPHA_STEP = 0.2, 1.0, 0.1
 
@@ -79,10 +80,15 @@ local function FrameFor(kind)
     if kind == "flash" then
         return F.EnsureFlashFrame and F.EnsureFlashFrame()
     end
+    if kind == "countdown" then
+        return F.EnsureCountdownHolder and F.EnsureCountdownHolder()
+    end
     return F.EnsureProcFrame and F.EnsureProcFrame()
 end
 
 -- Put size and place on the frame; returns the opacity to use (0.2 .. 1).
+-- The countdown holder keeps its own saved place (look.countdownPos), so this
+-- only applies scale for that kind.
 function F.ApplyAlertLook(kind, frame)
     local t = F.AlertLook(kind)
     frame = frame or FrameFor(kind)
@@ -90,6 +96,12 @@ function F.ApplyAlertLook(kind, frame)
         return 1
     end
     frame:SetScale(t.scale)
+    if kind == "countdown" then
+        if frame.SetAlpha then
+            frame:SetAlpha(t.alpha)
+        end
+        return t.alpha
+    end
     -- While the player is dragging, keep the live place. A tick must not snap it back.
     if frame.isDragging ~= true then
         frame:ClearAllPoints()
@@ -99,6 +111,14 @@ function F.ApplyAlertLook(kind, frame)
 end
 
 local function RefreshPreview(kind)
+    if kind == "countdown" then
+        if F.PlacePreviewCountdowns then
+            F.PlacePreviewCountdowns()
+        elseif F.PlaceCountdownHolder then
+            F.PlaceCountdownHolder()
+        end
+        return
+    end
     local frame = FrameFor(kind)
     local a = F.ApplyAlertLook(kind, frame)
     if frame and F.alertPreview then
@@ -128,6 +148,12 @@ function F.StepAlertLook(kind, field, dir)
     local frame = FrameFor(kind)
     if frame then
         F.ApplyAlertLook(kind, frame)
+    end
+    if kind == "countdown" and F.PlaceCountdownHolder then
+        F.PlaceCountdownHolder()
+    end
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
     end
 end
 
@@ -165,6 +191,9 @@ function F.ResetAlertLook()
     -- N4: a showing countdown row re-places as soon as countdownPos is cleared.
     if F.PlaceCountdownHolder then
         F.PlaceCountdownHolder()
+    end
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
     end
 end
 
@@ -333,6 +362,9 @@ function F.OpenAlertPreview()
         F.ClearAllReadyPending()
     end
     F.alertPreview = true
+    if F.HideOocBoxes then
+        F.HideOocBoxes()
+    end
     if previewWatch.RegisterEvent then
         previewWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
     end
@@ -397,6 +429,9 @@ local function ClosePreviewFrames()
     if F.RefreshFlashPanel then
         F.RefreshFlashPanel()
     end
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
 end
 
 function F.SaveAlertPreview()
@@ -433,6 +468,9 @@ function F.CancelAlertPreview()
     end
     if F.PlaceCountdownHolder then
         F.PlaceCountdownHolder()
+    end
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
     end
     return true
 end

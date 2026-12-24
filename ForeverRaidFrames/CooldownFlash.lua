@@ -1,4 +1,6 @@
--- ForeverRaidFrames 0.6.18 — cooldown-ready flash (paladin).
+-- ForeverRaidFrames 0.6.19 — cooldown-ready flash (paladin).
+-- 0.6.19: Show boxes out of combat, independent On CD size/opacity, and
+-- separate On CD / Avail picks per spell.
 -- 0.6.18: a ready flash can stay up until the spell is used (default On).
 -- 0.6.17: each tracked spell can play an optional ready sound (default Off).
 -- When a cooldown you picked becomes ready, the spell's icon and name flash in
@@ -117,7 +119,25 @@ function F.FlashDB()
     elseif db.flash.stayUntilUsed ~= false then
         db.flash.stayUntilUsed = true
     end
+    if F.NormalizeFlashBoxes then
+        F.NormalizeFlashBoxes(db.flash)
+    elseif db.flash.showBoxesOoc ~= true then
+        db.flash.showBoxesOoc = false
+    end
+    if F.NormalizeFlashSpellPicks then
+        F.NormalizeFlashSpellPicks(db.flash)
+    end
     return db.flash
+end
+
+-- 0.6.19: missing showBoxesOoc is Off. Only a saved true turns it on.
+function F.NormalizeFlashBoxes(fdb)
+    if type(fdb) ~= "table" then
+        return
+    end
+    if fdb.showBoxesOoc ~= true then
+        fdb.showBoxesOoc = false
+    end
 end
 
 -- 0.6.18: missing stayUntilUsed is On. Only a saved false turns it off.
@@ -318,22 +338,146 @@ function F.SetFlashStayUntilUsed(on)
     end
 end
 
-function F.FlashSpellOn(key)
+function F.FlashShowBoxesOoc()
     local fdb = F.FlashDB()
     if not fdb then
         return false
     end
-    local v = fdb.spells[key]
-    if v ~= nil then
-        return v == true
+    return fdb.showBoxesOoc == true
+end
+
+function F.SetFlashShowBoxesOoc(on)
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
     end
+    fdb.showBoxesOoc = on and true or false
+    F.Save()
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
+    if F.RefreshFlashPanel then
+        F.RefreshFlashPanel()
+    end
+    if F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    end
+end
+
+local function SpellDefaultOn(key)
     local list = F.FlashList() or {}
     for i = 1, #list do
         if list[i].key == key then
             return list[i].on == true
         end
     end
+    -- FlashList is empty until the player class is known. Paladin defaults
+    -- still apply so a save can migrate before the first class read.
+    local pal = F.FLASH_SPELLS and F.FLASH_SPELLS.PALADIN or {}
+    for i = 1, #pal do
+        if pal[i].key == key then
+            return pal[i].on == true
+        end
+    end
     return false
+end
+
+-- 0.6.19: a legacy boolean fdb.spells[key] fills both On CD and Avail when
+-- the new tables have no entry for that key.
+function F.NormalizeFlashSpellPicks(fdb)
+    if type(fdb) ~= "table" then
+        return
+    end
+    if type(fdb.spells) ~= "table" then
+        fdb.spells = {}
+    end
+    if type(fdb.spellCd) ~= "table" then
+        fdb.spellCd = {}
+    end
+    if type(fdb.spellAvail) ~= "table" then
+        fdb.spellAvail = {}
+    end
+    -- Keep missing keys missing so a later legacy fdb.spells[key] write still
+    -- fills both On CD and Avail. Only coerce values that are already saved.
+    for key, value in pairs(fdb.spellCd) do
+        if type(key) ~= "string" then
+            fdb.spellCd[key] = nil
+        else
+            fdb.spellCd[key] = value == true
+        end
+    end
+    for key, value in pairs(fdb.spellAvail) do
+        if type(key) ~= "string" then
+            fdb.spellAvail[key] = nil
+        else
+            fdb.spellAvail[key] = value == true
+        end
+    end
+end
+
+local function SpellPickOn(tableName, key)
+    local fdb = F.FlashDB()
+    if not fdb or type(key) ~= "string" then
+        return false
+    end
+    local picks = fdb[tableName]
+    if type(picks) == "table" and picks[key] ~= nil then
+        return picks[key] == true
+    end
+    local legacy = fdb.spells and fdb.spells[key]
+    if legacy ~= nil then
+        return legacy == true
+    end
+    return SpellDefaultOn(key)
+end
+
+function F.FlashSpellCdOn(key)
+    return SpellPickOn("spellCd", key)
+end
+
+function F.FlashSpellAvailOn(key)
+    return SpellPickOn("spellAvail", key)
+end
+
+-- True if either On CD or Avail is enabled, so older callers stay clean.
+function F.FlashSpellOn(key)
+    return F.FlashSpellCdOn(key) or F.FlashSpellAvailOn(key)
+end
+
+local function WriteSpellPicks(key, cdOn, availOn)
+    local fdb = F.FlashDB()
+    if not fdb or type(key) ~= "string" then
+        return
+    end
+    if type(fdb.spellCd) ~= "table" then
+        fdb.spellCd = {}
+    end
+    if type(fdb.spellAvail) ~= "table" then
+        fdb.spellAvail = {}
+    end
+    fdb.spellCd[key] = cdOn and true or false
+    fdb.spellAvail[key] = availOn and true or false
+    fdb.spells[key] = (cdOn or availOn) and true or false
+end
+
+function F.SetFlashSpellCd(key, on)
+    WriteSpellPicks(key, on and true or false, F.FlashSpellAvailOn(key))
+    F.Save()
+    state[key] = nil
+    if not on then
+        F.HideSpellCountdown(key)
+    end
+    F.ScanCooldowns(true)
+end
+
+function F.SetFlashSpellAvail(key, on)
+    WriteSpellPicks(key, F.FlashSpellCdOn(key), on and true or false)
+    F.Save()
+    state[key] = nil
+    if not on and F.ClearReadyPendingKey then
+        F.ClearReadyPendingKey(key)
+    end
+    F.ScanCooldowns(true)
 end
 
 local function IsKnown(id)
@@ -567,6 +711,17 @@ function F.ShowFlash(name, icon, stay)
         return -- the preview is open: leave the sample alone
     end
     local f = EnsureFlash()
+    if f.SetHitRectInsets then
+        f:SetHitRectInsets(82, 82, 0, 40)
+    end
+    if f.oocTag then
+        f.oocTag:Hide()
+    end
+    if f.oocBorder then
+        for i = 1, #f.oocBorder do
+            f.oocBorder[i]:Hide()
+        end
+    end
     local look = F.ApplyAlertLook and F.ApplyAlertLook("flash", f) or 1
     if icon then
         f.icon:SetTexture(icon)
@@ -823,6 +978,10 @@ function F.ScanCooldowns(silent)
         return
     end
     local inCombat = InCombat()
+    if inCombat and flash and flash.oocTag and flash.oocTag.IsShown and flash.oocTag:IsShown()
+        and F.HideOocBoxes then
+        F.HideOocBoxes()
+    end
     if not inCombat then
         silent = true
         F.ClearAllReadyPending()
@@ -832,7 +991,9 @@ function F.ScanCooldowns(silent)
     for i = 1, #list do
         local def = list[i]
         local r = F.flashResolved[def.key]
-        if r and r.known and F.FlashSpellOn(def.key) then
+        local cdOn = F.FlashSpellCdOn(def.key)
+        local availOn = F.FlashSpellAvailOn(def.key)
+        if r and r.known and (cdOn or availOn) then
             local before = state[def.key]
             local raw = ReadState(r.id)
             local now = SettleState(raw, before)
@@ -841,14 +1002,16 @@ function F.ScanCooldowns(silent)
             end
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
-                    if F.FlashStayUntilUsed() then
-                        F.AddReadyPending(def.key)
-                        F.ShowMostRecentReadyPending()
-                    else
-                        F.ShowFlash(r.name, r.icon)
-                    end
-                    if not F.alertPreview then
-                        F.PlayFlashSpellSound(def.key)
+                    if availOn then
+                        if F.FlashStayUntilUsed() then
+                            F.AddReadyPending(def.key)
+                            F.ShowMostRecentReadyPending()
+                        else
+                            F.ShowFlash(r.name, r.icon)
+                        end
+                        if not F.alertPreview then
+                            F.PlayFlashSpellSound(def.key)
+                        end
                     end
                 end
                 state[def.key] = now
@@ -858,13 +1021,16 @@ function F.ScanCooldowns(silent)
                 if F.ReadyPendingHas(def.key) then
                     F.ClearReadyPendingKey(def.key)
                 end
-                if inCombat and F.FlashCountdownOn() and not F.alertPreview then
+                if inCombat and F.FlashCountdownOn() and cdOn and not F.alertPreview then
                     F.ShowSpellCountdown(def.key, r, now)
                 else
                     F.HideSpellCountdown(def.key)
                 end
             else
                 F.HideSpellCountdown(def.key)
+            end
+            if not availOn and F.ReadyPendingHas(def.key) then
+                F.ClearReadyPendingKey(def.key)
             end
         else
             state[def.key] = nil
@@ -876,6 +1042,9 @@ function F.ScanCooldowns(silent)
     end
     if not inCombat then
         F.HideLiveCountdowns()
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
     end
     -- Some clients send no event when a cooldown ends: poll only in combat
     -- while waiting. Out of combat nothing pops, so there is nothing to poll.
@@ -1492,6 +1661,7 @@ local function EnsureHolder()
     ArmCountdownDrag(holder)
     return holder
 end
+F.EnsureCountdownHolder = EnsureHolder
 
 local function SaveCountdownPlace(frame)
     local p, rp, px, py
@@ -1513,6 +1683,7 @@ local function SaveCountdownPlace(frame)
         F.Save()
     end
 end
+F.SaveCountdownPlace = SaveCountdownPlace
 
 ArmCountdownDrag = function(frame)
     if not frame then
@@ -1614,11 +1785,11 @@ end
 local function PlaceCountdownHolder()
     local h = EnsureHolder()
     local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
-    local t = F.AlertLook and F.AlertLook("flash")
     if flashFrame and F.ApplyAlertLook then
         F.ApplyAlertLook("flash", flashFrame)
-        t = F.AlertLook and F.AlertLook("flash") or t
     end
+    -- 0.6.19: the On CD box has its own scale and opacity.
+    local t = F.AlertLook and F.AlertLook("countdown")
     if h.SetScale and t then
         h:SetScale(t.scale or 1)
     end
@@ -2252,6 +2423,9 @@ flashEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
         if F.alertPreview and F.CancelAlertPreview then
             F.CancelAlertPreview()
         end
+        if F.HideOocBoxes then
+            F.HideOocBoxes()
+        end
         -- Quiet read at the combat edge, so a cooldown that ended out of
         -- combat does not flash as the fight starts.
         F.ClearAllReadyPending()
@@ -2272,6 +2446,9 @@ flashEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
         if F.ScanProcs then
             F.ScanProcs()
         end
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
+        end
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
@@ -2288,6 +2465,9 @@ flashEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
         end
         if F.ScanProcs then
             F.ScanProcs()
+        end
+        if F.RefreshOocBoxes then
+            F.RefreshOocBoxes()
         end
         return
     end
@@ -2328,17 +2508,171 @@ function F.SetFlashSpell(key, on)
     if not fdb then
         return
     end
-    fdb.spells[key] = on and true or false
+    WriteSpellPicks(key, on and true or false, on and true or false)
     F.Save()
     state[key] = nil
     if not on and F.ClearReadyPendingKey then
         F.ClearReadyPendingKey(key)
     end
+    if not on then
+        F.HideSpellCountdown(key)
+    end
     F.ScanCooldowns(true)
 end
 
+-- ---------------------------------------------------------------- out of combat boxes (0.6.19)
+local FLASH_HIT_LIVE = { 82, 82, 0, 40 }
+
+local function PaintOocBorder(frame, on)
+    if not frame then
+        return
+    end
+    if on and not frame.oocBorder then
+        local t = {}
+        for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+            local tex = frame:CreateTexture(nil, "BORDER")
+            if side == "TOP" or side == "BOTTOM" then
+                tex:SetPoint(side .. "LEFT", frame, side .. "LEFT", -4, 0)
+                tex:SetPoint(side .. "RIGHT", frame, side .. "RIGHT", 4, 0)
+                tex:SetHeight(2)
+            else
+                tex:SetPoint("TOP" .. side, frame, "TOP" .. side, 0, 4)
+                tex:SetPoint("BOTTOM" .. side, frame, "BOTTOM" .. side, 0, -4)
+                tex:SetWidth(2)
+            end
+            tex:SetColorTexture(0.95, 0.82, 0.28, 0.95)
+            t[i] = tex
+        end
+        frame.oocBorder = t
+    end
+    if frame.oocBorder then
+        for i = 1, #frame.oocBorder do
+            if on then
+                frame.oocBorder[i]:Show()
+            else
+                frame.oocBorder[i]:Hide()
+            end
+        end
+    end
+end
+
+local function OocTag(frame, text)
+    if not frame then
+        return
+    end
+    if not frame.oocTag then
+        local fs = frame:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall or GameFontNormal)
+        fs:SetPoint("BOTTOM", frame, "TOP", 0, 6)
+        frame.oocTag = fs
+    end
+    frame.oocTag:SetText(text or "")
+    frame.oocTag:Show()
+end
+
+local function HideOocTag(frame)
+    if frame and frame.oocTag then
+        frame.oocTag:Hide()
+    end
+    PaintOocBorder(frame, false)
+end
+
+function F.OocBoxesWanted()
+    if not F.FlashShowBoxesOoc() then
+        return false
+    end
+    if F.alertPreview then
+        return false
+    end
+    if InCombat() then
+        return false
+    end
+    return true
+end
+
+function F.HideOocBoxes()
+    local f = flash
+    if f then
+        HideOocTag(f)
+        if f.SetHitRectInsets then
+            f:SetHitRectInsets(FLASH_HIT_LIVE[1], FLASH_HIT_LIVE[2], FLASH_HIT_LIVE[3], FLASH_HIT_LIVE[4])
+        end
+        if not F.alertPreview and not flashStayKey then
+            f:Hide()
+        end
+    end
+    if holder then
+        HideOocTag(holder)
+    end
+    if cdRows.__ooc1 or cdRows.__ooc2 then
+        cdRows.__ooc1 = nil
+        cdRows.__ooc2 = nil
+        if not F.alertPreview then
+            RelayoutCountdowns()
+        end
+    end
+    if F.HideBossOocBoxes then
+        F.HideBossOocBoxes()
+    end
+end
+
+function F.ShowOocBoxes()
+    if not F.OocBoxesWanted() then
+        F.HideOocBoxes()
+        return
+    end
+    local f = EnsureFlash()
+    local a = F.ApplyAlertLook and F.ApplyAlertLook("flash", f) or 1
+    if f.SetHitRectInsets then
+        -- The OOC placeholder is easy to drag; live combat keeps the icon inset.
+        f:SetHitRectInsets(0, 0, 0, 0)
+    end
+    if f.text then
+        f.text:SetText("Holy Shock ready")
+    end
+    if f.icon then
+        f.icon:SetTexture(135928)
+        f.icon:Show()
+    end
+    f:SetAlpha(a)
+    OocTag(f, "Available — drag to move")
+    PaintOocBorder(f, true)
+    f:Show()
+    cdRows.__ooc1 = { preview = true, test = true, name = "Holy Shock", icon = 135928, text = "6" }
+    cdRows.__ooc2 = { preview = true, test = true, name = "Divine Favor", icon = 135915, text = "45" }
+    RelayoutCountdowns()
+    local h = EnsureHolder()
+    OocTag(h, "On CD — drag to move")
+    PaintOocBorder(h, true)
+    PlaceCountdownHolder()
+    h:Show()
+    if F.ShowBossOocBoxes then
+        F.ShowBossOocBoxes()
+    end
+end
+
+function F.RefreshOocBoxes()
+    if F.OocBoxesWanted() then
+        F.ShowOocBoxes()
+    else
+        F.HideOocBoxes()
+    end
+end
+
+local oocWatch = CreateFrame("Frame", "ForeverRaidFramesOocBoxWatch", UIParent)
+oocWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+oocWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+oocWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+oocWatch:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        F.HideOocBoxes()
+        return
+    end
+    F.RefreshOocBoxes()
+end)
+
 -- ---------------------------------------------------------------- panel
-local panel, panelRows, procRows, masterBtn, countdownBtn, stayBtn, lookValues, moveBtn
+local panel, panelRows, procRows, masterBtn, countdownBtn, stayBtn, oocBtn, lookValues, moveBtn
 local function SetCheck(btn, on)
     if btn and btn.check then
         btn.check:SetText(on and "X" or "")
@@ -2353,13 +2687,21 @@ local function RefreshPanel()
     SetCheck(masterBtn, fdb and fdb.enabled == true)
     SetCheck(countdownBtn, F.FlashCountdownOn())
     SetCheck(stayBtn, F.FlashStayUntilUsed())
+    SetCheck(oocBtn, F.FlashShowBoxesOoc())
     local list = F.FlashList() or {}
     for i = 1, #panelRows do
         local row = panelRows[i]
         local def = list[i]
         if def then
             local r = F.flashResolved[def.key]
-            SetCheck(row, F.FlashSpellOn(def.key))
+            if row.cdBtn then
+                SetCheck(row.cdBtn, F.FlashSpellCdOn(def.key))
+                row.cdBtn:Show()
+            end
+            if row.availBtn then
+                SetCheck(row.availBtn, F.FlashSpellAvailOn(def.key))
+                row.availBtn:Show()
+            end
             row.label:SetText(def.name)
             if r and r.known then
                 row.label:SetTextColor(0.92, 0.92, 0.88, 1)
@@ -2375,6 +2717,12 @@ local function RefreshPanel()
             end
             row:Show()
         else
+            if row.cdBtn then
+                row.cdBtn:Hide()
+            end
+            if row.availBtn then
+                row.availBtn:Hide()
+            end
             if row.soundBtn then
                 row.soundBtn:Hide()
             end
@@ -2385,10 +2733,21 @@ local function RefreshPanel()
         end
     end
     for kind, v in pairs(lookValues or {}) do
-        local t = F.AlertLook and F.AlertLook(kind)
-        if t then
-            v.size:SetText(tostring(math.floor(t.scale * 100 + 0.5)) .. "%")
-            v.alpha:SetText(tostring(math.floor(t.alpha * 100 + 0.5)) .. "%")
+        local scale, alpha
+        if kind == "boss" then
+            local b = F.BossDB and F.BossDB()
+            scale = b and b.scale or 1
+            alpha = b and b.opacity or 1
+        else
+            local t = F.AlertLook and F.AlertLook(kind)
+            scale = t and t.scale
+            alpha = t and t.alpha
+        end
+        if scale then
+            v.size:SetText(tostring(math.floor(scale * 100 + 0.5)) .. "%")
+        end
+        if alpha then
+            v.alpha:SetText(tostring(math.floor(alpha * 100 + 0.5)) .. "%")
         end
     end
     if moveBtn and moveBtn.label then
@@ -2516,6 +2875,10 @@ local function BuildPanel()
         F.SetFlashStayUntilUsed(not F.FlashStayUntilUsed())
         RefreshPanel()
     end)
+    oocBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashOoc", r.showBoxesOoc, r.showBoxesOoc.label, function()
+        F.SetFlashShowBoxesOoc(not F.FlashShowBoxesOoc())
+        RefreshPanel()
+    end)
 
     local function Header(rect, text)
         local fs = panel:CreateFontString(nil, "OVERLAY")
@@ -2526,7 +2889,7 @@ local function BuildPanel()
         fs:SetTextColor(0.93, 0.78, 0.35, 1)
         fs:SetText(text)
     end
-    Header(r.cdHeader, "Flash when ready")
+    Header(r.cdHeader, "On CD and Available")
     Header(r.procHeader, "Show while the proc is on you")
 
     procRows = {}
@@ -2555,11 +2918,30 @@ local function BuildPanel()
         return b
     end
 
+    local function MakeNameRow(name, rect, label)
+        local row = CreateFrame("Frame", name, panel)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+        row:SetSize(rect.w, rect.h)
+        local fs = row:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontNormal)
+        fs:SetPoint("LEFT", row, "LEFT", 0, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetText(label or "")
+        row.label = fs
+        return row
+    end
+
     panelRows = {}
     for i = 1, #list do
         local key = list[i].key
-        panelRows[i] = MakeCheckRow(panel, "ForeverRaidFramesFlashSpell" .. i, r.rows[i], list[i].name, function()
-            F.SetFlashSpell(key, not F.FlashSpellOn(key))
+        panelRows[i] = MakeNameRow("ForeverRaidFramesFlashSpell" .. i, r.rows[i], list[i].name)
+        panelRows[i].cdBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashSpellCd" .. i, r.cdChecks[i], r.cdChecks[i].label, function()
+            F.SetFlashSpellCd(key, not F.FlashSpellCdOn(key))
+            RefreshPanel()
+        end)
+        panelRows[i].availBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashSpellAvail" .. i, r.availChecks[i], r.availChecks[i].label, function()
+            F.SetFlashSpellAvail(key, not F.FlashSpellAvailOn(key))
             RefreshPanel()
         end)
         panelRows[i].soundBtn = SoundChip("ForeverRaidFramesFlashSound" .. i, r.soundBtns[i], "Sound: Off", function()
@@ -2600,19 +2982,27 @@ local function BuildPanel()
         return fs
     end
     lookValues = {}
-    for i, kind in ipairs(F.ALERT_KINDS or {}) do
+    local lookPlan = L.FLASH_LOOK_ROWS or {}
+    for i = 1, #lookPlan do
+        local kind = lookPlan[i].kind
         local lr = r.lookRows[i]
         local lab = panel:CreateFontString(nil, "OVERLAY")
         lab:SetFontObject(GameFontNormalSmall)
         lab:SetJustifyH("LEFT")
         lab:SetPoint("TOPLEFT", panel, "TOPLEFT", lr.label.x, -lr.label.y)
         lab:SetSize(lr.label.w, lr.label.h)
-        lab:SetText(F.ALERT_LABELS[kind])
+        lab:SetText(lookPlan[i].label)
         local sv, av = Value(lr.sizeValue), Value(lr.alphaValue)
         lookValues[kind] = { size = sv, alpha = av }
         local function step(field, dir)
             return function()
-                F.StepAlertLook(kind, field, dir)
+                if kind == "boss" then
+                    if F.StepBossLook then
+                        F.StepBossLook(field, dir)
+                    end
+                else
+                    F.StepAlertLook(kind, field, dir)
+                end
                 RefreshPanel()
             end
         end
@@ -2679,8 +3069,8 @@ local function BuildPanel()
     help:SetWordWrap(true)
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
-    help:SetText("Only in combat, in a party or raid. Drag any alert at any time. "
-        .. "Each spell sound starts Off. Gray spells are not known. Saved per character.")
+    help:SetText("Live alerts show in combat, in a party or raid. Show boxes out of combat to place them. "
+        .. "Each spell has On CD and Avail. Gray spells are not known. Saved per character.")
 
     -- The slash commands that open this window and drive its buttons, always visible.
     local slash = panel:CreateFontString(nil, "OVERLAY")
@@ -2721,6 +3111,9 @@ function F.OpenFlashPanel(action)
     BuildPanel()
     RefreshPanel()
     panel:Show()
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
     if action == "move" or action == "preview" then
         if F.OpenAlertPreview then
             F.OpenAlertPreview()
