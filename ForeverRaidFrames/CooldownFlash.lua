@@ -357,6 +357,13 @@ local function StopFade()
     end
     if flash then
         flash:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(flash, function(self)
+                if F.SaveLiveAlertPlace then
+                    F.SaveLiveAlertPlace("flash", self, 0)
+                end
+            end)
+        end
         flash:Hide()
     end
 end
@@ -1188,6 +1195,11 @@ ArmCountdownDrag = function(frame)
             h.isDragging = false
             SaveCountdownPlace(h)
         end)
+        frame:SetScript("OnHide", function()
+            if h.isDragging == true and F.FinishAlertDrag then
+                F.FinishAlertDrag(h, SaveCountdownPlace)
+            end
+        end)
     end
 end
 
@@ -1449,6 +1461,11 @@ local function RelayoutCountdowns()
     end
     if #keys == 0 then
         h:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(h, SaveCountdownPlace)
+        else
+            h.isDragging = false
+        end
         h:Hide()
         return
     end
@@ -1585,7 +1602,11 @@ function F.HideAllCountdowns()
     layoutSig = nil
     if holder then
         holder:SetScript("OnUpdate", nil)
-        holder.isDragging = false
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(holder, SaveCountdownPlace)
+        else
+            holder.isDragging = false
+        end
         if holder.previewTag then
             holder.previewTag:Hide()
         end

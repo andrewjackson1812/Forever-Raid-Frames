@@ -34,6 +34,10 @@ local function widget(kind)
                 self._shown = true
             elseif key == "Hide" then
                 self._shown = false
+                local hide = self._scripts.OnHide
+                if type(hide) == "function" then
+                    hide(self)
+                end
             elseif key == "IsShown" or key == "IsVisible" then
                 return self._shown == true
             elseif key == "SetText" then
@@ -358,6 +362,95 @@ F.InitDB()
 check(F.SavedAlertLook("flash").x == 55 and F.SavedAlertLook("flash").y == 95, "flash place survives reload")
 check(F.SavedAlertLook("proc").x == -15 and F.SavedAlertLook("proc").y == 210, "proc place survives reload")
 check(F.db.flash.look.countdownPos and F.db.flash.look.countdownPos.x == 18, "countdown place survives reload")
+
+-- Hide while dragging must stop the move and clear isDragging.
+local function startDrag(frame)
+    frame:GetScript("OnDragStart")(frame)
+    check(frame.isDragging == true, (frame._name or "?") .. " is dragging before hide")
+    check(frame._moving == true, (frame._name or "?") .. " is moving before hide")
+end
+
+_G.__lock = true
+F.ShowFlash("Holy Shock", 135928)
+flash = _G.ForeverRaidFramesCooldownFlash
+flash:SetPoint("CENTER", _G.UIParent, "CENTER", 70, 88)
+startDrag(flash)
+F.StopCooldownFlash()
+check(flash.isDragging ~= true, "flash hide mid-drag clears isDragging")
+check(flash._moving ~= true, "flash hide mid-drag calls StopMovingOrSizing")
+check(F.SavedAlertLook("flash").x == 70 and F.SavedAlertLook("flash").y == 88, "flash hide mid-drag saves the place")
+F.ShowFlash("Holy Shock", 135928)
+check(flash.isDragging ~= true, "next flash show is not stuck dragging")
+local _, _, _, sfx, sfy = flash:GetPoint()
+check(sfx == 70 and sfy == 88, "next flash show uses the saved place")
+
+F.TestProcPopup()
+proc = _G.ForeverRaidFramesProcAlert
+proc:SetPoint("CENTER", _G.UIParent, "CENTER", -33, 177)
+startDrag(proc)
+F.StopProcAlerts()
+check(proc.isDragging ~= true, "proc hide mid-drag clears isDragging")
+check(proc._moving ~= true, "proc hide mid-drag calls StopMovingOrSizing")
+check(F.SavedAlertLook("proc").x == -33 and F.SavedAlertLook("proc").y == 177, "proc hide mid-drag saves the place")
+F.TestProcPopup()
+check(proc.isDragging ~= true, "next proc show is not stuck dragging")
+
+F.ShowTestCountdown()
+counts = _G.ForeverRaidFramesCdCounts
+slot = _G.ForeverRaidFramesCdCount1
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 21, 44)
+slot:GetScript("OnDragStart")(slot)
+check(counts.isDragging == true, "countdown slot drag marks the holder dragging")
+F.HideAllCountdowns()
+check(counts.isDragging ~= true, "countdown hide mid-drag clears isDragging")
+check(counts._moving ~= true, "countdown hide mid-drag calls StopMovingOrSizing")
+check(F.db.flash.look.countdownPos and F.db.flash.look.countdownPos.x == 21, "countdown hide mid-drag saves the place")
+F.ShowTestCountdown()
+check(counts.isDragging ~= true, "next countdown show is not stuck dragging")
+
+F.ShowTestCountdown()
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 25, 48)
+counts:GetScript("OnDragStart")(counts)
+F.HideSpellCountdown("__test")
+check(counts.isDragging ~= true, "empty countdown relayout clears isDragging")
+check(counts._moving ~= true, "empty countdown relayout calls StopMovingOrSizing")
+
+F.SetBossEmotes(true)
+F.BossTestEmote()
+banner = _G.ForeverRaidFramesBossBanner
+banner:SetPoint("CENTER", _G.UIParent, "BOTTOMLEFT", 420, 720)
+banner._cx, banner._cy = 420, 720
+startDrag(banner)
+F.BossHideAll()
+check(banner.isDragging ~= true, "boss alert hide mid-drag clears isDragging")
+check(banner._moving ~= true, "boss alert hide mid-drag calls StopMovingOrSizing")
+
+F.SetBossDebuffs(true)
+F.BossTestDebuffs()
+debuffs = _G.ForeverRaidFramesBossDebuffs
+debuffs._cx, debuffs._cy = 210, 410
+startDrag(debuffs)
+F.ResetBossAlert()
+check(debuffs.isDragging ~= true, "debuff strip hide mid-drag clears isDragging")
+check(debuffs._moving ~= true, "debuff strip hide mid-drag calls StopMovingOrSizing")
+
+F.RangePaint({ boss = { { label = "Target", band = "in8" } } })
+range = _G.ForeverRaidFramesRangeIndicator
+range:SetPoint("CENTER", _G.UIParent, "CENTER", 9, 161)
+startDrag(range)
+F.RangePaint({})
+check(range.isDragging ~= true, "range empty paint hide mid-drag clears isDragging")
+check(range._moving ~= true, "range empty paint hide mid-drag calls StopMovingOrSizing")
+check(F.RangeDB().pos and F.RangeDB().pos.x == 9, "range hide mid-drag saves the place")
+F.RangePaint({ boss = { { label = "Target", band = "in8" } } })
+check(range.isDragging ~= true, "next range show is not stuck dragging")
+startDrag(range)
+F.RangeApply()
+-- RangeApply with boss on but no units stops the ticker and hides.
+if range:IsShown() ~= true then
+    check(range.isDragging ~= true, "range stop hide mid-drag clears isDragging")
+    check(range._moving ~= true, "range stop hide mid-drag calls StopMovingOrSizing")
+end
 
 -- Source scan: no protected APIs on the alert drag path.
 local function scan(path, banned)

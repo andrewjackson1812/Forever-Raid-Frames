@@ -652,6 +652,12 @@ local function EnsureIndicator()
         self.isDragging = false
         SavePos()
     end)
+    indicator.frfSavePlace = SavePos
+    indicator:SetScript("OnHide", function(self)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(self, SavePos)
+        end
+    end)
     PlaceIndicator()
     indicator:Hide()
     F.rangeIndicator = indicator
@@ -752,6 +758,9 @@ function F.RangePaint(reading)
     local mainText, detailText, playerText, warn, color = F.RangeTexts(reading, r)
     if mainText == "" and playerText == "" then
         if indicator then
+            if F.FinishAlertDrag then
+                F.FinishAlertDrag(indicator, SavePos)
+            end
             indicator:Hide()
         end
         lastWarn = false
@@ -796,6 +805,9 @@ local function StopTicker()
     end
     F.rangeRunning = false
     if indicator then
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(indicator, SavePos)
+        end
         indicator:Hide()
     end
     lastWarn = false

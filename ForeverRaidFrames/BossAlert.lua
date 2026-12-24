@@ -526,6 +526,14 @@ local function MakeMovable(f, key, slot)
             PlaceFrame(key, slot)
         end
     end)
+    f.frfSavePlace = function(self)
+        SavePos(key, slot)
+    end
+    f:SetScript("OnHide", function(self)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(self, self.frfSavePlace)
+        end
+    end)
     if slot == 1 then
         MakeGrip(f, key)
     end
@@ -673,6 +681,11 @@ end
 
 local function ResetFrame(f)
     f:SetScript("OnUpdate", nil)
+    if F.FinishAlertDrag then
+        F.FinishAlertDrag(f, function(self)
+            SavePos(self.frfPosKey or "banner", self.frfSlot or 1)
+        end)
+    end
     f:Hide()
     if f.grip then
         f.grip:SetScript("OnUpdate", nil)

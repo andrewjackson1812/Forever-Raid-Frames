@@ -135,6 +135,13 @@ local function HidePopup()
     end
     if popup then
         popup:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(popup, function(self)
+                if F.SaveLiveAlertPlace then
+                    F.SaveLiveAlertPlace("proc", self, 0)
+                end
+            end)
+        end
         popup:Hide()
     end
     F.procShown = nil

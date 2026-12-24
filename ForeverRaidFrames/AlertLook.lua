@@ -294,6 +294,9 @@ local function Disarm(frame)
         return
     end
     HidePreviewTag(frame)
+    if F.FinishAlertDrag then
+        F.FinishAlertDrag(frame)
+    end
     frame:Hide()
 end
 

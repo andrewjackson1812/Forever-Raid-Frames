@@ -566,6 +566,35 @@ function F.ArmAlertDrag(frame, saveFn)
             F.Save()
         end
     end)
+    frame.frfSavePlace = saveFn
+    frame:SetScript("OnHide", function(self)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(self, self.frfSavePlace)
+        end
+    end)
+end
+
+-- If an alert hides mid-drag, stop the move, save the place, and clear the flag
+-- so the next Show cannot stay stuck in a dragging state.
+function F.FinishAlertDrag(frame, saveFn)
+    if not frame then
+        return
+    end
+    if frame.isDragging == true then
+        if frame.StopMovingOrSizing then
+            frame:StopMovingOrSizing()
+        end
+        frame.isDragging = false
+        local saver = saveFn or frame.frfSavePlace
+        if type(saver) == "function" then
+            saver(frame)
+        end
+        if F.Save then
+            F.Save()
+        end
+    else
+        frame.isDragging = false
+    end
 end
 
 function F.SetFrameSize(size)
