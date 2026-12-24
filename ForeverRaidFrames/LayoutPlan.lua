@@ -946,6 +946,8 @@ function L.SettingsRects()
         bossChip = { name = "bossChip", x = 408, y = 328, w = 180, h = 26, label = "Boss alerts..." },
         -- 0.6.15: opens the Range checks window (right of Ret rotation helper...).
         rangeChip = { name = "rangeChip", x = 596, y = 404, w = 144, h = 26, label = "Range checks..." },
+        -- 0.6.20: opens the Raid Debuff Focus window.
+        debuffChip = { name = "debuffChip", x = 596, y = 328, w = 144, h = 26, label = "Raid debuffs..." },
         -- 0.5.0: Pinned only, under the help text (the window grows to 586).
         pinnedOnly = { name = "pinnedOnly", x = 20, y = 548, w = 380, h = 26, label = "Pinned only (hide full raid)" },
         clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
@@ -1014,6 +1016,7 @@ L.COMMANDS = {
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
     { "/frf range, range options", "every range reading in chat; Range checks window" },
+    { "/frf debuffs", "Raid Debuff Focus window (off by default)" },
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }

@@ -239,6 +239,11 @@ local function Build()
         if rp and rp:IsShown() then
             rp:Hide()
         end
+        -- 0.6.20: the Raid Debuff Focus options close with it too.
+        local dp = F.raidDebuffPanel
+        if dp and dp:IsShown() then
+            dp:Hide()
+        end
     end)
     F.settingsClose = closeBtn
 
@@ -573,6 +578,14 @@ local function Build()
         end
     end)
     Place(rangeChip, r.rangeChip)
+
+    -- 0.6.20: Raid Debuff Focus window.
+    local debuffChip = MakeChip(win, "ForeverRaidFramesDebuffOpen", r.debuffChip.label, function()
+        if F.ToggleRaidDebuffPanel then
+            F.ToggleRaidDebuffPanel()
+        end
+    end)
+    Place(debuffChip, r.debuffChip)
 
     -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames).
     pinnedBtn = CreateFrame("Button", "ForeverRaidFramesPinnedOnly", win)

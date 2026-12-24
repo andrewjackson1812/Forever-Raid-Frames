@@ -1,10 +1,19 @@
-# ForeverRaidFrames 0.6.19: handoff notes
+# ForeverRaidFrames 0.6.20: handoff notes
 
 Updated Dec 24, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.19. TOC `## Version: 0.6.19`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.20. TOC `## Version: 0.6.20`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.6.20** (Raid Debuff Focus) is on branch `cursor/raid-debuff-focus-0620-fffd`, built on `cursor/cd-ooc-boxes-0619-4e7d` 0.6.19 (`247795a`).
 - **0.6.19** (out of combat boxes, On CD look, and spell picks) is on branch `cursor/cd-ooc-boxes-0619-4e7d`, built on `cursor/cd-stay-until-used-975f` 0.6.18.
+
+## 0.6.20 (Raid Debuff Focus)
+- `RaidDebuffData.lua` holds raid tabs, curated boss debuffs, saved-setting normalize, and layout lint (`RD.PanelIssues`, `RD.FocusIssues`).
+- `RaidDebuffFocus.lua` is the runtime: floating window, `/frf debuffs` panel, UNIT_AURA / 0.25 s scan, OOC placeholder, and secret-value fallback.
+- Default `enabled` is false. `showBoxesOoc` is shared with `/frf flash` and `/frf boss`.
+- Scan units: `player` plus `raid1..raid40` or `party1..party4`. Plain `spellId` / `name` match the checked list by id or case-insensitive name. Secret identity never compares; the unit is re-read with `HARMFUL|RAID_IN_COMBAT` and shown through `SetText` / `SetTexture`.
+- Options: enable, Show box out of combat, 9 raid tabs, checklist pages of 16, custom add/remove, Window Size, Max rows, Reset window place, Forever 1.60.1 secret-value note.
+- Tests: `lua5.1 tests/raid_debuff_focus_0620.lua`.
 - **0.6.18** (ready flash stays until used) is on branch `cursor/cd-stay-until-used-975f`, built on `main` 0.6.17.
 - **0.6.17** (optional cooldown ready sounds) was merged to main in pull request #11.
 - **0.6.16** (alerts movable at all times) was merged to main in pull request #10.
@@ -63,8 +72,8 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 ## What the addon does
 Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Since 0.6.15: 8-yard range checks for bosses (target, boss1-boss5) and players, with optional raid frame marks and the /frf range readings (all off by default). Since 0.6.16: every alert frame can be dragged at any time. Since 0.6.17: each cooldown spell can play an optional ready sound (Off by default). Since 0.6.18: the ready flash stays up until the spell is used (Stay until used, default On). Since 0.6.19: Show boxes out of combat, independent On CD size and opacity, and separate On CD / Avail spell picks. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
 
-## File layout (24 files)
-Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, Range, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
+## File layout (26 files)
+Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, RaidDebuffData, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, RaidDebuffFocus, Range, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
 - RetBar.lua, RetPlan.lua: Ret rotation helper.
 - BossAlert.lua, BossPlan.lua: boss cast flash (boss1-boss5, target, focus and, since 0.6.15, boss-like enemy nameplates), stacked casts, boss emotes and whispers, Debuffs on me.
 - Range.lua (0.6.15): boss 8-yard indicator, player 8-yard count and marks, /frf range readings, the Range checks window.
@@ -374,6 +383,7 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.17 | Optional per-spell cooldown ready sounds (default Off) | merged to main in PR #11 |
 | 0.6.18 | Ready flash stays up until the spell is used (Stay until used, default On) | not installed |
 | 0.6.19 | Out of combat boxes, independent On CD look, separate On CD / Avail picks | not installed |
+| 0.6.20 | Raid Debuff Focus window, per-raid debuff checklist, secret-value fallback | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

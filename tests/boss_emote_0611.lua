@@ -207,7 +207,7 @@ end
 check(#issues == 0, "layout plan has zero issues, got " .. tostring(#issues))
 local L = _G.ForeverRaidFrames_Layout
 local slash = L.SlashWindowRects()
-check(slash.window.h <= 600, "slash window stays within 600, got " .. tostring(slash.window.h))
+check(slash.window.h <= 620, "slash window stays within 620, got " .. tostring(slash.window.h))
 
 -- ---------------------------------------------------------------- saved defaults
 F.InitDB()

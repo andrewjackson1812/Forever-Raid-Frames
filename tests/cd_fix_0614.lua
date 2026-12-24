@@ -168,7 +168,7 @@ local function loadAddon()
 end
 
 local F = loadAddon()
-check(F.VERSION == "0.6.19", "version is 0.6.19")
+check(F.VERSION == "0.6.20", "version is 0.6.20")
 
 -- ---------------------------------------------------------------- base cooldowns
 -- WoW Forever values, checked Dec 13, 2026 on Wowhead Forever spell tooltips

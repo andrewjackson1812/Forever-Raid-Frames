@@ -1,6 +1,12 @@
-# Forever Raid Frames 0.6.19
+# Forever Raid Frames 0.6.20
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.20 (Raid Debuff Focus)
+
+`/frf debuffs` opens the Raid Debuff Focus window. It starts Off. Turn on `Enable Raid Debuff Focus window` to track checked boss debuffs on your raid or party (or on you when solo). Each row shows the icon, spell name, `On: <player>`, time left, and a Magic / Curse / Poison / Disease / Boss border. Drag the window to move it. Use `-` / `+` for size (50% to 200%) and max rows (1 to 10). `Show box out of combat` is the same switch as `/frf flash` and `/frf boss`; out of combat it shows a sample box you can drag into place.
+
+Pick a raid tab (Hyjal Summit, Barrow Deeps, Molten Core, Onyxia, BWL, ZG, AQ20, AQ40, Naxx), tick the debuffs you want, and add a custom spell ID or name with `+ Add to Raid`. If Forever hides a spell name or id in combat, the window falls back to Blizzard's raid-in-combat debuff filter and still shows the aura.
 
 ## 0.6.19 (out of combat boxes, On CD look, and spell picks)
 
