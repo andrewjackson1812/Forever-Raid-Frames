@@ -481,15 +481,20 @@ function L.GroupRects(frameSize, rows, strip)
 end
 
 -- 0.2.0 cooldown-flash panel: master toggle, one row per spell, a Test button.
+-- 0.6.17: each spell row also has a sound cycle button and a Test play button.
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
     -- 13 paladin spells in one column make the window taller than 700.
     -- Two columns keep it shorter. "Blessing of Protection" is 23 characters;
-    -- at 7 px plus the checkbox that needs about 185 px, so the wide window
-    -- is 420.
+    -- at 7 px plus the checkbox that needs about 185 px. 0.6.17 adds a sound
+    -- line under each name ("Sound: Bell / Auction" plus Test), so the wide
+    -- window is 460.
     local cols = spellCount > 7 and 2 or 1
-    local w = cols == 2 and 420 or 300
+    local w = cols == 2 and 460 or 320
     local rowH = 24
+    local nameH = 20
+    local soundH = 16
+    local spellPitch = nameH + soundH
     local y = 40
     local master = { name = "master", x = 16, y = y, w = w - 32, h = rowH }
     y = y + rowH + 6
@@ -499,10 +504,13 @@ function L.FlashPanelRects(count, procCount)
     y = y + rowH + 6
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
-    local rows = {}
+    local rows, soundBtns, soundTests = {}, {}, {}
     local spellRows = cols == 2 and math.ceil(spellCount / 2) or spellCount
     local gutter = 12
     local colW = cols == 2 and math.floor((w - 32 - gutter) / 2) or (w - 44)
+    local testW = 36
+    local soundGap = 4
+    local soundW = colW - testW - soundGap
     for i = 1, spellCount do
         local col, row
         if cols == 2 then
@@ -512,9 +520,18 @@ function L.FlashPanelRects(count, procCount)
             col, row = 0, i - 1
         end
         local x = cols == 2 and (16 + col * (colW + gutter)) or 28
-        rows[i] = { name = "row-" .. i, x = x, y = y + row * rowH, w = colW, h = rowH }
+        local cellY = y + row * spellPitch
+        rows[i] = { name = "row-" .. i, x = x, y = cellY, w = colW, h = nameH }
+        soundBtns[i] = {
+            name = "sound-" .. i, x = x, y = cellY + nameH, w = soundW, h = soundH,
+            label = "Sound: Bell / Auction",
+        }
+        soundTests[i] = {
+            name = "soundTest-" .. i, x = x + soundW + soundGap, y = cellY + nameH,
+            w = testW, h = soundH, label = "Play",
+        }
     end
-    y = y + spellRows * rowH + 8
+    y = y + spellRows * spellPitch + 8
     local procHeader = { name = "procHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local procRows = {}
@@ -550,7 +567,7 @@ function L.FlashPanelRects(count, procCount)
     local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
     local help = { name = "help", x = 16, y = y + 32, w = w - 32, h = 36 }
     local slash = { name = "slash", x = 16, y = y + 32 + 36 + 2, w = w - 32, h = 16 }
-    local h = y + 32 + 36 + 2 + 16 + 12
+    local h = y + 32 + 36 + 2 + 16 + 4
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
@@ -559,6 +576,8 @@ function L.FlashPanelRects(count, procCount)
         countdown = countdown,
         cdHeader = cdHeader,
         rows = rows,
+        soundBtns = soundBtns,
+        soundTests = soundTests,
         procHeader = procHeader,
         procRows = procRows,
         lookHeader = lookHeader,
@@ -604,6 +623,12 @@ function L.FlashPanelIssues(count, procCount)
     add(r.slash)
     for i = 1, #(r.rows or {}) do
         add(r.rows[i])
+    end
+    for i = 1, #(r.soundBtns or {}) do
+        add(r.soundBtns[i])
+    end
+    for i = 1, #(r.soundTests or {}) do
+        add(r.soundTests[i])
     end
     for i = 1, #(r.procRows or {}) do
         add(r.procRows[i])
@@ -656,6 +681,12 @@ function L.FlashPanelIssues(count, procCount)
     end
     if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
         issues[#issues + 1] = "clip preview"
+    end
+    for i = 1, #(r.soundBtns or {}) do
+        local btn = r.soundBtns[i]
+        if type(btn.label) == "string" and #btn.label * 7 > btn.w + 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(btn.name)
+        end
     end
     if r.window.h > 700 then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)

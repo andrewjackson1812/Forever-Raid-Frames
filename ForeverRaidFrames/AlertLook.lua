@@ -352,6 +352,9 @@ function F.OpenAlertPreview()
         PreviewTag(flash)
         ArmDrag("flash", flash)
         flash:Show()
+        if F.PreviewFlashSpellSound then
+            F.PreviewFlashSpellSound("holyshock")
+        end
     end
     if proc then
         proc:SetScript("OnUpdate", nil)

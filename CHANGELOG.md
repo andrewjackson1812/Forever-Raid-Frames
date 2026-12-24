@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.17 (optional cooldown ready sounds)
+- Each tracked spell in Cooldown Alerts can play an optional sound when it
+  finishes cooldown and becomes ready. Default is Off for every spell.
+- Choices: Off, Ready Check, Raid Warning, Alarm Clock, Map Ping, Level Up,
+  Bell / Auction, Tell / Whisper. Playback uses `PlaySound(kit, "Master")`
+  in `pcall`, with Classic / Forever 1.60.1 numeric fallbacks.
+- Per-spell sound keys persist in SavedVariables (`db.flash.sounds`) and
+  unknown keys normalize to Off on `/reload` and `InitDB`.
+- The Cooldowns panel shows a `Sound: …` cycle button and a Play button on
+  each spell row. Cycling previews the new sound. Play plays the current
+  sound, or nothing when Off.
+- Ready sounds fire only on a real cooldown-to-ready alert: not on login
+  or reload when the spell is already ready, and not on GCD-only reads.
+  A 1.75 s per-spell gap stops double playback. Live ready sounds stay
+  quiet while alert preview is open.
+- Alarm Clock fallback is `12889`. Sound keys normalize once on `InitDB`.
+- Tests: tests/cd_sound_0617.lua.
+
 ## 0.6.16 (alerts movable at all times)
 - Every alert frame can be dragged with LeftButton whenever it is shown: live
   play, combat, test, and preview. No Unlock step.
@@ -7,6 +25,10 @@
 - Update ticks skip re-anchoring while a frame is being dragged.
 - Reset look, boss Reset, and range Reset place still restore defaults.
 - The raid frames lock does not lock alerts. Boss Resize still shows grips.
+- Claude PR #10 R2: preview Reset look clears `countdownPos`; live Reset look
+  re-places a showing countdown row; flash fade pauses while dragging;
+  flash/proc are armed once; drag stop saves once; `SetDontSavePosition(true)`
+  on armed alerts, including the range indicator.
 - Tests: tests/alerts_movable_0616.lua.
 
 ## 0.6.15 (8-yard range checks for bosses and players)
