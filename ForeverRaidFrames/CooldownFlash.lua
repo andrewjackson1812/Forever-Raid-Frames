@@ -1813,8 +1813,8 @@ function F.ShowPreviewCountdowns()
     ArmCountdownDrag(h)
 end
 
--- state: the state ScanCooldowns just read (N3: no second GetSpellCooldown).
-function F.ShowSpellCountdown(key, resolved, state)
+-- spellState: the state ScanCooldowns just read (N3: no second GetSpellCooldown).
+function F.ShowSpellCountdown(key, resolved, spellState)
     if F.alertPreview or not resolved then
         return
     end
@@ -1836,7 +1836,7 @@ function F.ShowSpellCountdown(key, resolved, state)
     -- when the spell reads ready, or when the clock is past its end and the
     -- state is not cooldown (for example when the state cannot be read).
     local wasLive = row ~= nil and row.live == true and not row.preview and not row.test
-    if state == "ready" or (left <= 0 and not (wasLive and state == "cooldown")) then
+    if spellState == "ready" or (left <= 0 and not (wasLive and spellState == "cooldown")) then
         F.HideSpellCountdown(key)
         return
     end
