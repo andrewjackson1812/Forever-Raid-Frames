@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.15 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.16 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.15"
+F.VERSION = "0.6.16"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -511,6 +511,93 @@ end
 function F.Save()
     if type(F.db) == "table" then
         _G.ForeverRaidFramesDB = F.db
+    end
+end
+
+-- 0.6.16: every alert frame is a plain UIParent frame and can be dragged with
+-- LeftButton at any time (live, test, preview, and in combat). No Unlock step.
+function F.ReadAlertPoint(frame)
+    if not frame or not frame.GetPoint then
+        return nil
+    end
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    local p, pTag = Plain(point)
+    local rp, rpTag = Plain(relPoint)
+    local px, xTag = Plain(x)
+    local py, yTag = Plain(y)
+    if pTag == "ok" and rpTag == "ok" and xTag == "ok" and yTag == "ok"
+        and type(p) == "string" and type(rp) == "string" and type(px) == "number" and type(py) == "number" then
+        return p, rp, px, py
+    end
+    return nil
+end
+
+function F.ArmAlertDrag(frame, saveFn)
+    if not frame then
+        return
+    end
+    if frame.SetMovable then
+        frame:SetMovable(true)
+    end
+    if frame.SetClampedToScreen then
+        frame:SetClampedToScreen(true)
+    end
+    if frame.EnableMouse then
+        frame:EnableMouse(true)
+    end
+    if frame.RegisterForDrag then
+        frame:RegisterForDrag("LeftButton")
+    end
+    -- N3: match the boss frames; the addon saves the place itself.
+    if frame.SetDontSavePosition then
+        frame:SetDontSavePosition(true)
+    end
+    frame:SetScript("OnDragStart", function(self)
+        self.isDragging = true
+        if self.StartMoving then
+            self:StartMoving()
+        end
+    end)
+    frame:SetScript("OnDragStop", function(self)
+        if self.StopMovingOrSizing then
+            self:StopMovingOrSizing()
+        end
+        self.isDragging = false
+        if type(saveFn) == "function" then
+            saveFn(self)
+        elseif F.Save then
+            F.Save()
+        end
+    end)
+    frame.frfSavePlace = saveFn
+    frame:SetScript("OnHide", function(self)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(self, self.frfSavePlace)
+        end
+    end)
+end
+
+-- If an alert hides mid-drag, stop the move, save the place, and clear the flag
+-- so the next Show cannot stay stuck in a dragging state.
+function F.FinishAlertDrag(frame, saveFn)
+    if not frame then
+        return
+    end
+    if frame.isDragging == true then
+        if frame.StopMovingOrSizing then
+            frame:StopMovingOrSizing()
+        end
+        frame.isDragging = false
+        frame.dragSource = nil
+        local saver = saveFn or frame.frfSavePlace
+        if type(saver) == "function" then
+            saver(frame)
+        elseif F.Save then
+            F.Save()
+        end
+    else
+        frame.isDragging = false
+        frame.dragSource = nil
     end
 end
 

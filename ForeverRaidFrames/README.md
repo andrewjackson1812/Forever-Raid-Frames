@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.6.15
+# Forever Raid Frames 0.6.16
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -24,6 +24,12 @@ Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the cooldown flash and of the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
 
+## 0.6.16 (alerts movable at all times)
+
+Every Forever Raid Frames alert can be dragged with the left mouse button whenever it is shown. You do not need to unlock frames first. This works in normal play, in combat, and in test or preview. The new place is saved on this character at once, so it stays after `/reload` or logout.
+
+This covers the cooldown ready flash, the cooldown countdown icons, Infusion of Light and other proc popups, boss cast flashes, boss emotes and whispers, Debuffs on me, and the range indicator. "Reset look", `/frf alerts reset`, boss Reset, and `/frf range reset` still put those places back. The raid frames Lock / Unlock control does not lock alerts. Boss "Resize" still shows the corner grips.
+
 ## 0.6.15 (8-yard range checks for bosses and players)
 
 Two new range checks, both off by default. Open them with "Range checks..." in options or `/frf range options`.
@@ -42,7 +48,7 @@ Limits, plainly:
 - On a restricted map the game can hide whether two units are the same. Then a boss you target and its own nameplate can both be listed in the range box.
 - None of this is tested in game yet. `/frf range` at Onyxia, in and out of combat, will show which readings Forever really gives.
 
-Slash commands: `/frf range` (readings), `/frf range options` (window), `/frf range boss on|off`, `/frf range players on|off`, `/frf range marks on|off`, `/frf range bands on|off`, `/frf range sound on|off`, `/frf range warn show|inside|outside`, `/frf range unlock`, `/frf range lock`, `/frf range reset`.
+Slash commands: `/frf range` (readings), `/frf range options` (window), `/frf range boss on|off`, `/frf range players on|off`, `/frf range marks on|off`, `/frf range bands on|off`, `/frf range sound on|off`, `/frf range warn show|inside|outside`, `/frf range reset`. The indicator is always movable: drag it at any time.
 
 ## 0.6.14 (cooldown countdown fixes)
 
@@ -219,8 +225,8 @@ Holy Shock's countdown now starts from 10 seconds, the WoW Forever cooldown, ins
   is on). Filter:
   Raid/boss (the default; the game's own raid-in-combat list), Crowd control, or
   All debuffs (`/frf boss debuffs raid|cc|all`). "Test Debuff" (or
-  `/frf boss test debuffs`) shows a sample. Move and resize the strip with Unlock,
-  like the cast flash. Off means nothing runs. It works with the raid frames off
+  `/frf boss test debuffs`) shows a sample. Drag the strip at any time. Resize
+  shows the corner grip, like the cast flash. Off means nothing runs. It works with the raid frames off
   and in Pinned only too, and only listens for your own aura changes.
 - Private Auras: some boss debuffs are private; the game shows them only in its
   own frames and never tells addons about them, so this strip cannot show them.
@@ -251,9 +257,10 @@ Holy Shock's countdown now starts from 10 seconds, the WoW Forever cooldown, ins
   and bar). Size 50% to 200% with a live readout, Opacity, Flash (how long it
   pulses, 0.5 to 5 seconds), Pulse on or off, Sound on or off, five color squares
   and "Custom color..." (the game's color picker).
-- "Unlock / Drag & Resize" (or `/frf boss unlock`): drag the flash anywhere and pull
-  its corner grip to resize; the place is saved as a share of the screen, so it
-  stays put when the UI scale changes. "Lock" (or `/frf boss lock`) when done.
+- Drag any boss alert at any time. "Resize" (or `/frf boss unlock`) shows the
+  corner grips so you can pull to resize; the place is saved as a share of the
+  screen, so it stays put when the UI scale changes. "Done resizing" (or
+  `/frf boss lock`) hides the grips. Alerts stay movable after that.
   "Test Flash" (or `/frf boss test`) shows a sample, also out of combat; it never
   posts to chat. "Reset" (or `/frf boss reset`) puts the look and places back.
 - In combat the game hides boss spell names, icons and cast times from addons

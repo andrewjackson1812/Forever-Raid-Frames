@@ -347,6 +347,18 @@ function BP.NormalizeDB(t)
             out.pos[s] = d.pos[s]
         end
     end
+    -- 0.6.16: slots 2 and 3 keep their own place after a drag.
+    for _, style in ipairs(BP.STYLES) do
+        for i = 2, BP.SLOTS do
+            local key = style .. tostring(i)
+            local e = p[key]
+            local fx = type(e) == "table" and Clamp(e.fx, 0, 1)
+            local fy = type(e) == "table" and Clamp(e.fy, 0, 1)
+            if fx and fy then
+                out.pos[key] = { fx = fx, fy = fy }
+            end
+        end
+    end
     out.announce = BP.IsAnnounce(t.announce) and t.announce or "off"
     out.announceText = BP.CleanText(t.announceText)
     out.trash = t.trash == true
@@ -484,7 +496,7 @@ BP.NOTE = "Spell names, icons, cast times, debuffs and boss emotes can be secret
     .. "turn announce off. Boss emotes (off by default) flash raid boss emotes and whispers, not random "
     .. "creature emotes. If a dungeon boss has no boss1-boss5 unit and is not skull level, turn Trash on. "
     .. "Blizzard Private Auras cannot be read by addons."
-BP.UNLOCK_HELP = "Unlock: drag the flash or the debuff strip; pull a corner grip to resize. Click Lock when done."
+BP.UNLOCK_HELP = "Drag any alert at any time. Resize shows corner grips; click Done resizing when finished."
 
 -- 0.6.2: the held texts (shown in the status line) and the status line itself,
 -- one pure function so layout_qc can measure the worst case.
@@ -497,7 +509,7 @@ BP.STATUS_LINES = 2        -- the status line wraps to at most this many lines
 function BP.StatusText(s)
     local line
     if not s.enabled then
-        line = "Flash off: nothing runs. Test Flash and Unlock still work here."
+        line = "Flash off: nothing runs. Test Flash and Resize still work here."
     else
         local n = s.units or 0
         line = "Flash on (" .. n .. " unit" .. (n == 1 and "" or "s") .. ", trash " .. (s.trash and "on" or "off")
@@ -556,7 +568,7 @@ function BP.PanelRects()
         custom = { name = "custom", x = 272, y = 230, w = 130, h = 24, label = "Custom color..." },
         pulse = { name = "pulse", x = 412, y = 230, w = 82, h = 24, label = "Pulse" },
         sound = { name = "sound", x = 500, y = 230, w = 84, h = 24, label = "Sound" },
-        unlock = { name = "unlock", x = 16, y = 266, w = 200, h = 26, label = "Unlock / Drag & Resize" },
+        unlock = { name = "unlock", x = 16, y = 266, w = 200, h = 26, label = "Resize" },
         test = { name = "test", x = 224, y = 266, w = 120, h = 26, label = "Test Flash" },
         reset = { name = "reset", x = 352, y = 266, w = 120, h = 26, label = "Reset" },
         unlockHelp = { name = "unlockHelp", x = 16, y = 298, w = 568, h = 16, label = BP.UNLOCK_HELP },

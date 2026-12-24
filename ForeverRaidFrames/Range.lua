@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.15 — range checks (Tim, Dec 13, 2026: "can you do that
+-- ForeverRaidFrames 0.6.16 — range checks (Tim, Dec 13, 2026: "can you do that
 -- and for players as well?").
 --
 -- 1. Boss 8-yard indicator: for your hostile target and boss1-boss5, shows
@@ -589,6 +589,9 @@ local function PlaceIndicator()
     if not indicator then
         return
     end
+    if indicator.isDragging == true then
+        return
+    end
     local pos = F.RangeDB().pos
     indicator:ClearAllPoints()
     if pos then
@@ -607,10 +610,8 @@ local function EnsureIndicator()
     indicator:SetSize(F.RANGE_BOX_W, 58)
     indicator:SetClampedToScreen(true)
     indicator:SetMovable(true)
-    -- Claude R1 M1: take the mouse state from the saved lock setting. The
-    -- indicator is first made by the first reading after login, after
-    -- RangeApply already ran, so a saved "unlocked" must be applied here.
-    indicator:EnableMouse(F.RangeDB().locked ~= true)
+    -- 0.6.16: the range indicator is always movable. No Unlock step.
+    indicator:EnableMouse(true)
     local bg = indicator:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.06, 0.08, 0.55)
@@ -643,13 +644,19 @@ local function EnsureIndicator()
     indicator.players = players
     indicator:RegisterForDrag("LeftButton")
     indicator:SetScript("OnDragStart", function(self)
-        if F.RangeDB().locked ~= true then
-            self:StartMoving()
-        end
+        self.isDragging = true
+        self:StartMoving()
     end)
     indicator:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        self.isDragging = false
         SavePos()
+    end)
+    indicator.frfSavePlace = SavePos
+    indicator:SetScript("OnHide", function(self)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(self, SavePos)
+        end
     end)
     PlaceIndicator()
     indicator:Hide()
@@ -749,20 +756,18 @@ end
 function F.RangePaint(reading)
     local r = F.RangeDB()
     local mainText, detailText, playerText, warn, color = F.RangeTexts(reading, r)
-    local unlocked = r.locked ~= true
-    if mainText == "" and playerText == "" and not unlocked then
+    if mainText == "" and playerText == "" then
         if indicator then
+            if F.FinishAlertDrag then
+                F.FinishAlertDrag(indicator, SavePos)
+            end
             indicator:Hide()
         end
         lastWarn = false
         return false
     end
     local f = EnsureIndicator()
-    if unlocked and mainText == "" and playerText == "" then
-        mainText = "Range indicator"
-        detailText = "Drag to move. /frf range lock"
-        color = { 1, 0.82, 0.2 }
-    end
+    f:EnableMouse(true)
     SetTextIfChanged(f.main, mainText)
     f.main:SetTextColor(color[1], color[2], color[3], 1)
     SetTextIfChanged(f.detail, detailText)
@@ -800,6 +805,9 @@ local function StopTicker()
     end
     F.rangeRunning = false
     if indicator then
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(indicator, SavePos)
+        end
         indicator:Hide()
     end
     lastWarn = false
@@ -825,7 +833,7 @@ function F.RangeTick()
         PaintMarks(nil)
     end
     -- Nothing left to show (target gone, left the group): stop until an event.
-    if okPaint and shown == false and r.locked == true then
+    if okPaint and shown == false then
         StopTicker()
     end
     return reading
@@ -848,9 +856,6 @@ function F.RangeWanted()
     local r = F.RangeDB()
     if not (r.boss or r.players) then
         return false
-    end
-    if r.locked ~= true then
-        return true
     end
     if r.boss and #F.RangeBossUnits() > 0 then
         return true
@@ -964,7 +969,7 @@ function F.RangeApply()
     end
     if indicator then
         if indicator.EnableMouse then
-            indicator:EnableMouse(F.RangeDB().locked ~= true)
+            indicator:EnableMouse(true)
         end
         PlaceIndicator()
     end
@@ -987,10 +992,6 @@ function F.RangeSet(key, value)
     end
     if F.Save then
         F.Save()
-    end
-    -- Claude R1 N4: while both checks are off, unlocking creates no frame.
-    if key == "locked" and value ~= true and F.RangeOn() then
-        EnsureIndicator()
     end
     F.RangeApply()
     if F.RefreshRangePanel then
@@ -1153,12 +1154,7 @@ function F.RangeCommand(rest)
         return
     end
     if rest == "lock" or rest == "unlock" then
-        F.RangeSet("locked", rest == "lock")
-        local msg = (rest == "lock") and "locked." or "unlocked; drag it to move."
-        if rest == "unlock" and not F.RangeOn() then
-            msg = "unlocked. Turn on a range check to see it (/frf range options)."
-        end
-        Out("Forever Raid Frames: range indicator " .. msg)
+        Out("Forever Raid Frames: range indicator is always movable. Drag it at any time. /frf range reset puts it back.")
         return
     end
     if rest == "reset" then
@@ -1218,7 +1214,7 @@ function F.RefreshRangePanel()
         PaintChip(btn, r.warn == mode)
     end
     if panel.lockChip then
-        SetTextIfChanged(panel.lockChip.label, (r.locked ~= true) and "Lock" or "Unlock to move")
+        SetTextIfChanged(panel.lockChip.label, "Drag anytime")
     end
 end
 
@@ -1356,7 +1352,7 @@ local function BuildPanel()
     MakeCheck("players", r.players, "ForeverRaidFramesRangePlayers")
     MakeCheck("marks", r.marks, "ForeverRaidFramesRangeMarks")
     panel.lockChip = MakeChip("ForeverRaidFramesRangeLock", r.lock, function()
-        F.RangeSet("locked", F.RangeDB().locked ~= true)
+        Out("Forever Raid Frames: range indicator is always movable. Drag it at any time.")
     end)
     panel.resetChip = MakeChip("ForeverRaidFramesRangeReset", r.reset, function()
         F.RangeResetPlace()

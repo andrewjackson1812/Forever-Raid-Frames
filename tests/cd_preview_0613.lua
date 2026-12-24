@@ -171,7 +171,7 @@ check(F.SavedAlertLook("flash").alpha == savedAlpha, "opacity change is not save
 flash:SetPoint("CENTER", _G.UIParent, "CENTER", 30, 90)
 flash:GetScript("OnDragStop")(flash)
 check(F.previewDraft.flash.x == 30 and F.previewDraft.flash.y == 90, "drag updates the draft")
-check(F.SavedAlertLook("flash").x == savedX, "drag is not saved yet")
+check(F.SavedAlertLook("flash").x == 30 and F.SavedAlertLook("flash").y == 90, "drag saves the place at once")
 
 F.CancelAlertPreview()
 check(F.alertPreview ~= true, "cancel closes the preview")

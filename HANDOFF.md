@@ -1,17 +1,33 @@
-# ForeverRaidFrames 0.6.15: handoff notes
+# ForeverRaidFrames 0.6.16: handoff notes
 
-Updated Dec 13, 2026, 22:30 EST. Times are 24-hour EST.
+Updated Dec 24, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.15. TOC `## Version: 0.6.15`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.15 adds the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.16. TOC `## Version: 0.6.16`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.6.16** (alerts movable at all times) is on branch `cursor/alerts-always-movable-1506`, built on `main` 0.6.15.
+
+## 0.6.16 (alerts movable at all times)
+- User request: make the floating cooldown alert icons and all other frame alerts movable at all times.
+- Every shown alert is a plain frame on UIParent: `SetMovable(true)`, `SetClampedToScreen(true)`, `EnableMouse(true)`, `RegisterForDrag("LeftButton")`, `OnDragStart` / `OnDragStop` with `StartMoving` / `StopMovingOrSizing`. The place is saved on drag stop.
+- Frames: `ForeverRaidFramesCooldownFlash`, `ForeverRaidFramesCdCounts` and `ForeverRaidFramesCdCount1`..N, `ForeverRaidFramesProcAlert`, boss `ForeverRaidFramesBossBanner` / `Compact` / `EdgeBar` slots 1-3, `ForeverRaidFramesBossDebuffs`, `ForeverRaidFramesRangeIndicator`.
+- Each of those frames tracks `isDragging`. Apply / place ticks skip re-anchoring while dragging.
+- Reset look, `/frf alerts reset`, boss Reset, and `/frf range reset` still restore places.
+- Boss Resize (`/frf boss unlock`) still shows corner grips. Drag no longer needs Unlock. The range indicator is always movable.
+- Tests: `lua5.1 tests/alerts_movable_0616.lua`.
+- Hide while dragging: if an alert hides mid-drag, `F.FinishAlertDrag` calls `StopMovingOrSizing()`, saves the place, and clears `isDragging`.
+- Countdown icons: the holder records `dragSource`. Hiding a different icon does not stop a drag started by another still-shown icon. Hiding the drag source or the holder finishes the drag.
+- Claude PR #10 review: preview Reset look clears `countdownPos` (M1); live Reset look re-places a showing countdown row (N4); flash fade pauses while dragging (S2); flash/proc are armed once (N1); drag stop saves once (N2); `SetDontSavePosition(true)` on armed alerts (N3).
+
+## Earlier 0.6.14 / 0.6.15 notes
 - **0.6.15** (8-yard range checks) is on local branch `cursor/frf-0.6.15-range`, built on 0.6.14 (`e1165ff`, the same tree as PR #7 head `9dfb09f`). It is pushed to GitHub as pull request #8 (branch `cursor/frf-0.6.15-range`, stacked on PR #7). Claude's R1 review (Drive `WoW › Claude/REVIEW_FRF_0.6.15_PR8_R1_FROM_CLAUDE.md`, reviewed commit `f3e8a80`) is fixed in the R1 fix commit. It is not installed. See the 0.6.15 section below.
 - **Untargeted boss alerts** (Tim, Dec 13, 2026 22:10 EST) are a second local commit on the same branch (version stays 0.6.15). See "Untargeted boss alerts" under the 0.6.15 section. It is pushed to PR #8 as its second commit (GitHub `333c0ef`, local `14f67b3`, same tree). Claude's R1 reviewed only the first commit, so this commit is not reviewed by Claude yet. Not installed.
 - **main (7911b9c) is 0.6.13**, the version installed on Tim's Mac (Dec 13, 2026 16:31:04 EST).
 - **0.6.14** is a bug fix for the cooldown countdown. It is on branch `cursor/frf-0.6.14-cooldown-fix`, pull request #7. Claude's R1 review asked for one must-fix (M1), fixed in the R1 fix commit. Claude's R2 review (two must-fix, four suggestions, four nits) is fixed in the R2 commit (see the R2 section). Claude's R3 review (one must-fix, two suggestions, three nits) is fixed in the R3 commit (see the R3 section). Claude's R4 review (one must-fix, one nit) is fixed in the R4 commit (see the R4 section). Claude's R5 review cleared the code (no must-fix) and listed two suggestions and one nit, fixed in the R5 commit (see the R5 section). It is not installed.
 - 0.6.11, 0.6.12 and 0.6.13 were merged to main through pull requests #4, #5 and #6 (Dec 13, 2026, 16:49 to 16:50 EST).
+- 0.6.15 (8-yard range checks and untargeted boss alerts) was merged to main in pull request #8.
 
 ## What the addon does
-Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Since 0.6.15: 8-yard range checks for bosses (target, boss1-boss5) and players, with optional raid frame marks and the /frf range readings (all off by default). Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
+Compact raid and party frames for WoW Forever 1.60.1 (Interface 16001). One square per member with a short name, thin health bar, health percent (or deficit) and debuff icons bordered by dispel type. Left-click targets. Paladin click-to-cast spell buttons under each square, Cleanse-only mode, per-player button choice, spell strip on/off. Split groups, cooldown flash and proc alerts, minimap button, on/off switch. Right-click menu on each square: Pin to own frame, Set focus, spell buttons for this player, Pinned frames (up to 10). Since 0.5.0: Ret rotation helper and Pinned only (both off by default), and secure in-combat toggles. Since 0.6.0: boss cast flash, stacked casts, Trash casts toggle, raid announce and Debuffs on me (all off by default). Since 0.6.4: a minimap left-click shows or hides the frames in combat. Since 0.6.6: the floating Raid / Pins buttons are hidden by default. Since 0.6.11: boss emotes and boss whispers (off by default) flash warnings that are not spell casts. Since 0.6.12: cooldown flashes and proc alerts keep running when the raid frames are hidden. Since 0.6.15: 8-yard range checks for bosses (target, boss1-boss5) and players, with optional raid frame marks and the /frf range readings (all off by default). Since 0.6.16: every alert frame can be dragged at any time. Slash commands `/frf` and `/raidframes`; `/frf help` lists them. Settings are saved per character (`## SavedVariablesPerCharacter: ForeverRaidFramesDB`).
 
 ## File layout (24 files)
 Load order is in `ForeverRaidFrames/ForeverRaidFrames.toc`: LayoutPlan, RetPlan, BossPlan, Core, Frames, SpellBar, MemberPick, Pins, UnitMenu, PinsPanel, CooldownFlash, ProcAlert, AlertLook, RetBar, SecureToggle, BossAlert, Range, Settings, MinimapButton, IconMenu (all .lua), plus Bindings.xml. Also `README.md` (user-facing notes per version) and `Textures/RaidGroup.tga` (minimap icon).
@@ -319,7 +335,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.12 | Cooldown and proc alerts keep running when the raid frames are hidden | merged to main in PR #5 (Dec 13, 2026) |
 | 0.6.13 | Countdown after you cast a ticked spell; preview to move and resize before save | installed Dec 13, 2026 16:31:04 EST |
 | 0.6.14 | Holy Shock and other base cooldowns fixed to Forever values; learned length saved per character; countdown clears when ready | not installed |
-| 0.6.15 | Boss 8-yard indicator, player 8-yard count and marks, /frf range readings (all off by default); boss alerts also read boss nameplates, so they fire without a target (second commit) | not installed; GitHub PR #8, Claude R1 fixes applied |
+| 0.6.15 | Boss 8-yard indicator, player 8-yard count and marks, /frf range readings (all off by default); boss alerts also read boss nameplates, so they fire without a target (second commit) | merged to main in PR #8 |
+| 0.6.16 | Every alert frame is movable by LeftButton drag at all times; places save at once | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

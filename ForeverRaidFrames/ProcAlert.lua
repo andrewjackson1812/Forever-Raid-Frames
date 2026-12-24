@@ -98,7 +98,17 @@ local function EnsurePopup()
     popup:SetFrameStrata("HIGH")
     popup:SetSize(240, 84)
     popup:SetPoint("CENTER", UIParent, "CENTER", 0, 250) -- moved by F.ApplyAlertLook
-    popup:EnableMouse(false)
+    popup:SetMovable(true)
+    popup:SetClampedToScreen(true)
+    if F.ArmAlertDrag then
+        F.ArmAlertDrag(popup, function(self)
+            if F.SaveLiveAlertPlace then
+                F.SaveLiveAlertPlace("proc", self, 0)
+            end
+        end)
+    else
+        popup:EnableMouse(true)
+    end
     local glow = popup:CreateTexture(nil, "BACKGROUND")
     glow:SetSize(52, 52)
     glow:SetPoint("TOP", popup, "TOP", 0, 2)
@@ -125,6 +135,13 @@ local function HidePopup()
     end
     if popup then
         popup:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(popup, function(self)
+                if F.SaveLiveAlertPlace then
+                    F.SaveLiveAlertPlace("proc", self, 0)
+                end
+            end)
+        end
         popup:Hide()
     end
     F.procShown = nil

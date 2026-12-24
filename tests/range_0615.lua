@@ -191,7 +191,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 F.InitDB()
-check(F.VERSION == "0.6.15", "version is 0.6.15")
+check(F.VERSION == "0.6.16", "version is 0.6.16")
 
 local function itemCallsOn(unit)
     local n = 0
@@ -223,14 +223,14 @@ do
     F.RangeStart() -- login
     local ind = _G.ForeverRaidFramesRangeIndicator
     check(ind ~= nil, "M1: indicator created by the first reading after login")
-    check(ind and ind._mouse == true, "M1: unlocked saved, indicator takes the mouse after login, got " .. tostring(ind and ind._mouse))
+    check(ind and ind._mouse == true, "M1: indicator takes the mouse after login, got " .. tostring(ind and ind._mouse))
     check(ind and ind:IsShown(), "M1: indicator shown")
     -- S5: text lines have a width inside the box
     check(ind and ind.detail and ind.detail._w == F.RANGE_LINE_W, "S5: second line width " .. tostring(ind and ind.detail and ind.detail._w))
     check(ind and ind.main and ind.main._w == F.RANGE_LINE_W, "S5: main line width")
     check(type(F.RANGE_LINE_W) == "number" and type(F.RANGE_BOX_W) == "number" and F.RANGE_LINE_W < F.RANGE_BOX_W, "S5: line width inside the box")
     F.RangeSet("locked", true)
-    check(ind and ind._mouse == false, "M1: lock makes it click-through again")
+    check(ind and ind._mouse == true, "M1: lock does not take the mouse away")
     F.RangeSet("boss", false)
     F.db.range = nil
 end
@@ -461,9 +461,9 @@ do
     ev._scripts.OnEvent(ev, "PLAYER_TARGET_CHANGED")
     check(ev._scripts.OnUpdate ~= nil and _G.ForeverRaidFramesRangeIndicator:IsShown(), "target again: running and shown")
     slash("range unlock")
-    check(F.RangeDB().locked == false and _G.ForeverRaidFramesRangeIndicator._mouse == true, "unlock: indicator takes the mouse")
+    check(_G.ForeverRaidFramesRangeIndicator._mouse == true, "unlock: indicator stays movable")
     slash("range lock")
-    check(F.RangeDB().locked == true and _G.ForeverRaidFramesRangeIndicator._mouse == false, "lock: click-through")
+    check(_G.ForeverRaidFramesRangeIndicator._mouse == true, "lock: indicator stays movable")
     slash("range warn outside")
     check(F.RangeDB().warn == "outside", "/frf range warn outside")
     slash("range bands on"); slash("range sound on"); slash("range players on"); slash("range marks on")
@@ -586,7 +586,7 @@ do
     check(not code:find("SetAttribute", 1, true), "no secure attributes")
     local toc = io.open(ADDON .. "/ForeverRaidFrames.toc"):read("*a")
     check(toc:find("BossAlert.lua\nRange.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after BossAlert, before Settings")
-    check(toc:find("## Version: 0.6.15", 1, true) ~= nil, "TOC version 0.6.15")
+    check(toc:find("## Version: 0.6.16", 1, true) ~= nil, "TOC version 0.6.16")
 end
 
 
@@ -797,22 +797,21 @@ local function ck(c, m) if not c then fails = fails + 1; io.stderr:write("FAIL (
     childcheck(child([[
 F.db.range = { boss = false, players = false, locked = true }
 SlashCmdList.FOREVERRAIDFRAMES("range unlock")
-ck(F.RangeDB().locked == false, "N4: unlock saved")
 ck(created.ForeverRaidFramesRangeIndicator == nil, "N4: unlock while both off creates no indicator")
 F.RangeSet("locked", true)
 F.RangeSet("locked", false)
-ck(created.ForeverRaidFramesRangeIndicator == nil, "N4: window Unlock while both off creates no indicator")
+ck(created.ForeverRaidFramesRangeIndicator == nil, "N4: lock toggle while both off creates no indicator")
 UNITS.target = true
 SlashCmdList.FOREVERRAIDFRAMES("range boss on")
 local ind = ForeverRaidFramesRangeIndicator
-ck(ind ~= nil and ind._mouse == true, "M1: first check turned on while unlocked: mouse on")
+ck(ind ~= nil and ind._mouse == true, "M1: first check turned on: mouse on")
 ]]), "N4/M1 child process passed")
     childcheck(child([[
 F.db.range = { boss = true, locked = false }
 UNITS.target = true
 F.RangeStart()
 local ind = ForeverRaidFramesRangeIndicator
-ck(ind ~= nil and ind._mouse == true, "M1: unlocked after login takes the mouse, got " .. tostring(ind and ind._mouse))
+ck(ind ~= nil and ind._mouse == true, "M1: after login the indicator takes the mouse, got " .. tostring(ind and ind._mouse))
 ]]), "M1 child process passed")
     childcheck(child([[
 F.db.range = { boss = true, locked = true }

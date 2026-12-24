@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.3.2 — cooldown-ready flash (paladin).
+-- ForeverRaidFrames 0.6.16 — cooldown-ready flash (paladin).
 -- When a cooldown you picked becomes ready, the spell's icon and name flash in
 -- the middle of the screen. Each spell has its own on/off toggle
 -- (/frf flash opens the list). Works in combat (lesson 33): startTime and
@@ -321,7 +321,17 @@ local function EnsureFlash()
     flash:SetFrameStrata("HIGH")
     flash:SetSize(220, 96)
     flash:SetPoint("CENTER", UIParent, "CENTER", 0, 140) -- moved by F.ApplyAlertLook
-    flash:EnableMouse(false)
+    flash:SetMovable(true)
+    flash:SetClampedToScreen(true)
+    if F.ArmAlertDrag then
+        F.ArmAlertDrag(flash, function(self)
+            if F.SaveLiveAlertPlace then
+                F.SaveLiveAlertPlace("flash", self, 0)
+            end
+        end)
+    else
+        flash:EnableMouse(true)
+    end
     local icon = flash:CreateTexture(nil, "ARTWORK")
     icon:SetSize(56, 56)
     icon:SetPoint("TOP", flash, "TOP", 0, 0)
@@ -347,6 +357,13 @@ local function StopFade()
     end
     if flash then
         flash:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(flash, function(self)
+                if F.SaveLiveAlertPlace then
+                    F.SaveLiveAlertPlace("flash", self, 0)
+                end
+            end)
+        end
         flash:Hide()
     end
 end
@@ -368,6 +385,10 @@ function F.ShowFlash(name, icon)
     f:SetAlpha(look)
     f:Show()
     f:SetScript("OnUpdate", function(self, dt)
+        -- S2: pause the 1.2 s fade while the player is dragging the flash.
+        if self.isDragging == true then
+            return
+        end
         self.elapsed = (self.elapsed or 0) + (dt or 0)
         local left = 1 - (self.elapsed / FLASH_TIME)
         if left <= 0 then
@@ -514,6 +535,7 @@ local CD_GAP = 8
 local CD_TEXT = 16
 local holder
 local slotFrames = {}
+local ArmCountdownDrag
 local cdRows = {}
 local slotOf = {} -- key -> slot index, stable so a swipe stays on its spell
 local layoutSig
@@ -1106,9 +1128,97 @@ local function EnsureHolder()
     end
     holder = CreateFrame("Frame", "ForeverRaidFramesCdCounts", UIParent)
     holder:SetFrameStrata("HIGH")
-    holder:EnableMouse(false)
+    holder:SetMovable(true)
+    holder:SetClampedToScreen(true)
     holder:Hide()
+    ArmCountdownDrag(holder)
     return holder
+end
+
+local function SaveCountdownPlace(frame)
+    local p, rp, px, py
+    if F.ReadAlertPoint then
+        p, rp, px, py = F.ReadAlertPoint(frame)
+    end
+    if not p then
+        return
+    end
+    local fdb = F.FlashDB()
+    if not fdb then
+        return
+    end
+    if type(fdb.look) ~= "table" then
+        fdb.look = {}
+    end
+    fdb.look.countdownPos = { point = p, relPoint = rp, x = px, y = py }
+    if F.Save then
+        F.Save()
+    end
+end
+
+ArmCountdownDrag = function(frame)
+    if not frame then
+        return
+    end
+    local h = EnsureHolder()
+    if F.ArmAlertDrag then
+        F.ArmAlertDrag(frame, function()
+            SaveCountdownPlace(h)
+            if h ~= frame then
+                h.isDragging = false
+            end
+        end)
+    else
+        frame:SetMovable(true)
+        frame:SetClampedToScreen(true)
+        frame:EnableMouse(true)
+        if frame.RegisterForDrag then
+            frame:RegisterForDrag("LeftButton")
+        end
+    end
+    if frame == h then
+        local start = frame:GetScript("OnDragStart")
+        local stop = frame:GetScript("OnDragStop")
+        frame:SetScript("OnDragStart", function(self)
+            h.dragSource = self
+            if start then
+                start(self)
+            end
+        end)
+        frame:SetScript("OnDragStop", function(self)
+            if stop then
+                stop(self)
+            end
+            h.dragSource = nil
+        end)
+    else
+        frame:SetScript("OnDragStart", function(self)
+            h.isDragging = true
+            h.dragSource = self
+            if h.StartMoving then
+                h:StartMoving()
+            end
+        end)
+        frame:SetScript("OnDragStop", function()
+            if h.StopMovingOrSizing then
+                h:StopMovingOrSizing()
+            end
+            h.isDragging = false
+            h.dragSource = nil
+            SaveCountdownPlace(h)
+        end)
+        frame:SetScript("OnHide", function(self)
+            -- Another icon finishing must not cut off a drag started by a
+            -- still-shown icon. Finish only if this icon started the drag,
+            -- or the holder itself is already hidden.
+            if h.isDragging == true and F.FinishAlertDrag then
+                local holderShown = h.IsShown and h:IsShown()
+                if h.dragSource == self or holderShown ~= true then
+                    F.FinishAlertDrag(h, SaveCountdownPlace)
+                end
+            end
+        end)
+    end
 end
 
 local function EnsureCountSlot(i)
@@ -1139,6 +1249,7 @@ local function EnsureCountSlot(i)
     f.text = text
     f:Hide()
     slotFrames[i] = f
+    ArmCountdownDrag(f)
     return f
 end
 
@@ -1153,16 +1264,24 @@ local function PlaceCountdownHolder()
     if h.SetScale and t then
         h:SetScale(t.scale or 1)
     end
-    h:ClearAllPoints()
-    if flashFrame then
-        h:SetPoint("TOP", flashFrame, "BOTTOM", 0, -6)
-    else
-        h:SetPoint("CENTER", UIParent, "CENTER", 0, 62)
+    if h.isDragging ~= true then
+        h:ClearAllPoints()
+        local fdb = F.FlashDB and F.FlashDB()
+        local pos = fdb and type(fdb.look) == "table" and fdb.look.countdownPos
+        if type(pos) == "table" and type(pos.point) == "string" and type(pos.relPoint) == "string"
+            and type(pos.x) == "number" and type(pos.y) == "number" then
+            h:SetPoint(pos.point, UIParent, pos.relPoint, pos.x, pos.y)
+        elseif flashFrame then
+            h:SetPoint("TOP", flashFrame, "BOTTOM", 0, -6)
+        else
+            h:SetPoint("CENTER", UIParent, "CENTER", 0, 62)
+        end
     end
     if h.SetAlpha and t then
         h:SetAlpha(t.alpha or 1)
     end
 end
+F.PlaceCountdownHolder = PlaceCountdownHolder
 
 -- ---------------------------------------------------------------- live cooldown numbers (0.6.14)
 -- In combat startTime and duration are secret, so the plain clock can be off.
@@ -1360,6 +1479,11 @@ local function RelayoutCountdowns()
     end
     if #keys == 0 then
         h:SetScript("OnUpdate", nil)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(h, SaveCountdownPlace)
+        else
+            h.isDragging = false
+        end
         h:Hide()
         return
     end
@@ -1403,6 +1527,7 @@ local function RelayoutCountdowns()
             slotFrames[i]:Hide()
         end
     end
+    ArmCountdownDrag(h)
     h:Show()
     if TickerNeeded() then
         if not h:GetScript("OnUpdate") then
@@ -1495,9 +1620,11 @@ function F.HideAllCountdowns()
     layoutSig = nil
     if holder then
         holder:SetScript("OnUpdate", nil)
-        holder:SetScript("OnDragStart", nil)
-        holder:SetScript("OnDragStop", nil)
-        holder:EnableMouse(false)
+        if F.FinishAlertDrag then
+            F.FinishAlertDrag(holder, SaveCountdownPlace)
+        else
+            holder.isDragging = false
+        end
         if holder.previewTag then
             holder.previewTag:Hide()
         end
@@ -1528,28 +1655,7 @@ function F.ShowPreviewCountdowns()
     end
     h.previewTag:SetText("Preview: drag to move")
     h.previewTag:Show()
-    h:SetMovable(true)
-    h:SetClampedToScreen(true)
-    h:EnableMouse(true)
-    if h.RegisterForDrag then
-        h:RegisterForDrag("LeftButton")
-    end
-    h:SetScript("OnDragStart", function()
-        local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
-        if flashFrame and flashFrame.StartMoving then
-            flashFrame:StartMoving()
-        end
-    end)
-    h:SetScript("OnDragStop", function()
-        local flashFrame = F.EnsureFlashFrame and F.EnsureFlashFrame()
-        if flashFrame and flashFrame.StopMovingOrSizing then
-            flashFrame:StopMovingOrSizing()
-        end
-        if F.NotePreviewDrag and flashFrame then
-            F.NotePreviewDrag("flash", flashFrame, 0)
-        end
-        PlaceCountdownHolder()
-    end)
+    ArmCountdownDrag(h)
 end
 
 -- state: the state ScanCooldowns just read (N3: no second GetSpellCooldown).
@@ -2154,7 +2260,7 @@ local function BuildPanel()
     help:SetWordWrap(true)
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
-    help:SetText("Only in combat, in a party or raid. Gray spells are not known on this character. Saved per character.")
+    help:SetText("Only in combat, in a party or raid. Drag any alert at any time. Gray spells are not known on this character. Saved per character.")
 
     -- The slash commands that open this window and drive its buttons, always visible.
     local slash = panel:CreateFontString(nil, "OVERLAY")
