@@ -191,7 +191,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 F.InitDB()
-check(F.VERSION == "0.6.16", "version is 0.6.16")
+check(F.VERSION == "0.6.17", "version is 0.6.17")
 
 local function itemCallsOn(unit)
     local n = 0
@@ -586,7 +586,7 @@ do
     check(not code:find("SetAttribute", 1, true), "no secure attributes")
     local toc = io.open(ADDON .. "/ForeverRaidFrames.toc"):read("*a")
     check(toc:find("BossAlert.lua\nRange.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after BossAlert, before Settings")
-    check(toc:find("## Version: 0.6.16", 1, true) ~= nil, "TOC version 0.6.16")
+    check(toc:find("## Version: 0.6.17", 1, true) ~= nil, "TOC version 0.6.17")
 end
 
 

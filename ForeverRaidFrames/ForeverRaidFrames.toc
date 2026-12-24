@@ -2,7 +2,7 @@
 ## Title: Forever Raid Frames
 ## Notes: Compact click-to-target raid and party frames with click-to-cast spell buttons that resize to fit, a per-player button choice, Cleanse-only, pinned frames for the players you watch, an optional Ret rotation click grid and an optional boss cast flash with raid announce, boss emote alerts, Debuffs on me alerts and 8-yard range checks for bosses and players (all off by default). Sits beside the default frames. The addon does not press keys.
 ## Author: Tim
-## Version: 0.6.16
+## Version: 0.6.17
 ## SavedVariablesPerCharacter: ForeverRaidFramesDB
 
 LayoutPlan.lua

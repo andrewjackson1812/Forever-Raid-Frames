@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.16 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.17 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.16"
+F.VERSION = "0.6.17"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -390,9 +390,14 @@ local function ApplyDefaults(db)
     -- strip's own size; starts at the saved flash scale). Nothing else changes.
     -- 0.6.11: db.bossAlert.emotes and db.bossAlert.announceEmotes (each false
     -- when the key is missing). Saved data version stays 9.
+    -- 0.6.17: db.flash.sounds holds per-spell ready-sound keys. Missing or
+    -- unknown keys become Off. Saved data version stays 9.
     local BP = _G.ForeverRaidFrames_BossPlan
     if BP and BP.NormalizeDB then
         db.bossAlert = BP.NormalizeDB(db.bossAlert)
+    end
+    if type(db.flash) == "table" and F.NormalizeFlashSounds then
+        F.NormalizeFlashSounds(db.flash)
     end
     local L = _G.ForeverRaidFrames_Layout
     local maxPins = (L and L.MAX_PINS) or 10

@@ -1,4 +1,5 @@
--- ForeverRaidFrames 0.6.16 — cooldown-ready flash (paladin).
+-- ForeverRaidFrames 0.6.17 — cooldown-ready flash (paladin).
+-- 0.6.17: each tracked spell can play an optional ready sound (default Off).
 -- When a cooldown you picked becomes ready, the spell's icon and name flash in
 -- the middle of the screen. Each spell has its own on/off toggle
 -- (/frf flash opens the list). Works in combat (lesson 33): startTime and
@@ -110,7 +111,155 @@ function F.FlashDB()
     if type(db.flash.spells) ~= "table" then
         db.flash.spells = {}
     end
+    if F.NormalizeFlashSounds then
+        F.NormalizeFlashSounds(db.flash)
+    end
     return db.flash
+end
+
+-- 0.6.17: curated ready sounds. kit is the SOUNDKIT field; fallback is the
+-- Classic / Forever 1.60.1 numeric id used when SOUNDKIT is missing.
+F.FLASH_SOUNDS = {
+    { key = "none", name = "Off" },
+    { key = "readycheck", name = "Ready Check", kit = "READY_CHECK", fallback = 8960 },
+    { key = "raidwarning", name = "Raid Warning", kit = "RAID_WARNING", fallback = 8959 },
+    { key = "alarm", name = "Alarm Clock", kit = "ALARM_CLOCK_WARNING_3", fallback = 12867 },
+    { key = "mapping", name = "Map Ping", kit = "MAP_PING", fallback = 3175 },
+    { key = "levelup", name = "Level Up", kit = "LEVELUP", fallback = 888 },
+    { key = "bell", name = "Bell / Auction", kit = "AUCTION_WINDOW_OPEN", fallback = 5274 },
+    { key = "tell", name = "Tell / Whisper", kit = "TELL_MESSAGE", fallback = 3081 },
+}
+F.FLASH_SOUND_GAP = 1.75
+
+local SOUND_BY_KEY = {}
+for i = 1, #F.FLASH_SOUNDS do
+    SOUND_BY_KEY[F.FLASH_SOUNDS[i].key] = F.FLASH_SOUNDS[i]
+end
+
+local soundAt = {} -- key -> GetTime() of the last ready sound
+
+function F.NormalizeFlashSounds(fdb)
+    if type(fdb) ~= "table" then
+        return
+    end
+    if type(fdb.sounds) ~= "table" then
+        fdb.sounds = {}
+        return
+    end
+    for key, value in pairs(fdb.sounds) do
+        if type(key) ~= "string" or type(value) ~= "string" or not SOUND_BY_KEY[value] or value == "none" then
+            fdb.sounds[key] = nil
+        end
+    end
+end
+
+function F.FlashSoundEntry(key)
+    if type(key) ~= "string" then
+        return F.FLASH_SOUNDS[1]
+    end
+    return SOUND_BY_KEY[key] or F.FLASH_SOUNDS[1]
+end
+
+function F.FlashSoundName(key)
+    return F.FlashSoundEntry(key).name
+end
+
+function F.FlashSoundKit(key)
+    local entry = F.FlashSoundEntry(key)
+    if not entry or entry.key == "none" or not entry.fallback then
+        return nil
+    end
+    local kits = _G.SOUNDKIT
+    if type(kits) == "table" and type(entry.kit) == "string" and type(kits[entry.kit]) == "number" then
+        return kits[entry.kit]
+    end
+    return entry.fallback
+end
+
+function F.FlashSpellSound(spellKey)
+    local fdb = F.FlashDB()
+    if not fdb or type(spellKey) ~= "string" then
+        return "none"
+    end
+    local v = fdb.sounds and fdb.sounds[spellKey]
+    if type(v) == "string" and SOUND_BY_KEY[v] then
+        return v
+    end
+    return "none"
+end
+
+function F.SetFlashSpellSound(spellKey, soundKey)
+    local fdb = F.FlashDB()
+    if not fdb or type(spellKey) ~= "string" then
+        return
+    end
+    if type(fdb.sounds) ~= "table" then
+        fdb.sounds = {}
+    end
+    if type(soundKey) ~= "string" or not SOUND_BY_KEY[soundKey] or soundKey == "none" then
+        fdb.sounds[spellKey] = nil
+    else
+        fdb.sounds[spellKey] = soundKey
+    end
+    if F.Save then
+        F.Save()
+    end
+end
+
+function F.CycleFlashSpellSound(spellKey)
+    local cur = F.FlashSpellSound(spellKey)
+    local idx = 1
+    for i = 1, #F.FLASH_SOUNDS do
+        if F.FLASH_SOUNDS[i].key == cur then
+            idx = i
+            break
+        end
+    end
+    local nextEntry = F.FLASH_SOUNDS[(idx % #F.FLASH_SOUNDS) + 1]
+    F.SetFlashSpellSound(spellKey, nextEntry.key)
+    F.PreviewFlashSpellSound(spellKey)
+    return nextEntry.key
+end
+
+local function PlayKit(kit)
+    if type(kit) ~= "number" then
+        return false
+    end
+    if type(_G.PlaySound) ~= "function" then
+        return false
+    end
+    pcall(_G.PlaySound, kit, "Master")
+    return true
+end
+
+-- force: preview / Test, skip the anti-spam gap so the player can hear it.
+function F.PlayFlashSpellSound(spellKey, force)
+    local choice = F.FlashSpellSound(spellKey)
+    local kit = F.FlashSoundKit(choice)
+    if not kit then
+        return false
+    end
+    if force ~= true then
+        local t
+        if type(_G.GetTime) == "function" then
+            local p, tag = Plain(_G.GetTime())
+            if tag == "ok" and type(p) == "number" then
+                t = p
+            end
+        end
+        local last = soundAt[spellKey]
+        if type(t) == "number" and type(last) == "number" and (t - last) < F.FLASH_SOUND_GAP then
+            return false
+        end
+        if type(t) == "number" then
+            soundAt[spellKey] = t
+        end
+    end
+    return PlayKit(kit)
+end
+
+function F.PreviewFlashSpellSound(spellKey)
+    return F.PlayFlashSpellSound(spellKey, true)
 end
 
 -- Nil means on, so an older save with no key still shows the countdown.
@@ -504,6 +653,7 @@ function F.ScanCooldowns(silent)
             if now ~= nil then
                 if now == "ready" and before == "cooldown" and not silent then
                     F.ShowFlash(r.name, r.icon)
+                    F.PlayFlashSpellSound(def.key)
                 end
                 state[def.key] = now
             end
@@ -1996,8 +2146,21 @@ local function RefreshPanel()
             else
                 row.label:SetTextColor(0.50, 0.50, 0.50, 1)
             end
+            if row.soundBtn and row.soundBtn.label then
+                row.soundBtn.label:SetText("Sound: " .. F.FlashSoundName(F.FlashSpellSound(def.key)))
+                row.soundBtn:Show()
+            end
+            if row.soundTest then
+                row.soundTest:Show()
+            end
             row:Show()
         else
+            if row.soundBtn then
+                row.soundBtn:Hide()
+            end
+            if row.soundTest then
+                row.soundTest:Hide()
+            end
             row:Hide()
         end
     end
@@ -2151,12 +2314,36 @@ local function BuildPanel()
         end)
     end
 
+    local function SoundChip(name, rect, text, onClick)
+        local b = CreateFrame("Button", name, panel)
+        b:EnableMouse(true)
+        b:SetPoint("TOPLEFT", panel, "TOPLEFT", rect.x, -rect.y)
+        b:SetSize(rect.w, rect.h)
+        local bg2 = b:CreateTexture(nil, "BACKGROUND")
+        bg2:SetAllPoints()
+        bg2:SetColorTexture(0.18, 0.21, 0.27, 1)
+        local fs = b:CreateFontString(nil, "OVERLAY")
+        fs:SetFontObject(GameFontHighlightSmall or GameFontHighlight)
+        fs:SetPoint("CENTER")
+        fs:SetText(text)
+        b.label = fs
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+
     panelRows = {}
     for i = 1, #list do
         local key = list[i].key
         panelRows[i] = MakeCheckRow(panel, "ForeverRaidFramesFlashSpell" .. i, r.rows[i], list[i].name, function()
             F.SetFlashSpell(key, not F.FlashSpellOn(key))
             RefreshPanel()
+        end)
+        panelRows[i].soundBtn = SoundChip("ForeverRaidFramesFlashSound" .. i, r.soundBtns[i], "Sound: Off", function()
+            F.CycleFlashSpellSound(key)
+            RefreshPanel()
+        end)
+        panelRows[i].soundTest = SoundChip("ForeverRaidFramesFlashSoundTest" .. i, r.soundTests[i], "Test", function()
+            F.PreviewFlashSpellSound(key)
         end)
     end
 
@@ -2254,6 +2441,9 @@ local function BuildPanel()
         local first = list[1] and F.flashResolved[list[1].key]
         F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
         F.ShowTestCountdown()
+        if list[1] then
+            F.PreviewFlashSpellSound(list[1].key)
+        end
         if F.TestProcPopup then
             F.TestProcPopup()
         end
@@ -2265,7 +2455,8 @@ local function BuildPanel()
     help:SetWordWrap(true)
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
-    help:SetText("Only in combat, in a party or raid. Drag any alert at any time. Gray spells are not known on this character. Saved per character.")
+    help:SetText("Only in combat, in a party or raid. Drag any alert at any time. "
+        .. "Each spell sound starts Off. Gray spells are not known. Saved per character.")
 
     -- The slash commands that open this window and drive its buttons, always visible.
     local slash = panel:CreateFontString(nil, "OVERLAY")
@@ -2338,6 +2529,9 @@ function F.AlertsCommand(sub)
         local first = list[1] and F.flashResolved[list[1].key]
         F.ShowFlash(first and first.name or "Holy Shock", first and first.icon or nil)
         F.ShowTestCountdown()
+        if list[1] then
+            F.PreviewFlashSpellSound(list[1].key)
+        end
         if F.TestProcPopup then
             F.TestProcPopup()
         end
