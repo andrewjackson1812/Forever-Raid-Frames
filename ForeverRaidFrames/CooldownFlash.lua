@@ -1181,9 +1181,25 @@ ArmCountdownDrag = function(frame)
             frame:RegisterForDrag("LeftButton")
         end
     end
-    if frame ~= h then
-        frame:SetScript("OnDragStart", function()
+    if frame == h then
+        local start = frame:GetScript("OnDragStart")
+        local stop = frame:GetScript("OnDragStop")
+        frame:SetScript("OnDragStart", function(self)
+            h.dragSource = self
+            if start then
+                start(self)
+            end
+        end)
+        frame:SetScript("OnDragStop", function(self)
+            if stop then
+                stop(self)
+            end
+            h.dragSource = nil
+        end)
+    else
+        frame:SetScript("OnDragStart", function(self)
             h.isDragging = true
+            h.dragSource = self
             if h.StartMoving then
                 h:StartMoving()
             end
@@ -1193,11 +1209,18 @@ ArmCountdownDrag = function(frame)
                 h:StopMovingOrSizing()
             end
             h.isDragging = false
+            h.dragSource = nil
             SaveCountdownPlace(h)
         end)
-        frame:SetScript("OnHide", function()
+        frame:SetScript("OnHide", function(self)
+            -- Another icon finishing must not cut off a drag started by a
+            -- still-shown icon. Finish only if this icon started the drag,
+            -- or the holder itself is already hidden.
             if h.isDragging == true and F.FinishAlertDrag then
-                F.FinishAlertDrag(h, SaveCountdownPlace)
+                local holderShown = h.IsShown and h:IsShown()
+                if h.dragSource == self or holderShown ~= true then
+                    F.FinishAlertDrag(h, SaveCountdownPlace)
+                end
             end
         end)
     end

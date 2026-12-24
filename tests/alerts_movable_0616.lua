@@ -415,6 +415,40 @@ F.HideSpellCountdown("__test")
 check(counts.isDragging ~= true, "empty countdown relayout clears isDragging")
 check(counts._moving ~= true, "empty countdown relayout calls StopMovingOrSizing")
 
+-- Two icons: hiding icon 2 must not cut off a drag started by icon 1.
+F.HideAllCountdowns()
+F.ShowPreviewCountdowns()
+counts = _G.ForeverRaidFramesCdCounts
+local icon1 = _G.ForeverRaidFramesCdCount1
+local icon2 = _G.ForeverRaidFramesCdCount2
+check(icon1 and icon1:IsShown() == true, "preview countdown icon 1 is shown")
+check(icon2 and icon2:IsShown() == true, "preview countdown icon 2 is shown")
+icon1:GetScript("OnDragStart")(icon1)
+check(counts.isDragging == true, "dragging icon 1 marks the holder dragging")
+check(counts.dragSource == icon1, "holder records icon 1 as the drag source")
+check(counts._moving == true, "dragging icon 1 starts moving the holder")
+F.HideSpellCountdown("__preview2")
+check(icon2:IsShown() ~= true, "icon 2 hides when its countdown ends")
+check(icon1:IsShown() == true, "icon 1 stays shown after icon 2 hides")
+check(counts:IsShown() == true, "holder stays shown after icon 2 hides")
+check(counts.isDragging == true, "hiding icon 2 does not cut off icon 1 drag")
+check(counts._moving == true, "holder keeps moving after icon 2 hides")
+check(counts.dragSource == icon1, "drag source stays icon 1 after icon 2 hides")
+icon1:Hide()
+check(counts.isDragging ~= true, "hiding icon 1 finishes the holder drag")
+check(counts._moving ~= true, "hiding icon 1 calls StopMovingOrSizing")
+check(counts.dragSource == nil, "hiding icon 1 clears the drag source")
+
+F.ShowPreviewCountdowns()
+counts = _G.ForeverRaidFramesCdCounts
+icon1 = _G.ForeverRaidFramesCdCount1
+icon1:GetScript("OnDragStart")(icon1)
+check(counts.isDragging == true, "second two-icon drag is active")
+F.HideAllCountdowns()
+check(counts.isDragging ~= true, "hiding the holder finishes the drag")
+check(counts._moving ~= true, "hiding the holder calls StopMovingOrSizing")
+check(counts.dragSource == nil, "hiding the holder clears the drag source")
+
 F.SetBossEmotes(true)
 F.BossTestEmote()
 banner = _G.ForeverRaidFramesBossBanner

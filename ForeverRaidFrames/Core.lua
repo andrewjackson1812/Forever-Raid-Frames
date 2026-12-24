@@ -585,6 +585,7 @@ function F.FinishAlertDrag(frame, saveFn)
             frame:StopMovingOrSizing()
         end
         frame.isDragging = false
+        frame.dragSource = nil
         local saver = saveFn or frame.frfSavePlace
         if type(saver) == "function" then
             saver(frame)
@@ -594,6 +595,7 @@ function F.FinishAlertDrag(frame, saveFn)
         end
     else
         frame.isDragging = false
+        frame.dragSource = nil
     end
 end
 
