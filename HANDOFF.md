@@ -27,6 +27,7 @@ Updated Dec 24, 2026. Times are 24-hour EST.
 - Tests: `lua5.1 tests/alerts_movable_0616.lua`.
 - Hide while dragging: if an alert hides mid-drag, `F.FinishAlertDrag` calls `StopMovingOrSizing()`, saves the place, and clears `isDragging`.
 - Countdown icons: the holder records `dragSource`. Hiding a different icon does not stop a drag started by another still-shown icon. Hiding the drag source or the holder finishes the drag.
+- Claude PR #10 review: preview Reset look clears `countdownPos` (M1); live Reset look re-places a showing countdown row (N4); flash fade pauses while dragging (S2); flash/proc are armed once (N1); drag stop saves once (N2); `SetDontSavePosition(true)` on armed alerts (N3).
 
 ## Earlier 0.6.14 / 0.6.15 notes
 - **0.6.15** (8-yard range checks) is on local branch `cursor/frf-0.6.15-range`, built on 0.6.14 (`e1165ff`, the same tree as PR #7 head `9dfb09f`). It is pushed to GitHub as pull request #8 (branch `cursor/frf-0.6.15-range`, stacked on PR #7). Claude's R1 review (Drive `WoW › Claude/REVIEW_FRF_0.6.15_PR8_R1_FROM_CLAUDE.md`, reviewed commit `f3e8a80`) is fixed in the R1 fix commit. It is not installed. See the 0.6.15 section below.

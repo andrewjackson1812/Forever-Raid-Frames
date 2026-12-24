@@ -486,6 +486,90 @@ if range:IsShown() ~= true then
     check(range._moving ~= true, "range stop hide mid-drag calls StopMovingOrSizing")
 end
 
+-- M1: preview Reset look clears countdownPos; Save keeps it cleared.
+_G.__lock = false
+F.HideAllCountdowns()
+F.OpenAlertPreview()
+counts = _G.ForeverRaidFramesCdCounts
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 31, 52)
+counts:GetScript("OnDragStop")(counts)
+check(F.db.flash.look.countdownPos and F.db.flash.look.countdownPos.x == 31, "preview countdown drag saves countdownPos")
+F.ResetAlertLook()
+check(F.db.flash.look.countdownPos == nil, "preview Reset look clears countdownPos")
+F.SaveAlertPreview()
+check(F.db.flash.look == nil or F.db.flash.look.countdownPos == nil, "Save after preview Reset keeps countdownPos cleared")
+
+-- Preview drag then Cancel restores the pre-preview places.
+F.ResetAlertLook()
+F.ShowFlash("Holy Shock", 135928)
+flash = _G.ForeverRaidFramesCooldownFlash
+flash:SetPoint("CENTER", _G.UIParent, "CENTER", 44, 66)
+flash:GetScript("OnDragStop")(flash)
+F.ShowTestCountdown()
+counts = _G.ForeverRaidFramesCdCounts
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 17, 28)
+counts:GetScript("OnDragStop")(counts)
+local preFlashX, preFlashY = F.SavedAlertLook("flash").x, F.SavedAlertLook("flash").y
+local preCountX = F.db.flash.look.countdownPos and F.db.flash.look.countdownPos.x
+F.OpenAlertPreview()
+flash:SetPoint("CENTER", _G.UIParent, "CENTER", 90, 10)
+flash:GetScript("OnDragStop")(flash)
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 77, 12)
+counts:GetScript("OnDragStop")(counts)
+F.CancelAlertPreview()
+check(F.SavedAlertLook("flash").x == preFlashX and F.SavedAlertLook("flash").y == preFlashY, "Cancel restores the pre-preview flash place")
+check(F.db.flash.look.countdownPos and F.db.flash.look.countdownPos.x == preCountX, "Cancel restores the pre-preview countdown place")
+
+-- N4: live Reset look re-places a showing countdown row.
+F.ShowTestCountdown()
+counts = _G.ForeverRaidFramesCdCounts
+counts:SetPoint("CENTER", _G.UIParent, "CENTER", 19, 33)
+counts:GetScript("OnDragStop")(counts)
+F.ResetAlertLook()
+check(F.db.flash.look.countdownPos == nil, "live Reset look clears countdownPos")
+local hangPoint, hangTo, hangRel = counts:GetPoint()
+check(hangPoint == "TOP" and hangTo == flash and hangRel == "BOTTOM", "live Reset look re-places the showing countdown under the flash")
+
+-- S2: live flash fade pauses while dragging.
+_G.__lock = true
+F.ShowFlash("Holy Shock", 135928)
+flash = _G.ForeverRaidFramesCooldownFlash
+local fade = flash:GetScript("OnUpdate")
+check(type(fade) == "function", "live flash has a fade OnUpdate")
+flash:GetScript("OnDragStart")(flash)
+fade(flash, 2.0)
+check(flash:IsShown() == true, "flash stays shown while dragging past the fade time")
+check((flash.elapsed or 0) == 0, "flash fade does not advance while dragging")
+flash:GetScript("OnDragStop")(flash)
+fade(flash, 2.0)
+check(flash:IsShown() ~= true, "flash fade finishes after the drag ends")
+
+-- Boss slots 2 and 3 keep saved places through NormalizeDB and lose them on Reset.
+F.SetBossEnabled(true)
+F.BossTest()
+local slot2 = _G.ForeverRaidFramesBossBanner2
+local slot3 = _G.ForeverRaidFramesBossBanner3
+check(slot2 ~= nil and slot3 ~= nil, "boss slots 2 and 3 exist")
+if slot2 then
+    slot2._cx, slot2._cy = 300, 500
+    slot2:GetScript("OnDragStart")(slot2)
+    slot2:GetScript("OnDragStop")(slot2)
+end
+if slot3 then
+    slot3._cx, slot3._cy = 340, 460
+    slot3:GetScript("OnDragStart")(slot3)
+    slot3:GetScript("OnDragStop")(slot3)
+end
+check(F.BossDB().pos.banner2 ~= nil, "slot 2 drag saves banner2")
+check(F.BossDB().pos.banner3 ~= nil, "slot 3 drag saves banner3")
+local BP = _G.ForeverRaidFrames_BossPlan
+local normalized = BP.NormalizeDB(F.BossDB())
+check(normalized.pos.banner2 and normalized.pos.banner2.fx == F.BossDB().pos.banner2.fx, "NormalizeDB keeps slot 2 place")
+check(normalized.pos.banner3 and normalized.pos.banner3.fy == F.BossDB().pos.banner3.fy, "NormalizeDB keeps slot 3 place")
+F.ResetBossAlert()
+check(F.BossDB().pos.banner2 == nil, "boss Reset clears slot 2 place")
+check(F.BossDB().pos.banner3 == nil, "boss Reset clears slot 3 place")
+
 -- Source scan: no protected APIs on the alert drag path.
 local function scan(path, banned)
     local src = io.open(path, "r"):read("*a")
@@ -494,12 +578,13 @@ local function scan(path, banned)
         check(code:find(banned[i], 1, true) == nil, path .. " does not call " .. banned[i])
     end
 end
-scan(ADDON .. "/Core.lua", { "SetPropagateKeyboardInput" })
-scan(ADDON .. "/CooldownFlash.lua", { "SetPropagateKeyboardInput" })
-scan(ADDON .. "/ProcAlert.lua", { "SetPropagateKeyboardInput" })
-scan(ADDON .. "/BossAlert.lua", { "SetPropagateKeyboardInput" })
-scan(ADDON .. "/Range.lua", { "SetPropagateKeyboardInput" })
-scan(ADDON .. "/AlertLook.lua", { "SetPropagateKeyboardInput" })
+local banned = { "SetPropagateKeyboardInput", "SetAttribute", "SetParent", "hooksecurefunc", "SetPassThroughButtons" }
+scan(ADDON .. "/Core.lua", banned)
+scan(ADDON .. "/CooldownFlash.lua", banned)
+scan(ADDON .. "/ProcAlert.lua", banned)
+scan(ADDON .. "/BossAlert.lua", banned)
+scan(ADDON .. "/Range.lua", banned)
+scan(ADDON .. "/AlertLook.lua", banned)
 
 io.write(string.format("alerts_movable_0616: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

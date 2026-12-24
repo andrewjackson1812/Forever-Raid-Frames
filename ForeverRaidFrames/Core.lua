@@ -553,6 +553,10 @@ function F.ArmAlertDrag(frame, saveFn)
     if frame.RegisterForDrag then
         frame:RegisterForDrag("LeftButton")
     end
+    -- N3: match the boss frames; the addon saves the place itself.
+    if frame.SetDontSavePosition then
+        frame:SetDontSavePosition(true)
+    end
     frame:SetScript("OnDragStart", function(self)
         self.isDragging = true
         if self.StartMoving then
@@ -566,8 +570,7 @@ function F.ArmAlertDrag(frame, saveFn)
         self.isDragging = false
         if type(saveFn) == "function" then
             saveFn(self)
-        end
-        if F.Save then
+        elseif F.Save then
             F.Save()
         end
     end)
@@ -594,8 +597,7 @@ function F.FinishAlertDrag(frame, saveFn)
         local saver = saveFn or frame.frfSavePlace
         if type(saver) == "function" then
             saver(frame)
-        end
-        if F.Save then
+        elseif F.Save then
             F.Save()
         end
     else

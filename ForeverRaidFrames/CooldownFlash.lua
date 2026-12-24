@@ -522,15 +522,6 @@ function F.ShowFlash(name, icon)
         return -- the preview is open: leave the sample alone
     end
     local f = EnsureFlash()
-    if F.ArmAlertDrag then
-        F.ArmAlertDrag(f, function(self)
-            if F.SaveLiveAlertPlace then
-                F.SaveLiveAlertPlace("flash", self, 0)
-            end
-        end)
-    elseif f.EnableMouse then
-        f:EnableMouse(true)
-    end
     local look = F.ApplyAlertLook and F.ApplyAlertLook("flash", f) or 1
     if icon then
         f.icon:SetTexture(icon)
@@ -543,6 +534,10 @@ function F.ShowFlash(name, icon)
     f:SetAlpha(look)
     f:Show()
     f:SetScript("OnUpdate", function(self, dt)
+        -- S2: pause the 1.2 s fade while the player is dragging the flash.
+        if self.isDragging == true then
+            return
+        end
         self.elapsed = (self.elapsed or 0) + (dt or 0)
         local left = 1 - (self.elapsed / FLASH_TIME)
         if left <= 0 then
