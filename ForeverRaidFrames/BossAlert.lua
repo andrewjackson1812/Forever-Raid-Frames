@@ -2743,7 +2743,6 @@ local function RefreshPanel()
     end
     refreshing = true
     local b = F.BossDB()
-    SetCheck(ui.enable, b.enabled)
     for i, u in ipairs(BP.UNITS) do
         SetCheck(ui.units[i], b.watch[u])
     end
@@ -2761,9 +2760,6 @@ local function RefreshPanel()
     SetCheck(ui.debuffsOn, b.debuffs)
     SetCheck(ui.emotes, b.emotes)
     SetCheck(ui.announceEmotes, b.announceEmotes)
-    if ui.showBoxesOoc then
-        SetCheck(ui.showBoxesOoc, F.FlashShowBoxesOoc and F.FlashShowBoxesOoc())
-    end
     ui.scale:SetValue(b.scale)
     ui.scaleValue:SetText(BP.ScaleText(b.style, b.scale))
     ui.opacity:SetValue(b.opacity)
@@ -2796,8 +2792,14 @@ local function RefreshPanel()
     refreshing = false
 end
 F.RefreshBossPanel = function()
-    if panel and panel:IsShown() then
+    if panel then
         RefreshPanel()
+    end
+end
+
+function F.ClearBossEditFocus()
+    if ui and ui.text and ui.text.ClearFocus then
+        ui.text:ClearFocus()
     end
 end
 
@@ -2824,72 +2826,21 @@ local function OpenColorPicker()
     pcall(CPF.SetupColorPickerAndShow, CPF, info)
 end
 
-local function BuildPanel()
+local function BuildPanel(parent)
     if panel then
         return
     end
+    if not parent then
+        if F.OpenOptionsTab then
+            F.OpenOptionsTab("boss")
+        end
+        parent = F.bossPanel
+    end
+    if not parent then
+        return
+    end
     local r = BP.PanelRects()
-    panel = CreateFrame("Frame", PANEL, UIParent)
-    panel:SetFrameStrata("DIALOG")
-    if F.ArmOptionsWindow then
-        F.ArmOptionsWindow(panel)
-    end
-    panel:SetClampedToScreen(true)
-    panel:SetMovable(true)
-    panel:EnableMouse(true)
-    panel:SetSize(r.window.w, r.window.h)
-    panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    panel:Hide()
-    if type(_G.UISpecialFrames) == "table" then
-        local frames, found = _G.UISpecialFrames, false
-        for i = 1, #frames do
-            if frames[i] == PANEL then
-                found = true
-            end
-        end
-        if not found then
-            frames[#frames + 1] = PANEL
-        end
-    end
-    local titleBar = CreateFrame("Frame", PANEL .. "Title", panel)
-    titleBar:EnableMouse(true)
-    titleBar:RegisterForDrag("LeftButton")
-    titleBar:SetScript("OnDragStart", function()
-        panel:StartMoving()
-    end)
-    titleBar:SetScript("OnDragStop", function()
-        panel:StopMovingOrSizing()
-        if F.MarkOptionsMoved then
-            F.MarkOptionsMoved(panel)
-        end
-    end)
-    Place(titleBar, r.titleBar)
-    if F.PaintOptionsChrome then
-        F.PaintOptionsChrome(panel, titleBar)
-    else
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
-        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-        tbg:SetAllPoints()
-        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
-    end
-    local title = titleBar:CreateFontString(nil, "OVERLAY")
-    title:SetFontObject(GameFontNormal)
-    title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
-    title:SetText("Boss alerts (casts, emotes, debuffs on me)")
-    local closeBtn = MakeButton(PANEL .. "Close", { x = r.close.x, y = r.close.y, w = r.close.w, h = r.close.h, label = "X" }, function()
-        panel:Hide()
-    end)
-    if closeBtn.SetFrameLevel and titleBar.GetFrameLevel then
-        closeBtn:SetFrameLevel((titleBar:GetFrameLevel() or 1) + 5)
-    end
-    ui.close = closeBtn
-
-    ui.enable = MakeCheck(PANEL .. "Enable", r.enable, function()
-        F.SetBossEnabled(not F.BossOn())
-        RefreshPanel()
-    end)
+    panel = parent
     ui.trash = MakeCheck(PANEL .. "Trash", r.trash, function()
         F.SetBossTrash(not F.BossDB().trash)
         RefreshPanel()
@@ -3029,12 +2980,6 @@ local function BuildPanel()
     ui.testEmote = MakeButton(PANEL .. "TestEmote", r.testEmote, function()
         F.BossTestEmote()
     end)
-    ui.showBoxesOoc = MakeCheck(PANEL .. "ShowBoxesOoc", r.showBoxesOoc, function()
-        if F.SetFlashShowBoxesOoc and F.FlashShowBoxesOoc then
-            F.SetFlashShowBoxesOoc(not F.FlashShowBoxesOoc())
-        end
-        RefreshPanel()
-    end)
     local note = MakeText(r.note, GameFontDisableSmall)
     note:SetWordWrap(true)
     note:SetJustifyV("TOP")
@@ -3047,28 +2992,21 @@ local function BuildPanel()
     F.bossUI = ui
 end
 
-function F.OpenBossPanel()
-    BuildPanel()
+function F.BuildBossTab(parent)
+    BuildPanel(parent)
     RefreshPanel()
-    if F.PlaceConfigSubWindow then
-        local placed = F.PlaceConfigSubWindow(panel)
-        if placed == "default" and not panel._frfUserMoved then
-            panel:ClearAllPoints()
-            panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        end
+end
+
+function F.OpenBossPanel()
+    if F.OpenOptionsTab then
+        F.OpenOptionsTab("boss")
     end
-    panel:Show()
-    if F.RaiseOptionsWindow then
-        F.RaiseOptionsWindow(panel)
-    elseif panel.Raise then
-        panel:Raise()
-    end
+    BuildPanel(F.bossPanel)
+    RefreshPanel()
 end
 
 function F.ToggleBossPanel()
-    if panel and panel:IsShown() then
-        panel:Hide()
-        return
+    if F.ToggleOptionsTab then
+        F.ToggleOptionsTab("boss")
     end
-    F.OpenBossPanel()
 end

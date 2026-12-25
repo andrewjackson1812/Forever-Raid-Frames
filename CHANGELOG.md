@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.0 (tabbed options window)
+- `/frf` is one opaque 760 x 620 window with six tabs: Home, Cooldowns, Boss,
+  Debuffs, Range, and Raid Frames. Each tab is built the first time it is shown.
+- Home lists Cooldown & Proc alerts, Boss & Dungeon Callouts, Raid Debuff Focus,
+  8-yard Range, and Hide BG Honor bar, plus the single
+  `Show alert boxes out of combat` checkbox.
+- Slash commands stay in the existing 560 x 618 window, opened from Home.
+- The minimap right-click menu has seven rows: Options, four HUD toggles,
+  Hide BG Honor bar, and Move HUD boxes. Left-click still shows or hides frames.
+- Move HUD boxes hides the options window, shows only tools that are on, saves
+  each drag at once, and ends on Done moving or combat start.
+- `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open the
+  matching tab. Last tab is saved as `db.optionsTab`. Saved data version stays 9.
+- Raid Debuff Focus no longer scans the player twice in a raid, ignores
+  nameplate and target `UNIT_AURA` events, and caches the unit list.
+- Range marks are cleared once when they turn off, not on every 0.5 s tick.
+- `/frf off` now says alerts, callouts, and range checks keep running.
+- Tests: tests/ui_efficiency_0700.lua.
+
 ## 0.6.22 (Hide BG Honor bar)
 - Optional `Hide BG Honor bar` checkbox in `/frf`, off by default. It hides
   WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`) inside battlegrounds and arenas

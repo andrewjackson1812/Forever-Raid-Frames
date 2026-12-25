@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.22: optional Hide BG Honor bar. Lua 5.1.
+-- ForeverRaidFrames 0.7.0: optional Hide BG Honor bar. Lua 5.1.
 -- Run: lua5.1 tests/hide_bg_honor_bar_0622.lua
 
 local ROOT = arg[0]:match("^(.*)/tests/hide_bg_honor_bar_0622%.lua$") or "."
@@ -228,7 +228,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 check(type(F.HideBgHonorBarOn) == "function", "HideBgHonorBarOn exists")
 check(type(F.SetHideBgHonorBar) == "function", "SetHideBgHonorBar exists")
 check(type(F.ApplyBgHonorBar) == "function", "ApplyBgHonorBar exists")
@@ -497,15 +497,16 @@ F.SetHideBgHonorBar(false)
 local settings = L.SettingsRects()
 check(settings.hideBgHonorBar ~= nil, "options rects include Hide BG Honor bar")
 check(settings.hideBgHonorBar.label == "Hide BG Honor bar", "checkbox label")
-check(settings.window.h <= 600, "/frf height stays at most 600, got " .. tostring(settings.window.h))
+check(settings.window.h <= 620, "/frf height stays at most 620, got " .. tostring(settings.window.h))
+check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
 local slist = {}
 for k, v in pairs(settings) do
-    if type(v) == "table" and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" then
+    if type(v) == "table" and type(v.x) == "number" and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" and k ~= "content" then
         slist[#slist + 1] = v
     end
 end
-local issues = L.RectIssues(slist, settings.window.w, settings.window.h)
-check(#issues == 0, "options window rects stay clean: " .. table.concat(issues, "; "))
+local issues = L.RectIssues(slist, settings.content.w, settings.content.h)
+check(#issues == 0, "Home tab rects stay clean: " .. table.concat(issues, "; "))
 local found = false
 for i = 1, #L.COMMANDS do
     if L.COMMANDS[i][1]:find("honorbar", 1, true) then
@@ -516,7 +517,7 @@ check(found, "/frf help lists honorbar")
 check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window stays under 620 px")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.6.22", 1, true) ~= nil, "TOC version 0.6.22")
+check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 -- Source never Hide/Show Blizzard status bar containers.

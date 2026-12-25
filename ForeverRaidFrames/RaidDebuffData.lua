@@ -481,18 +481,14 @@ function RD.FocusRowRect(i)
     }
 end
 
--- Options window. 16 checklist slots (2 x 8) stay in place on every raid tab.
+-- 0.7.0 Debuffs tab content. Home owns the master switch and the shared
+-- out-of-combat box. 16 checklist slots (2 x 8) stay in place on every raid tab.
 function RD.PanelRects()
-    local w = 640
+    local w = 736
     local t = {}
     t.window = { name = "window", x = 0, y = 0, w = w, h = 0 }
-    t.titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 }
-    t.title = { name = "title", x = 12, y = 4, w = 360, h = 20, label = "Raid Debuff Focus" }
-    t.close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 }
-    t.enable = { name = "enable", x = 16, y = 36, w = 300, h = 24, label = "Enable Raid Debuff Focus window" }
-    t.showOoc = { name = "showOoc", x = 328, y = 36, w = 296, h = 24, label = "Show box out of combat" }
     t.tabs = {}
-    local tabW, tabH, gap = 118, 24, 6
+    local tabW, tabH, gap = 136, 24, 6
     for i = 1, #RD.RAIDS do
         local col = (i - 1) % 5
         local row = math.floor((i - 1) / 5)
@@ -500,15 +496,15 @@ function RD.PanelRects()
             name = "tab-" .. RD.RAIDS[i].key,
             key = RD.RAIDS[i].key,
             x = 16 + col * (tabW + gap),
-            y = 68 + row * (tabH + 4),
+            y = 8 + row * (tabH + 4),
             w = tabW,
             h = tabH,
             label = RD.RAIDS[i].label,
         }
     end
-    t.prev = { name = "prev", x = 16, y = 128, w = 28, h = 22, label = "<" }
-    t.nextBtn = { name = "nextBtn", x = 48, y = 128, w = 28, h = 22, label = ">" }
-    t.page = { name = "page", x = 82, y = 128, w = 160, h = 22, label = "Page 1" }
+    t.prev = { name = "prev", x = 16, y = 68, w = 28, h = 22, label = "<" }
+    t.nextBtn = { name = "nextBtn", x = 48, y = 68, w = 28, h = 22, label = ">" }
+    t.page = { name = "page", x = 82, y = 68, w = 160, h = 22, label = "Page 1" }
     t.rows = {}
     local rowH, rowPitch = 22, 24
     for i = 1, RD.PAGE_SIZE do
@@ -516,13 +512,13 @@ function RD.PanelRects()
         local row = math.floor((i - 1) / 2)
         t.rows[i] = {
             name = "debuff-" .. i,
-            x = 16 + col * 312,
-            y = 156 + row * rowPitch,
-            w = 300,
+            x = 16 + col * 356,
+            y = 96 + row * rowPitch,
+            w = 344,
             h = rowH,
         }
     end
-    local afterList = 156 + 8 * rowPitch + 8
+    local afterList = 96 + 8 * rowPitch + 8
     t.customLabel = { name = "customLabel", x = 16, y = afterList, w = 280, h = 18, label = "Add custom spell ID or name" }
     t.customEdit = { name = "customEdit", x = 16, y = afterList + 20, w = 280, h = 24 }
     t.customAdd = { name = "customAdd", x = 304, y = afterList + 20, w = 140, h = 24, label = "+ Add to Raid" }
@@ -544,7 +540,6 @@ end
 function RD.PanelRectList()
     local t = RD.PanelRects()
     local list = {
-        t.titleBar, t.title, t.close, t.enable, t.showOoc,
         t.prev, t.nextBtn, t.page, t.customLabel, t.customEdit, t.customAdd,
         t.scaleLabel, t.scaleMinus, t.scaleValue, t.scalePlus,
         t.rowsLabel, t.rowsMinus, t.rowsValue, t.rowsPlus, t.reset, t.note,
@@ -580,9 +575,6 @@ function RD.PanelIssues()
         end
         if type(a.label) == "string" and a.name ~= "note" and a.name ~= "title" then
             local budget = a.w - 8
-            if a.name == "enable" or a.name == "showOoc" then
-                budget = a.w - 28
-            end
             if #a.label * 7 > budget + 0.5 then
                 issues[#issues + 1] = "clip " .. tostring(a.name)
             end

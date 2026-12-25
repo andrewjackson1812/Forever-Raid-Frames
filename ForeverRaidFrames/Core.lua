@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.22 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.7.0 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.22"
+F.VERSION = "0.7.0"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -161,8 +161,7 @@ end
 
 local function AnyConfigSubShown()
     local frames = {
-        F.flashPanel, F.bossPanel, F.raidDebuffPanel, F.pinsPanel,
-        F.slashWindow, F.rangePanel, F.retPanel,
+        F.pinsPanel, F.slashWindow, F.retPanel,
         _G.ForeverRaidFramesPicker,
     }
     for i = 1, #frames do
@@ -560,6 +559,8 @@ local function DefaultDB()
         pinScale = 1.0,
         -- 0.6.22: hide WoW Forever's Honor Status Bar 1 inside battlegrounds.
         hideBgHonorBar = false,
+        -- 0.7.0: last options tab. Unknown or wrong type becomes "home".
+        optionsTab = "home",
     }
 end
 
@@ -812,6 +813,15 @@ local function ApplyDefaults(db)
     -- Saved data version stays 9.
     if db.hideBgHonorBar ~= true then
         db.hideBgHonorBar = false
+    end
+    -- 0.7.0: last options tab as a string key. Unknown or wrong type: home.
+    if L and L.OptionsTabOk then
+        if not L.OptionsTabOk(db.optionsTab) then
+            db.optionsTab = "home"
+        end
+    elseif db.optionsTab ~= "home" and db.optionsTab ~= "cooldowns" and db.optionsTab ~= "boss"
+        and db.optionsTab ~= "debuffs" and db.optionsTab ~= "range" and db.optionsTab ~= "raid" then
+        db.optionsTab = "home"
     end
     db.version = DB_VERSION
     return db
@@ -1249,7 +1259,7 @@ local function HandleSlash(msg)
         if F.ToggleWindow then
             F.ToggleWindow(false)
         end
-        print("Forever Raid Frames: off. Nothing runs until /frf on or a minimap click.")
+        print("Forever Raid Frames: FRF raid frames off. Your alerts, callouts and range checks keep running.")
         return
     end
     if cmd == "toggle" then

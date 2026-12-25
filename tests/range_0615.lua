@@ -191,7 +191,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 F.InitDB()
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 
 local function itemCallsOn(unit)
     local n = 0
@@ -477,18 +477,22 @@ do
     slash("range nonsense")
     check(printed[1] and printed[1]:find("/frf range", 1, true) ~= nil, "unknown range command prints the usage")
     slash("range options")
-    check(_G.ForeverRaidFramesRangePanel and _G.ForeverRaidFramesRangePanel:IsShown(), "/frf range options opens the window")
+    check(F.settings and F.settings:IsShown(), "/frf range options opens the options window")
+    check(F.OptionsTab() == "range", "/frf range options opens the Range tab")
+    check(_G.ForeverRaidFramesRangePanel and _G.ForeverRaidFramesRangePanel:IsShown(), "Range tab content is shown")
     _G.ForeverRaidFramesRangeBoss._scripts.OnClick()
     check(F.RangeDB().boss == true, "window: Boss check turns it on")
     _G.ForeverRaidFramesRangeBoss._scripts.OnClick()
     check(F.RangeDB().boss == false, "window: Boss check turns it off")
     _G.ForeverRaidFramesRangeWarnInside._scripts.OnClick()
     check(F.RangeDB().warn == "inside", "window: Inside 8 chip")
-    _G.ForeverRaidFramesRangePanelClose._scripts.OnClick()
-    check(not _G.ForeverRaidFramesRangePanel:IsShown(), "window: X closes it")
+    F.settingsClose._scripts.OnClick()
+    check(not F.settings:IsShown(), "window: X closes it")
     local inSpecial = false
-    for _, n in ipairs(_G.UISpecialFrames) do if n == "ForeverRaidFramesRangePanel" then inSpecial = true end end
+    for _, n in ipairs(_G.UISpecialFrames) do if n == "ForeverRaidFramesSettings" then inSpecial = true end end
     check(inSpecial, "window closes on Escape (UISpecialFrames)")
+    check(L.RangeRects().lock == nil, "Range tab has no Drag anytime chip")
+    check(L.RangeRects().marksNote ~= nil, "Range tab notes that marks draw on FRF squares")
 end
 
 -- ---------------------------------------------------------------- /frf range never errors
@@ -559,14 +563,8 @@ do
     local issues = L.RectIssues(list, w, h)
     check(#issues == 0, "Range checks window rects: " .. table.concat(issues, "; "))
     local s = L.SettingsRects()
-    local slist = {}
-    for k, v in pairs(s) do
-        if type(v) == "table" and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" then
-            slist[#slist + 1] = v
-        end
-    end
-    local si = L.RectIssues(slist, s.window.w, s.window.h)
-    check(#si == 0, "options window rects with the Range checks chip: " .. table.concat(si, "; "))
+    check(s.window.w == 760 and s.window.h == 620, "options window is 760 x 620")
+    check(s.homeRange ~= nil, "Home tab has 8-yard Range")
     check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window under 620 px: " .. L.SlashWindowRects(#L.COMMANDS).window.h)
     check(L.CMD_ROW_H - 14 >= 4, "slash row gap at least 4 px")
     local found = 0
@@ -586,7 +584,7 @@ do
     check(not code:find("SetAttribute", 1, true), "no secure attributes")
     local toc = io.open(ADDON .. "/ForeverRaidFrames.toc"):read("*a")
     check(toc:find("BossAlert.lua\nRaidDebuffFocus.lua\nRange.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after RaidDebuffFocus, before Settings")
-    check(toc:find("## Version: 0.6.22", 1, true) ~= nil, "TOC version 0.6.22")
+    check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
 end
 
 

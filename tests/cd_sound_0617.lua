@@ -155,7 +155,7 @@ _G.C_SpellBook = {
 
 local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua",
-    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua",
+    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "Settings.lua",
 }
 for i = 1, #order do
     local path = ADDON .. "/" .. order[i]
@@ -173,7 +173,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 
 local function soundCount()
     return #_G.__sounds
@@ -235,8 +235,8 @@ for n = 0, 16 do
     end
     check(#issues == 0, "flash panel layout clean at " .. n .. " spells, got " .. tostring(#issues))
     local rects = L.FlashPanelRects(n, 1)
-    check(rects.window.h <= 820,
-        "flash panel stays under 820 px at " .. n .. " spells, got " .. tostring(rects.window.h))
+    check(rects.window.h <= 608,
+        "flash panel stays under 608 px at " .. n .. " spells, got " .. tostring(rects.window.h))
 end
 local panelRects = L.FlashPanelRects(13, 1)
 check(panelRects.soundBtns and panelRects.soundBtns[1] ~= nil, "each spell row has a sound button rect")
@@ -397,10 +397,9 @@ local function overlaps(a, b)
 end
 local controls = {}
 local names = {
-    "ForeverRaidFramesFlashMaster",
     "ForeverRaidFramesFlashCountdown",
-    "ForeverRaidFramesFlashClose",
-    "ForeverRaidFramesFlashTest",
+    "ForeverRaidFramesFlashStay",
+    "ForeverRaidFramesLookMove",
 }
 for i = 1, #names do
     controls[#controls + 1] = frameRect(_G[names[i]])
@@ -411,7 +410,8 @@ for i = 1, 13 do
     controls[#controls + 1] = frameRect(_G["ForeverRaidFramesFlashSoundTest" .. i])
 end
 local winW, winH = panel._w, panel._h
-check(winW == panelRects.window.w and winH == panelRects.window.h, "panel size matches layout rects")
+check(winW == 736, "Cooldowns tab content is 736 px wide, got " .. tostring(winW))
+check(winH >= panelRects.window.h, "Cooldowns tab content fits the layout height")
 for i = 1, #controls do
     local a = controls[i]
     check(a ~= nil, "control " .. i .. " has a rect")

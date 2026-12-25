@@ -298,7 +298,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 check(type(F.PaintOptionsChrome) == "function", "PaintOptionsChrome exists")
 check(type(F.PlaceConfigSubWindow) == "function", "PlaceConfigSubWindow exists")
 check(type(F.ArmOptionsWindow) == "function", "ArmOptionsWindow exists")
@@ -359,20 +359,15 @@ local settings = F.settings or _G.ForeverRaidFramesSettings
 check(settings and settings:IsShown(), "/frf options window is shown")
 opaque(settings, "/frf")
 
-F.ToggleFlashPanel()
-local flashPanel = F.flashPanel or _G.ForeverRaidFramesFlashPanel
-opaque(flashPanel, "/frf flash")
-besideOrStacked(settings, flashPanel, "/frf flash")
+F.OpenFlashPanel()
+check(F.OptionsTab() == "cooldowns", "/frf flash opens the Cooldowns tab")
+check(settings:IsShown() == true, "Cooldowns tab stays inside the options window")
 
 F.OpenBossPanel()
-local bossPanel = F.bossPanel or _G.ForeverRaidFramesBossPanel
-opaque(bossPanel, "/frf boss")
-besideOrStacked(settings, bossPanel, "/frf boss")
+check(F.OptionsTab() == "boss", "/frf boss opens the Boss tab")
 
 F.OpenRaidDebuffPanel()
-local debuffPanel = F.raidDebuffPanel or _G.ForeverRaidFramesRaidDebuffPanel
-opaque(debuffPanel, "/frf debuffs")
-besideOrStacked(settings, debuffPanel, "/frf debuffs")
+check(F.OptionsTab() == "debuffs", "/frf debuffs opens the Debuffs tab")
 
 F.OpenPinsPanel()
 local pinsPanel = F.pinsPanel or _G.ForeverRaidFramesPinsPanel
@@ -385,8 +380,7 @@ opaque(slashWin, "slash commands")
 besideOrStacked(settings, slashWin, "slash commands")
 
 F.ToggleRangePanel()
-local rangePanel = F.rangePanel or _G.ForeverRaidFramesRangePanel
-opaque(rangePanel, "range checks")
+check(F.OptionsTab() == "range", "/frf range options opens the Range tab")
 
 F.OpenRetPanel()
 opaque(F.retPanel or _G.ForeverRaidFramesRetPanel, "ret rotation")
@@ -456,7 +450,7 @@ end
 
 local function hideSubs()
     local frames = {
-        flashPanel, bossPanel, debuffPanel, pinsPanel, slashWin, rangePanel, F.retPanel,
+        pinsPanel, slashWin, F.retPanel,
         _G.ForeverRaidFramesPicker,
     }
     for i = 1, #frames do
@@ -466,7 +460,7 @@ local function hideSubs()
     end
 end
 
--- 1365 x 768: slide /frf left so flash sits beside it with only a small overlap.
+-- 1365 x 768: list editors and Slash commands sit beside the 760 x 620 window.
 hideSubs()
 _G.UIParent._w = 1365
 _G.UIParent._h = 768
@@ -477,60 +471,29 @@ settings._frfAutoShifted = nil
 settings:ClearAllPoints()
 settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
 settings:Show()
-flashPanel._frfUserMoved = nil
-F.OpenFlashPanel()
-check(flashPanel:IsShown() == true, "flash opens at 1365 x 768")
-check(settings:GetLeft() < 20, "1365-wide screen slides /frf toward the left edge, left="
-    .. tostring(settings:GetLeft()))
-local overlap1365 = math.max(0, math.min(settings:GetRight(), flashPanel:GetRight())
-    - math.max(settings:GetLeft(), flashPanel:GetLeft()))
-check(overlap1365 <= 50, "flash overlap at 1365 x 768 stays small, got " .. tostring(overlap1365))
-check(flashPanel:GetLeft() > settings:GetLeft() + 100, "flash sits to the right of the slid /frf window")
-flashPanel:Hide()
-check(math.abs((settings:GetLeft() or 0) - ((1365 - settings:GetWidth()) / 2)) < 2,
-    "closing flash restores undragged /frf to center")
-
-settings:ClearAllPoints()
-settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
 F.OpenPinsPanel()
 local pinsOverlap = math.max(0, math.min(settings:GetRight(), pinsPanel:GetRight())
     - math.max(settings:GetLeft(), pinsPanel:GetLeft()))
 check(pinsOverlap < 1, "pins sit beside /frf with 0 overlap at 1365 x 768, got " .. tostring(pinsOverlap))
 pinsPanel:Hide()
 
--- Narrow screen: flash stacks on top of /frf and is raised.
-hideSubs()
-_G.UIParent._w = 800
-_G.UIParent._h = 600
-_G.UIParent._cx = 400
-_G.UIParent._cy = 300
-settings._frfUserMoved = nil
-settings._frfAutoShifted = nil
-settings:ClearAllPoints()
-settings:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
-settings:Show()
-flashPanel._frfUserMoved = nil
-flashPanel._raised = 0
-flashPanel._frfRaisedOnTop = nil
-F.OpenFlashPanel()
-stackedOnTop(settings, flashPanel, "/frf flash")
-check(flashPanel._frfRaisedOnTop == true, "narrow screen uses the stack fallback")
-check((flashPanel._level or 1) > (settings._level or 1),
-    "stacked flash has a higher frame level than /frf")
-local sx, sy = settings:GetCenter()
-local fx, fy = flashPanel:GetCenter()
-check(math.abs((fx or 0) - ((sx or 0) + 28)) < 2, "stack fallback offsets X from /frf, not UIParent")
-check(math.abs((fy or 0) - ((sy or 0) - 28)) < 2, "stack fallback offsets Y from /frf, not UIParent")
+F.ToggleSlashWindow()
+local slashOverlap = math.max(0, math.min(settings:GetRight(), slashWin:GetRight())
+    - math.max(settings:GetLeft(), slashWin:GetLeft()))
+check(slashOverlap < 1, "Slash commands sit beside /frf with 0 overlap at 1365 x 768, got " .. tostring(slashOverlap))
+slashWin:Hide()
 
--- Layout lint stays clean and under the 820 ceiling.
+-- Layout lint stays clean and under the 608 ceiling.
 local flashIssues = L.FlashPanelIssues(13, 3)
 check(#flashIssues == 0, "flash panel layout stays clean, got " .. tostring(#flashIssues))
 local rects = L.FlashPanelRects(13, 3)
-check(rects.window.h <= 820, "flash panel height stays under 820, got " .. tostring(rects.window.h))
-check(flashPanel.colDivider ~= nil, "flash panel has a column divider")
+check(rects.window.h <= 608, "flash panel height stays under 608, got " .. tostring(rects.window.h))
+check(rects.window.w == 736, "Cooldowns tab is 736 px wide")
+F.OpenFlashPanel()
+check(F.flashPanel and F.flashPanel.colDivider ~= nil, "flash panel has a column divider")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.6.22", 1, true) ~= nil, "TOC version 0.6.22")
+check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
 
 io.write(string.format("opaque_options_0621: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

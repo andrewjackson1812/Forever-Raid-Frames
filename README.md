@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.22
+# Forever Raid Frames 0.7.0
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.7.0 (tabbed options window)
+
+`/frf` opens one opaque 760 x 620 window with six tabs: Home, Cooldowns, Boss, Debuffs, Range, and Raid Frames. Home lists each HUD tool with an on/off checkbox and a Settings button. `Show alert boxes out of combat` lives only on Home. Slash commands stay in their own window, opened from Home. The minimap right-click menu has seven rows, including Move HUD boxes. `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open the matching tab.
 
 ## 0.6.22 (Hide BG Honor bar)
 

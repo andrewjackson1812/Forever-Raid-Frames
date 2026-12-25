@@ -158,22 +158,36 @@ local function UnitExistsPlain(unit)
     return tag == "ok" and p == true
 end
 
-function F.RaidDebuffUnits()
-    local units = { "player" }
+-- C4: cache the unit list on roster updates instead of rebuilding raid1..40
+-- and calling UnitExists 40 times per scan.
+local unitCache = nil
+
+function F.RaidDebuffInvalidateUnits()
+    unitCache = nil
+end
+
+local function BuildRaidDebuffUnits()
+    local units = {}
     local inRaid = false
     if type(IsInRaid) == "function" then
         local v, tag = Plain(IsInRaid())
         inRaid = tag == "ok" and v == true
     end
     if inRaid then
+        -- C1: in a raid the player's raidN slot covers them. Do not also add
+        -- "player", or a debuff on the player fills two rows.
         for i = 1, 40 do
             local u = "raid" .. i
             if UnitExistsPlain(u) then
                 units[#units + 1] = u
             end
         end
+        if #units == 0 then
+            units[1] = "player"
+        end
         return units
     end
+    units[1] = "player"
     local inGroup = false
     if type(IsInGroup) == "function" then
         local v, tag = Plain(IsInGroup())
@@ -190,6 +204,42 @@ function F.RaidDebuffUnits()
         end
     end
     return units
+end
+
+function F.RaidDebuffUnits()
+    if type(unitCache) ~= "table" then
+        unitCache = BuildRaidDebuffUnits()
+        S.unitCacheBuilds = (S.unitCacheBuilds or 0) + 1
+    end
+    return unitCache
+end
+
+-- C2: only player / raidN / partyN auras (or a secret token) mark the scan dirty.
+function F.RaidDebuffAuraWatched(unit)
+    local fn = _G.issecretvalue
+    if type(fn) == "function" then
+        local ok, flag = pcall(fn, unit)
+        if ok and flag == true then
+            return true
+        end
+    end
+    local p, tag = Plain(unit)
+    if tag == "secret" then
+        return true
+    end
+    if tag ~= "ok" or type(p) ~= "string" then
+        return false
+    end
+    if p == "player" then
+        return true
+    end
+    if string.sub(p, 1, 4) == "raid" then
+        return true
+    end
+    if string.sub(p, 1, 5) == "party" then
+        return true
+    end
+    return false
 end
 
 -- ---------------------------------------------------------------- aura reads
@@ -658,6 +708,9 @@ local function WantEvents()
     if F.FlashShowBoxesOoc and F.FlashShowBoxesOoc() then
         return true
     end
+    if F.hudMoving then
+        return true
+    end
     return false
 end
 
@@ -703,9 +756,18 @@ function F.RaidDebuffApply()
         F.RefreshRaidDebuffOoc()
         return
     end
-    ev:RegisterEvent("UNIT_AURA")
-    ev:RegisterEvent("GROUP_ROSTER_UPDATE")
-    ev:RegisterEvent("RAID_ROSTER_UPDATE")
+    -- C3: with Raid Debuff Focus off, the out-of-combat placeholder only needs
+    -- combat-state events. UNIT_AURA and roster events stay off.
+    if F.RaidDebuffOn() then
+        ev:RegisterEvent("UNIT_AURA")
+        ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+        ev:RegisterEvent("RAID_ROSTER_UPDATE")
+        F.RaidDebuffInvalidateUnits()
+    else
+        ev:UnregisterEvent("UNIT_AURA")
+        ev:UnregisterEvent("GROUP_ROSTER_UPDATE")
+        ev:UnregisterEvent("RAID_ROSTER_UPDATE")
+    end
     ev:RegisterEvent("PLAYER_REGEN_DISABLED")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -748,14 +810,16 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         return
     end
     if event == "UNIT_AURA" then
-        local _, tag = Plain(arg1)
-        if tag == "secret" or tag == "ok" then
+        if F.RaidDebuffAuraWatched(arg1) then
             S.dirty = true
         end
         if F.RaidDebuffOn() and InCombat() then
             StartTicker()
         end
         return
+    end
+    if event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+        F.RaidDebuffInvalidateUnits()
     end
     if F.RaidDebuffOn() and InCombat() then
         S.dirty = true
@@ -985,8 +1049,6 @@ function F.RefreshRaidDebuffPanel()
         return
     end
     local db = F.RaidDebuffDB()
-    SetCheck(ui.enable, db.enabled == true)
-    SetCheck(ui.showOoc, F.FlashShowBoxesOoc and F.FlashShowBoxesOoc())
     for i = 1, #ui.tabs do
         PaintTab(ui.tabs[i], ui.tabs[i].raidKey == db.raid)
     end
@@ -1036,64 +1098,22 @@ function F.RefreshRaidDebuffPanel()
     ui.rowsValue:SetText(tostring(db.maxRows))
 end
 
-local function BuildPanel()
+local function BuildPanel(parent)
     if panel then
         return panel
     end
+    if not parent then
+        if F.OpenOptionsTab then
+            F.OpenOptionsTab("debuffs")
+        end
+        parent = F.raidDebuffPanel
+    end
+    if not parent then
+        return nil
+    end
     local r = RD.PanelRects()
-    panel = CreateFrame("Frame", PANEL, UIParent)
-    panel:SetSize(r.window.w, r.window.h)
-    panel:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
-    panel:SetFrameStrata("DIALOG")
-    if F.ArmOptionsWindow then
-        F.ArmOptionsWindow(panel)
-    end
-    panel:SetMovable(true)
-    panel:EnableMouse(true)
-    panel:SetClampedToScreen(true)
-    if panel.SetDontSavePosition then
-        panel:SetDontSavePosition(true)
-    end
-    local titleBar = CreateFrame("Frame", PANEL .. "Title", panel)
-    titleBar:EnableMouse(true)
-    titleBar:RegisterForDrag("LeftButton")
-    titleBar:SetScript("OnDragStart", function()
-        panel:StartMoving()
-    end)
-    titleBar:SetScript("OnDragStop", function()
-        panel:StopMovingOrSizing()
-        if F.MarkOptionsMoved then
-            F.MarkOptionsMoved(panel)
-        end
-    end)
-    Place(titleBar, r.titleBar)
-    if F.PaintOptionsChrome then
-        F.PaintOptionsChrome(panel, titleBar)
-    else
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
-        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-        tbg:SetAllPoints()
-        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
-    end
-    local title = titleBar:CreateFontString(nil, "OVERLAY")
-    title:SetFontObject(GameFontNormal)
-    title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
-    title:SetText("Raid Debuff Focus")
+    panel = parent
     ui = { tabs = {}, rows = {} }
-    ui.close = MakeButton(PANEL .. "Close", r.close, function()
-        panel:Hide()
-    end)
-    ui.enable = MakeCheck(PANEL .. "Enable", r.enable, function()
-        F.SetRaidDebuffEnabled(not F.RaidDebuffOn())
-    end)
-    ui.showOoc = MakeCheck(PANEL .. "ShowOoc", r.showOoc, function()
-        if F.SetFlashShowBoxesOoc then
-            F.SetFlashShowBoxesOoc(not (F.FlashShowBoxesOoc and F.FlashShowBoxesOoc()))
-        end
-        F.RefreshRaidDebuffPanel()
-    end)
     for i = 1, #r.tabs do
         local rect = r.tabs[i]
         local btn = MakeButton(PANEL .. "Tab" .. i, rect, function()
@@ -1230,40 +1250,34 @@ local function BuildPanel()
     note:SetJustifyH("LEFT")
     note:SetWordWrap(true)
     note:SetText(RD.NOTE)
-    panel:Hide()
-    if type(_G.UISpecialFrames) == "table" then
-        local frames = _G.UISpecialFrames
-        frames[#frames + 1] = PANEL
-    end
     F.raidDebuffPanel = panel
     F.raidDebuffUI = ui
     return panel
 end
 
-function F.OpenRaidDebuffPanel()
-    BuildPanel()
-    F.RefreshRaidDebuffPanel()
-    if F.PlaceConfigSubWindow then
-        local placed = F.PlaceConfigSubWindow(panel)
-        if placed == "default" and not panel._frfUserMoved then
-            panel:ClearAllPoints()
-            panel:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
-        end
-    end
-    panel:Show()
-    if F.RaiseOptionsWindow then
-        F.RaiseOptionsWindow(panel)
-    elseif panel.Raise then
-        panel:Raise()
+function F.ClearRaidDebuffEditFocus()
+    if ui and ui.edit and ui.edit.ClearFocus then
+        ui.edit:ClearFocus()
     end
 end
 
-function F.ToggleRaidDebuffPanel()
-    if panel and panel:IsShown() then
-        panel:Hide()
-        return
+function F.BuildRaidDebuffTab(parent)
+    BuildPanel(parent)
+    F.RefreshRaidDebuffPanel()
+end
+
+function F.OpenRaidDebuffPanel()
+    if F.OpenOptionsTab then
+        F.OpenOptionsTab("debuffs")
     end
-    F.OpenRaidDebuffPanel()
+    BuildPanel(F.raidDebuffPanel)
+    F.RefreshRaidDebuffPanel()
+end
+
+function F.ToggleRaidDebuffPanel()
+    if F.ToggleOptionsTab then
+        F.ToggleOptionsTab("debuffs")
+    end
 end
 
 function F.RaidDebuffCommand(rest)

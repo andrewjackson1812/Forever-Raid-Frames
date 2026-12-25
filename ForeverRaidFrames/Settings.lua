@@ -1,5 +1,6 @@
--- ForeverRaidFrames 0.4.1 — options panel. Compact is the default size.
--- Size and Order (Raid order / By class) are saved per character.
+-- ForeverRaidFrames 0.7.0 — unified 6-tab opaque options window (760 x 620).
+-- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Each tab is built
+-- the first time it is shown. Slash commands stay in their own 560 x 618 window.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -7,14 +8,17 @@ _G.ForeverRaidFrames = F
 local L = _G.ForeverRaidFrames_Layout
 
 local win, titleBar, titleText, closeBtn
-local slashWin -- 0.4.1: the Slash commands window
-local compactBtn, normalBtn, raidOrderBtn, byClassBtn, percentBtn, deficitBtn, onlyBtn, spellBtn, splitBtn, cleanseBtn, pinLockBtn
-local retBtn -- 0.5.0
-local bossBtn -- 0.6.0
-local flashOnBtn -- 0.6.12
-local pinnedBtn -- 0.5.0
-local honorBtn -- 0.6.22
+local slashWin
 local built = false
+local currentTab = "home"
+local tabButtons = {}
+local tabFrames = {}
+local tabBuilt = {}
+local homeUI = {}
+local raidUI = {}
+local doneBtn
+local movingHud = false
+local moveWatch
 
 local function SetTextIfChanged(fs, text)
     if not fs then
@@ -44,6 +48,23 @@ local function PaintChip(btn, selected)
     end
 end
 
+local function PaintTab(btn, selected)
+    if not btn or not btn.bg then
+        return
+    end
+    if selected then
+        btn.bg:SetColorTexture(0.42, 0.30, 0.08, 1)
+        if btn.label then
+            btn.label:SetTextColor(0.96, 0.92, 0.78, 1)
+        end
+    else
+        btn.bg:SetColorTexture(0.10, 0.12, 0.15, 1)
+        if btn.label then
+            btn.label:SetTextColor(0.70, 0.72, 0.76, 1)
+        end
+    end
+end
+
 local function MakeChip(parent, name, label, onClick)
     local btn = CreateFrame("Button", name, parent)
     btn:EnableMouse(true)
@@ -60,101 +81,523 @@ local function MakeChip(parent, name, label, onClick)
     return btn
 end
 
-local function MakeLabel(parent, text)
-    local fs = parent:CreateFontString(nil, "OVERLAY")
+local function MakeCheck(parent, name, rect, label, onClick)
+    local btn = CreateFrame("Button", name, parent)
+    btn:EnableMouse(true)
+    btn:ClearAllPoints()
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y)
+    btn:SetSize(rect.w, rect.h)
+    local box = btn:CreateTexture(nil, "ARTWORK")
+    box:SetSize(16, 16)
+    box:SetPoint("LEFT", btn, "LEFT", 0, 0)
+    box:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local check = btn:CreateFontString(nil, "OVERLAY")
+    check:SetFontObject(GameFontHighlight)
+    check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    btn.check = check
+    local fs = btn:CreateFontString(nil, "OVERLAY")
     fs:SetFontObject(GameFontNormal)
+    fs:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    fs:SetWidth(rect.w - 28)
     fs:SetJustifyH("LEFT")
-    SetTextIfChanged(fs, text)
-    return fs
+    fs:SetWordWrap(false)
+    SetTextIfChanged(fs, label or "")
+    btn.label = fs
+    btn:SetScript("OnClick", onClick)
+    return btn
+end
+
+local function SetCheck(btn, on)
+    if btn and btn.check then
+        SetTextIfChanged(btn.check, on and "X" or "")
+    end
+end
+
+local function PlaceOn(parent, obj, rect)
+    obj:ClearAllPoints()
+    obj:SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y)
+    obj:SetSize(rect.w, rect.h)
+end
+
+local function Dim(widget, on)
+    if not widget then
+        return
+    end
+    if widget.SetAlpha then
+        widget:SetAlpha(on and 1 or 0.45)
+    end
+    if widget.EnableMouse then
+        widget:EnableMouse(on and true or false)
+    end
+end
+
+local function ClearTabFocus(key)
+    if key == "boss" and F.ClearBossEditFocus then
+        F.ClearBossEditFocus()
+    end
+    if key == "debuffs" and F.ClearRaidDebuffEditFocus then
+        F.ClearRaidDebuffEditFocus()
+    end
+end
+
+local function CancelPreviewOnLeave()
+    if F.alertPreview and F.CancelAlertPreview then
+        F.CancelAlertPreview()
+        print("Forever Raid Frames: cooldown preview canceled.")
+    end
+end
+
+local function SaveOptionsTab(key)
+    if F.db then
+        F.db.optionsTab = key
+        if F.Save then
+            F.Save()
+        end
+    end
+end
+
+local function RefreshHome()
+    if not tabBuilt.home then
+        return
+    end
+    local fdb = F.FlashDB and F.FlashDB()
+    SetCheck(homeUI.flash, fdb and fdb.enabled == true)
+    SetCheck(homeUI.boss, F.BossOn and F.BossOn())
+    SetCheck(homeUI.debuff, F.RaidDebuffOn and F.RaidDebuffOn())
+    SetCheck(homeUI.range, F.RangeOn and F.RangeOn())
+    SetCheck(homeUI.honor, F.HideBgHonorBarOn and F.HideBgHonorBarOn())
+    SetCheck(homeUI.ooc, F.FlashShowBoxesOoc and F.FlashShowBoxesOoc())
+end
+
+local function RefreshRaid()
+    if not tabBuilt.raid or not F.db then
+        return
+    end
+    SetCheck(raidUI.showFrames, F.db.shown ~= false)
+    PaintChip(raidUI.compact, F.db.frameSize ~= "normal")
+    PaintChip(raidUI.normal, F.db.frameSize == "normal")
+    PaintChip(raidUI.raidOrder, F.db.order ~= "class")
+    PaintChip(raidUI.byClass, F.db.order == "class")
+    PaintChip(raidUI.percent, F.db.healthText ~= "deficit")
+    PaintChip(raidUI.deficit, F.db.healthText == "deficit")
+    SetCheck(raidUI.only, F.db.onlyDispellable)
+    SetCheck(raidUI.spell, F.db.spellBar ~= false)
+    SetCheck(raidUI.split, F.db.split == true)
+    SetCheck(raidUI.cleanse, F.db.cleanseOnly ~= false)
+    SetCheck(raidUI.pinLock, F.db.pinLock == true)
+    SetCheck(raidUI.pinned, F.PinnedOnly and F.PinnedOnly())
+    SetCheck(raidUI.ret, F.RetOn and F.RetOn())
+    local gridOn = F.db.shown ~= false
+    Dim(raidUI.sizeLabel, gridOn)
+    Dim(raidUI.compact, gridOn)
+    Dim(raidUI.normal, gridOn)
+    Dim(raidUI.orderLabel, gridOn)
+    Dim(raidUI.raidOrder, gridOn)
+    Dim(raidUI.byClass, gridOn)
+    Dim(raidUI.healthLabel, gridOn)
+    Dim(raidUI.percent, gridOn)
+    Dim(raidUI.deficit, gridOn)
+    Dim(raidUI.only, gridOn)
+    Dim(raidUI.spell, gridOn)
+    Dim(raidUI.split, gridOn)
+    Dim(raidUI.splitReset, gridOn)
+    Dim(raidUI.picker, gridOn)
+    Dim(raidUI.cleanse, gridOn)
+    Dim(raidUI.pins, gridOn)
+    Dim(raidUI.pinLock, gridOn)
+    Dim(raidUI.ret, gridOn)
+    Dim(raidUI.retChip, gridOn)
+    Dim(raidUI.pinned, gridOn)
 end
 
 local function Refresh()
     if not built or not F.db then
         return
     end
-    PaintChip(compactBtn, F.db.frameSize ~= "normal")
-    PaintChip(normalBtn, F.db.frameSize == "normal")
-    PaintChip(raidOrderBtn, F.db.order ~= "class")
-    PaintChip(byClassBtn, F.db.order == "class")
-    PaintChip(percentBtn, F.db.healthText ~= "deficit")
-    PaintChip(deficitBtn, F.db.healthText == "deficit")
-    if splitBtn and splitBtn.check then
-        if F.db.split == true then
-            SetTextIfChanged(splitBtn.check, "X")
-        else
-            SetTextIfChanged(splitBtn.check, "")
-        end
-    end
-    if spellBtn and spellBtn.check then
-        if F.db.spellBar ~= false then
-            SetTextIfChanged(spellBtn.check, "X")
-        else
-            SetTextIfChanged(spellBtn.check, "")
-        end
-    end
-    if cleanseBtn and cleanseBtn.check then
-        if F.db.cleanseOnly ~= false then
-            SetTextIfChanged(cleanseBtn.check, "X")
-        else
-            SetTextIfChanged(cleanseBtn.check, "")
-        end
-    end
-    if pinLockBtn and pinLockBtn.check then
-        if F.db.pinLock == true then
-            SetTextIfChanged(pinLockBtn.check, "X")
-        else
-            SetTextIfChanged(pinLockBtn.check, "")
-        end
-    end
-    if pinnedBtn and pinnedBtn.check then
-        if F.PinnedOnly and F.PinnedOnly() then
-            SetTextIfChanged(pinnedBtn.check, "X")
-        else
-            SetTextIfChanged(pinnedBtn.check, "")
-        end
-    end
-    if retBtn and retBtn.check then
-        if F.RetOn and F.RetOn() then
-            SetTextIfChanged(retBtn.check, "X")
-        else
-            SetTextIfChanged(retBtn.check, "")
-        end
-    end
-    if bossBtn and bossBtn.check then
-        if F.BossOn and F.BossOn() then
-            SetTextIfChanged(bossBtn.check, "X")
-        else
-            SetTextIfChanged(bossBtn.check, "")
-        end
-    end
-    if flashOnBtn and flashOnBtn.check then
-        local fdb = F.FlashDB and F.FlashDB()
-        if fdb and fdb.enabled == true then
-            SetTextIfChanged(flashOnBtn.check, "X")
-        else
-            SetTextIfChanged(flashOnBtn.check, "")
-        end
-    end
-    if onlyBtn and onlyBtn.check then
-        if F.db.onlyDispellable then
-            SetTextIfChanged(onlyBtn.check, "X")
-        else
-            SetTextIfChanged(onlyBtn.check, "")
-        end
-    end
-    if honorBtn and honorBtn.check then
-        if F.HideBgHonorBarOn and F.HideBgHonorBarOn() then
-            SetTextIfChanged(honorBtn.check, "X")
-        else
-            SetTextIfChanged(honorBtn.check, "")
-        end
+    RefreshHome()
+    RefreshRaid()
+    if currentTab == "cooldowns" and F.RefreshFlashPanel then
+        F.RefreshFlashPanel()
+    elseif currentTab == "boss" and F.RefreshBossPanel then
+        F.RefreshBossPanel()
+    elseif currentTab == "debuffs" and F.RefreshRaidDebuffPanel then
+        F.RefreshRaidDebuffPanel()
+    elseif currentTab == "range" and F.RefreshRangePanel then
+        F.RefreshRangePanel()
     end
 end
 
-local function Place(fs, rect)
-    fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", win, "TOPLEFT", rect.x, -rect.y)
-    fs:SetSize(rect.w, rect.h)
+local function BuildHome(parent)
+    local r = L.SettingsRects()
+    homeUI.flash = MakeCheck(parent, "ForeverRaidFramesFlashOn", r.homeFlash, r.homeFlash.label, function()
+        local fdb = F.FlashDB and F.FlashDB()
+        if F.SetFlashEnabled then
+            F.SetFlashEnabled(not (fdb and fdb.enabled == true))
+        end
+        Refresh()
+    end)
+    homeUI.flashSettings = MakeChip(parent, "ForeverRaidFramesHomeFlashSettings", "Settings", function()
+        F.OpenOptionsTab("cooldowns")
+    end)
+    PlaceOn(parent, homeUI.flashSettings, r.homeFlashSettings)
+    homeUI.boss = MakeCheck(parent, "ForeverRaidFramesBossOn", r.homeBoss, r.homeBoss.label, function()
+        if F.SetBossEnabled then
+            F.SetBossEnabled(not (F.BossOn and F.BossOn()))
+        end
+        Refresh()
+    end)
+    homeUI.bossSettings = MakeChip(parent, "ForeverRaidFramesHomeBossSettings", "Settings", function()
+        F.OpenOptionsTab("boss")
+    end)
+    PlaceOn(parent, homeUI.bossSettings, r.homeBossSettings)
+    homeUI.debuff = MakeCheck(parent, "ForeverRaidFramesHomeDebuff", r.homeDebuff, r.homeDebuff.label, function()
+        if F.SetRaidDebuffEnabled then
+            F.SetRaidDebuffEnabled(not (F.RaidDebuffOn and F.RaidDebuffOn()))
+        end
+        Refresh()
+    end)
+    homeUI.debuffSettings = MakeChip(parent, "ForeverRaidFramesHomeDebuffSettings", "Settings", function()
+        F.OpenOptionsTab("debuffs")
+    end)
+    PlaceOn(parent, homeUI.debuffSettings, r.homeDebuffSettings)
+    homeUI.range = MakeCheck(parent, "ForeverRaidFramesHomeRange", r.homeRange, r.homeRange.label, function()
+        local on = not (F.RangeOn and F.RangeOn())
+        if F.RangeSet then
+            F.RangeSet("boss", on)
+            F.RangeSet("players", on)
+        end
+        Refresh()
+    end)
+    homeUI.rangeSettings = MakeChip(parent, "ForeverRaidFramesHomeRangeSettings", "Settings", function()
+        F.OpenOptionsTab("range")
+    end)
+    PlaceOn(parent, homeUI.rangeSettings, r.homeRangeSettings)
+    homeUI.honor = MakeCheck(parent, "ForeverRaidFramesHideBgHonorBar", r.hideBgHonorBar, r.hideBgHonorBar.label, function()
+        if F.SetHideBgHonorBar then
+            F.SetHideBgHonorBar(not (F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
+        end
+        Refresh()
+    end)
+    homeUI.honor:SetScript("OnEnter", function(self)
+        if F.ShowOwnTip then
+            F.ShowOwnTip(self, {
+                "Hide BG Honor bar",
+                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and arenas and restores it when you leave.",
+            })
+        end
+    end)
+    homeUI.honor:SetScript("OnLeave", function()
+        if F.HideOwnTip then
+            F.HideOwnTip()
+        end
+    end)
+    homeUI.ooc = MakeCheck(parent, "ForeverRaidFramesHomeOoc", r.showBoxesOoc, r.showBoxesOoc.label, function()
+        if F.SetFlashShowBoxesOoc then
+            F.SetFlashShowBoxesOoc(not (F.FlashShowBoxesOoc and F.FlashShowBoxesOoc()))
+        end
+        Refresh()
+    end)
+    homeUI.ooc:SetScript("OnEnter", function(self)
+        if F.ShowOwnTip then
+            F.ShowOwnTip(self, {
+                "Show alert boxes out of combat",
+                "Shows the Available box, the On CD box, Boss callouts, Debuffs on me if that is on, and the Raid Debuff Focus box.",
+                "Does not show the Range indicator or the Proc popup.",
+            })
+        end
+    end)
+    homeUI.ooc:SetScript("OnLeave", function()
+        if F.HideOwnTip then
+            F.HideOwnTip()
+        end
+    end)
+    homeUI.moveHud = MakeChip(parent, "ForeverRaidFramesMoveHud", r.moveHud.label, function()
+        if F.StartHudMove then
+            F.StartHudMove()
+        end
+    end)
+    PlaceOn(parent, homeUI.moveHud, r.moveHud)
+    homeUI.testAlerts = MakeChip(parent, "ForeverRaidFramesHomeTest", r.testAlerts.label, function()
+        if F.AlertsCommand then
+            F.AlertsCommand("test")
+        end
+    end)
+    PlaceOn(parent, homeUI.testAlerts, r.testAlerts)
+    homeUI.resetLook = MakeChip(parent, "ForeverRaidFramesHomeResetLook", r.resetLook.label, function()
+        if F.AlertsCommand then
+            F.AlertsCommand("reset")
+        end
+    end)
+    PlaceOn(parent, homeUI.resetLook, r.resetLook)
+    homeUI.cmdChip = MakeChip(parent, "ForeverRaidFramesSlashOpen", r.cmdChip.label, function()
+        F.ToggleSlashWindow()
+    end)
+    PlaceOn(parent, homeUI.cmdChip, r.cmdChip)
+    F.settingsSlashChip = homeUI.cmdChip
+    tabBuilt.home = true
+    RefreshHome()
+end
+
+local function BuildRaid(parent)
+    local r = L.RaidFramesTabRects()
+    raidUI.showFrames = MakeCheck(parent, "ForeverRaidFramesShowFrames", r.showFrames, r.showFrames.label, function()
+        if F.ToggleWindow then
+            F.ToggleWindow(F.db.shown == false)
+        end
+        Refresh()
+    end)
+    local note = parent:CreateFontString(nil, "OVERLAY")
+    note:SetFontObject(GameFontDisableSmall)
+    note:SetJustifyH("LEFT")
+    PlaceOn(parent, note, r.showFramesNote)
+    SetTextIfChanged(note, r.showFramesNote.label)
+    raidUI.showFramesNote = note
+
+    local sizeLabel = parent:CreateFontString(nil, "OVERLAY")
+    sizeLabel:SetFontObject(GameFontNormal)
+    sizeLabel:SetJustifyH("LEFT")
+    PlaceOn(parent, sizeLabel, r.sizeLabel)
+    SetTextIfChanged(sizeLabel, r.sizeLabel.label)
+    raidUI.sizeLabel = sizeLabel
+
+    raidUI.compact = MakeChip(parent, "ForeverRaidFramesSizeCompact", "Compact", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: size changes when you leave combat.")
+        end
+        F.SetFrameSize("compact")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.compact, r.compact)
+    raidUI.normal = MakeChip(parent, "ForeverRaidFramesSizeNormal", "Normal", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: size changes when you leave combat.")
+        end
+        F.SetFrameSize("normal")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.normal, r.normal)
+
+    local sizeHelp = parent:CreateFontString(nil, "OVERLAY")
+    sizeHelp:SetFontObject(GameFontDisableSmall)
+    sizeHelp:SetJustifyH("LEFT")
+    PlaceOn(parent, sizeHelp, r.sizeHelp)
+    SetTextIfChanged(sizeHelp, r.sizeHelp.label)
+
+    local orderLabel = parent:CreateFontString(nil, "OVERLAY")
+    orderLabel:SetFontObject(GameFontNormal)
+    orderLabel:SetJustifyH("LEFT")
+    PlaceOn(parent, orderLabel, r.orderLabel)
+    SetTextIfChanged(orderLabel, r.orderLabel.label)
+    raidUI.orderLabel = orderLabel
+
+    raidUI.raidOrder = MakeChip(parent, "ForeverRaidFramesOrderRaid", "Raid order", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: order changes when you leave combat.")
+        end
+        F.SetOrder("raid")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.raidOrder, r.raidOrder)
+    raidUI.byClass = MakeChip(parent, "ForeverRaidFramesOrderClass", "By class", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: order changes when you leave combat.")
+        end
+        F.SetOrder("class")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.byClass, r.byClass)
+
+    local orderHelp = parent:CreateFontString(nil, "OVERLAY")
+    orderHelp:SetFontObject(GameFontDisableSmall)
+    orderHelp:SetJustifyH("LEFT")
+    orderHelp:SetWordWrap(true)
+    PlaceOn(parent, orderHelp, r.orderHelp)
+    SetTextIfChanged(orderHelp, r.orderHelp.label)
+
+    local healthLabel = parent:CreateFontString(nil, "OVERLAY")
+    healthLabel:SetFontObject(GameFontNormal)
+    healthLabel:SetJustifyH("LEFT")
+    PlaceOn(parent, healthLabel, r.healthLabel)
+    SetTextIfChanged(healthLabel, r.healthLabel.label)
+    raidUI.healthLabel = healthLabel
+
+    raidUI.percent = MakeChip(parent, "ForeverRaidFramesHealthPercent", "Percent", function()
+        F.SetHealthText("percent")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.percent, r.percent)
+    raidUI.deficit = MakeChip(parent, "ForeverRaidFramesHealthDeficit", "Deficit", function()
+        F.SetHealthText("deficit")
+        Refresh()
+    end)
+    PlaceOn(parent, raidUI.deficit, r.deficit)
+
+    raidUI.only = MakeCheck(parent, "ForeverRaidFramesOnlyDispel", r.onlyDispel, r.onlyDispel.label, function()
+        F.SetOnlyDispellable(not F.db.onlyDispellable)
+        Refresh()
+    end)
+    raidUI.spell = MakeCheck(parent, "ForeverRaidFramesSpellBarToggle", r.spellBar, r.spellBar.label, function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: spell buttons change when you leave combat.")
+        end
+        F.SetSpellBar(F.db.spellBar == false)
+        Refresh()
+    end)
+    raidUI.split = MakeCheck(parent, "ForeverRaidFramesSplitToggle", r.split, r.split.label, function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: group windows change when you leave combat.")
+        end
+        F.SetSplit(F.db.split ~= true)
+        Refresh()
+    end)
+    raidUI.splitReset = MakeChip(parent, "ForeverRaidFramesSplitReset", "Reset places", function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: group windows change when you leave combat.")
+        end
+        if F.ResetGroupPositions then
+            F.ResetGroupPositions()
+        end
+    end)
+    PlaceOn(parent, raidUI.splitReset, r.splitReset)
+    raidUI.picker = MakeChip(parent, "ForeverRaidFramesPickerOpen", r.picker.label, function()
+        if F.OpenMemberPicker then
+            F.OpenMemberPicker()
+        end
+    end)
+    PlaceOn(parent, raidUI.picker, r.picker)
+    raidUI.cleanse = MakeCheck(parent, "ForeverRaidFramesCleanseOnly", r.cleanseOnly, r.cleanseOnly.label, function()
+        if F.InLockdown() then
+            print("Forever Raid Frames: in combat the other buttons only dim; they hide when combat ends.")
+        end
+        if F.SetCleanseOnly then
+            F.SetCleanseOnly(F.db.cleanseOnly == false)
+        end
+        Refresh()
+    end)
+    raidUI.pins = MakeChip(parent, "ForeverRaidFramesPinsOpen", r.pins.label, function()
+        if F.TogglePinsPanel then
+            F.TogglePinsPanel()
+        end
+    end)
+    PlaceOn(parent, raidUI.pins, r.pins)
+    raidUI.pinLock = MakeCheck(parent, "ForeverRaidFramesPinLock", r.pinLock, r.pinLock.label, function()
+        if F.SetPinLock then
+            F.SetPinLock(F.db.pinLock ~= true)
+        end
+        Refresh()
+    end)
+    raidUI.ret = MakeCheck(parent, "ForeverRaidFramesRetOn", r.retOn, r.retOn.label, function()
+        if F.RetCommand then
+            F.RetCommand((F.RetOn and F.RetOn()) and "off" or "on")
+        end
+        Refresh()
+    end)
+    raidUI.retChip = MakeChip(parent, "ForeverRaidFramesRetOpen", r.retChip.label, function()
+        if F.ToggleRetPanel then
+            F.ToggleRetPanel()
+        end
+    end)
+    PlaceOn(parent, raidUI.retChip, r.retChip)
+    raidUI.pinned = MakeCheck(parent, "ForeverRaidFramesPinnedOnly", r.pinnedOnly, r.pinnedOnly.label, function()
+        if F.SetPinnedOnly then
+            F.SetPinnedOnly(not (F.PinnedOnly and F.PinnedOnly()))
+        end
+        Refresh()
+    end)
+    local clickHelp = parent:CreateFontString(nil, "OVERLAY")
+    clickHelp:SetFontObject(GameFontDisableSmall)
+    clickHelp:SetJustifyH("LEFT")
+    clickHelp:SetWordWrap(true)
+    clickHelp:SetJustifyV("TOP")
+    PlaceOn(parent, clickHelp, r.clickHelp)
+    SetTextIfChanged(clickHelp, r.clickHelp.label)
+    tabBuilt.raid = true
+    RefreshRaid()
+end
+
+local function EnsureTab(key)
+    if tabBuilt[key] then
+        return tabFrames[key]
+    end
+    local parent = tabFrames[key]
+    if not parent then
+        return nil
+    end
+    if key == "home" then
+        BuildHome(parent)
+    elseif key == "raid" then
+        BuildRaid(parent)
+    elseif key == "cooldowns" and F.BuildFlashTab then
+        F.BuildFlashTab(parent)
+        tabBuilt.cooldowns = true
+    elseif key == "boss" and F.BuildBossTab then
+        F.BuildBossTab(parent)
+        tabBuilt.boss = true
+    elseif key == "debuffs" and F.BuildRaidDebuffTab then
+        F.BuildRaidDebuffTab(parent)
+        tabBuilt.debuffs = true
+    elseif key == "range" and F.BuildRangeTab then
+        F.BuildRangeTab(parent)
+        tabBuilt.range = true
+    end
+    return parent
+end
+
+local function ShowTab(key)
+    if not L.OptionsTabOk(key) then
+        key = "home"
+    end
+    if currentTab == "cooldowns" and key ~= "cooldowns" then
+        CancelPreviewOnLeave()
+    end
+    if currentTab ~= key then
+        ClearTabFocus(currentTab)
+        if tabFrames[currentTab] then
+            tabFrames[currentTab]:Hide()
+        end
+    end
+    currentTab = key
+    EnsureTab(key)
+    for i = 1, #L.OPTIONS_TABS do
+        local t = L.OPTIONS_TABS[i]
+        PaintTab(tabButtons[t.key], t.key == key)
+        if tabFrames[t.key] then
+            if t.key == key then
+                tabFrames[t.key]:Show()
+            else
+                tabFrames[t.key]:Hide()
+            end
+        end
+    end
+    SaveOptionsTab(key)
+    F.optionsTab = key
+    Refresh()
+end
+
+local function ScaleToScreen()
+    if not win then
+        return
+    end
+    local ui = _G.UIParent
+    local h = ui and ui.GetHeight and ui:GetHeight()
+    if type(h) == "number" and h > 0 and h < 660 then
+        win:SetScale(h / 660)
+    elseif win.SetScale then
+        win:SetScale(1)
+    end
+end
+
+local function AddSpecial(name)
+    if type(_G.UISpecialFrames) ~= "table" then
+        return
+    end
+    local frames = _G.UISpecialFrames
+    for i = 1, #frames do
+        if frames[i] == name then
+            return
+        end
+    end
+    frames[#frames + 1] = name
 end
 
 local function Build()
@@ -173,20 +616,7 @@ local function Build()
     win:SetSize(r.window.w, r.window.h)
     win:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     win:Hide()
-    -- Escape closes this window, not the game menu (lesson 1).
-    if type(_G.UISpecialFrames) == "table" then
-        local frames = _G.UISpecialFrames
-        local found = false
-        for i = 1, #frames do
-            if frames[i] == "ForeverRaidFramesSettings" then
-                found = true
-                break
-            end
-        end
-        if not found then
-            frames[#frames + 1] = "ForeverRaidFramesSettings"
-        end
-    end
+    AddSpecial("ForeverRaidFramesSettings")
 
     titleBar = CreateFrame("Frame", "ForeverRaidFramesSettingsTitle", win)
     titleBar:EnableMouse(true)
@@ -200,7 +630,7 @@ local function Build()
             F.MarkOptionsMoved(win)
         end
     end)
-    Place(titleBar, r.titleBar)
+    PlaceOn(win, titleBar, r.titleBar)
     if F.PaintOptionsChrome then
         F.PaintOptionsChrome(win, titleBar)
     else
@@ -214,7 +644,6 @@ local function Build()
     titleText:SetPoint("LEFT", titleBar, "LEFT", 16, 0)
     SetTextIfChanged(titleText, "ForeverRaidFrames " .. tostring(F.VERSION or ""))
 
-    -- The slash command that opens this window, always visible.
     local slashHint = titleBar:CreateFontString(nil, "OVERLAY")
     slashHint:SetFontObject(GameFontDisableSmall)
     slashHint:SetJustifyH("RIGHT")
@@ -223,12 +652,6 @@ local function Build()
     slashHint:SetSize(r.slash.w, r.slash.h)
     SetTextIfChanged(slashHint, r.slash.label)
 
-    -- Parent the close button to the title bar and raise its frame level.
-    -- The title bar is a full-width mouse-enabled drag frame; as a sibling at
-    -- the same frame level it ate left-clicks on the X (Esc still worked via
-    -- UISpecialFrames). A child with a higher frame level receives the click.
-    -- Place() still anchors to the window, so the X keeps its layout slot;
-    -- clicks on the rest of the title bar still drag the window.
     closeBtn = CreateFrame("Button", "ForeverRaidFramesSettingsClose", titleBar)
     closeBtn:EnableMouse(true)
     if type(closeBtn.RegisterForClicks) == "function" then
@@ -237,7 +660,7 @@ local function Build()
     if type(closeBtn.SetFrameLevel) == "function" and type(titleBar.GetFrameLevel) == "function" then
         closeBtn:SetFrameLevel((titleBar:GetFrameLevel() or 1) + 5)
     end
-    Place(closeBtn, r.close)
+    PlaceOn(win, closeBtn, r.close)
     local closeFS = closeBtn:CreateFontString(nil, "OVERLAY")
     closeFS:SetFontObject(GameFontHighlight)
     closeFS:SetPoint("CENTER")
@@ -245,449 +668,67 @@ local function Build()
     closeBtn:SetScript("OnClick", function()
         win:Hide()
     end)
-    -- 0.4.1: the Slash commands window belongs to this window; it closes with it
-    -- (Escape goes through UISpecialFrames, which hides this window too).
-    win:HookScript("OnHide", function()
+    local function onHide()
+        ClearTabFocus("boss")
+        ClearTabFocus("debuffs")
+        if currentTab == "cooldowns" then
+            CancelPreviewOnLeave()
+        end
         if slashWin and slashWin:IsShown() then
             slashWin:Hide()
         end
-        -- 0.6.15: the Range checks window closes with it too.
-        local rp = F.rangePanel
-        if rp and rp:IsShown() then
-            rp:Hide()
+        if tabFrames[currentTab] then
+            tabFrames[currentTab]:Hide()
         end
-        -- 0.6.20: the Raid Debuff Focus options close with it too.
-        local dp = F.raidDebuffPanel
-        if dp and dp:IsShown() then
-            dp:Hide()
-        end
-    end)
+    end
+    if win.HookScript then
+        win:HookScript("OnHide", onHide)
+    else
+        win:SetScript("OnHide", onHide)
+    end
     F.settingsClose = closeBtn
 
-    local sizeLabel = MakeLabel(win, "Frame size")
-    Place(sizeLabel, r.sizeLabel)
-
-    compactBtn = MakeChip(win, "ForeverRaidFramesSizeCompact", "Compact", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: size changes when you leave combat.")
-        end
-        F.SetFrameSize("compact")
-        Refresh()
-    end)
-    Place(compactBtn, r.compact)
-
-    normalBtn = MakeChip(win, "ForeverRaidFramesSizeNormal", "Normal", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: size changes when you leave combat.")
-        end
-        F.SetFrameSize("normal")
-        Refresh()
-    end)
-    Place(normalBtn, r.normal)
-
-    local sizeHelp = win:CreateFontString(nil, "OVERLAY")
-    sizeHelp:SetFontObject(GameFontDisableSmall)
-    sizeHelp:SetJustifyH("LEFT")
-    sizeHelp:SetWordWrap(true)
-    SetTextIfChanged(sizeHelp, "Compact is the default. This is saved on this character.")
-    Place(sizeHelp, r.sizeHelp)
-
-    local orderLabel = MakeLabel(win, "Order")
-    Place(orderLabel, r.orderLabel)
-
-    raidOrderBtn = MakeChip(win, "ForeverRaidFramesOrderRaid", "Raid order", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: order changes when you leave combat.")
-        end
-        F.SetOrder("raid")
-        Refresh()
-    end)
-    Place(raidOrderBtn, r.raidOrder)
-
-    byClassBtn = MakeChip(win, "ForeverRaidFramesOrderClass", "By class", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: order changes when you leave combat.")
-        end
-        F.SetOrder("class")
-        Refresh()
-    end)
-    Place(byClassBtn, r.byClass)
-
-    local orderHelp = win:CreateFontString(nil, "OVERLAY")
-    orderHelp:SetFontObject(GameFontDisableSmall)
-    orderHelp:SetJustifyH("LEFT")
-    orderHelp:SetWordWrap(true)
-    SetTextIfChanged(orderHelp, "By class groups squares into class blocks. The layout changes when you leave combat. This is saved on this character.")
-    Place(orderHelp, r.orderHelp)
-
-    local healthLabel = MakeLabel(win, "Health text")
-    Place(healthLabel, r.healthLabel)
-
-    percentBtn = MakeChip(win, "ForeverRaidFramesHealthPercent", "Percent", function()
-        F.SetHealthText("percent")
-        Refresh()
-    end)
-    Place(percentBtn, r.percent)
-
-    deficitBtn = MakeChip(win, "ForeverRaidFramesHealthDeficit", "Deficit", function()
-        F.SetHealthText("deficit")
-        Refresh()
-    end)
-    Place(deficitBtn, r.deficit)
-
-    onlyBtn = CreateFrame("Button", "ForeverRaidFramesOnlyDispel", win)
-    onlyBtn:EnableMouse(true)
-    Place(onlyBtn, r.onlyDispel)
-    local box = onlyBtn:CreateTexture(nil, "ARTWORK")
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", onlyBtn, "LEFT", 0, 0)
-    box:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local check = onlyBtn:CreateFontString(nil, "OVERLAY")
-    check:SetFontObject(GameFontHighlight)
-    check:SetPoint("CENTER", box, "CENTER", 0, 0)
-    onlyBtn.check = check
-    local onlyLabel = onlyBtn:CreateFontString(nil, "OVERLAY")
-    onlyLabel:SetFontObject(GameFontNormal)
-    onlyLabel:SetPoint("LEFT", box, "RIGHT", 8, 0)
-    SetTextIfChanged(onlyLabel, "Show only dispellable debuffs")
-    onlyBtn:SetScript("OnClick", function()
-        F.SetOnlyDispellable(not F.db.onlyDispellable)
-        Refresh()
-    end)
-
-    spellBtn = CreateFrame("Button", "ForeverRaidFramesSpellBarToggle", win)
-    spellBtn:EnableMouse(true)
-    Place(spellBtn, r.spellBar)
-    local sbox = spellBtn:CreateTexture(nil, "ARTWORK")
-    sbox:SetSize(16, 16)
-    sbox:SetPoint("LEFT", spellBtn, "LEFT", 0, 0)
-    sbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local scheck = spellBtn:CreateFontString(nil, "OVERLAY")
-    scheck:SetFontObject(GameFontHighlight)
-    scheck:SetPoint("CENTER", sbox, "CENTER", 0, 0)
-    spellBtn.check = scheck
-    local spellLabel = spellBtn:CreateFontString(nil, "OVERLAY")
-    spellLabel:SetFontObject(GameFontNormal)
-    spellLabel:SetPoint("LEFT", sbox, "RIGHT", 8, 0)
-    SetTextIfChanged(spellLabel, "Spell buttons under each square (paladin)")
-    spellBtn:SetScript("OnClick", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: spell buttons change when you leave combat.")
-        end
-        F.SetSpellBar(F.db.spellBar == false)
-        Refresh()
-    end)
-
-    splitBtn = CreateFrame("Button", "ForeverRaidFramesSplitToggle", win)
-    splitBtn:EnableMouse(true)
-    Place(splitBtn, r.split)
-    local gbox = splitBtn:CreateTexture(nil, "ARTWORK")
-    gbox:SetSize(16, 16)
-    gbox:SetPoint("LEFT", splitBtn, "LEFT", 0, 0)
-    gbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local gcheck = splitBtn:CreateFontString(nil, "OVERLAY")
-    gcheck:SetFontObject(GameFontHighlight)
-    gcheck:SetPoint("CENTER", gbox, "CENTER", 0, 0)
-    splitBtn.check = gcheck
-    local splitLabel = splitBtn:CreateFontString(nil, "OVERLAY")
-    splitLabel:SetFontObject(GameFontNormal)
-    splitLabel:SetPoint("LEFT", gbox, "RIGHT", 8, 0)
-    SetTextIfChanged(splitLabel, "Split groups (drag each group anywhere)")
-    splitBtn:SetScript("OnClick", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: group windows change when you leave combat.")
-        end
-        F.SetSplit(F.db.split ~= true)
-        Refresh()
-    end)
-
-    local resetBtn = MakeChip(win, "ForeverRaidFramesSplitReset", "Reset places", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: group windows change when you leave combat.")
-        end
-        if F.ResetGroupPositions then
-            F.ResetGroupPositions()
-        end
-    end)
-    Place(resetBtn, r.splitReset)
-
-    local flashBtn = MakeChip(win, "ForeverRaidFramesFlashOpen", "Cooldown flash...", function()
-        if F.ToggleFlashPanel then
-            F.ToggleFlashPanel()
-        end
-    end)
-    Place(flashBtn, r.flash)
-
-    flashOnBtn = CreateFrame("Button", "ForeverRaidFramesFlashOn", win)
-    flashOnBtn:EnableMouse(true)
-    Place(flashOnBtn, r.flashOn)
-    local fbox = flashOnBtn:CreateTexture(nil, "ARTWORK")
-    fbox:SetSize(16, 16)
-    fbox:SetPoint("LEFT", flashOnBtn, "LEFT", 0, 0)
-    fbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local fcheck = flashOnBtn:CreateFontString(nil, "OVERLAY")
-    fcheck:SetFontObject(GameFontHighlight)
-    fcheck:SetPoint("CENTER", fbox, "CENTER", 0, 0)
-    flashOnBtn.check = fcheck
-    local flashOnLabel = flashOnBtn:CreateFontString(nil, "OVERLAY")
-    flashOnLabel:SetFontObject(GameFontNormal)
-    flashOnLabel:SetPoint("LEFT", fbox, "RIGHT", 8, 0)
-    flashOnLabel:SetWidth(r.flashOn.w - 28)
-    flashOnLabel:SetJustifyH("LEFT")
-    flashOnLabel:SetWordWrap(false)
-    SetTextIfChanged(flashOnLabel, r.flashOn.label)
-    flashOnBtn:SetScript("OnClick", function()
-        local fdb = F.FlashDB and F.FlashDB()
-        if F.SetFlashEnabled then
-            F.SetFlashEnabled(not (fdb and fdb.enabled == true))
-        end
-        Refresh()
-    end)
-
-    local pickerBtn = MakeChip(win, "ForeverRaidFramesPickerOpen", "Per-player buttons...", function()
-        if F.OpenMemberPicker then
-            F.OpenMemberPicker()
-        end
-    end)
-    Place(pickerBtn, r.picker)
-
-    cleanseBtn = CreateFrame("Button", "ForeverRaidFramesCleanseOnly", win)
-    cleanseBtn:EnableMouse(true)
-    Place(cleanseBtn, r.cleanseOnly)
-    local cbox = cleanseBtn:CreateTexture(nil, "ARTWORK")
-    cbox:SetSize(16, 16)
-    cbox:SetPoint("LEFT", cleanseBtn, "LEFT", 0, 0)
-    cbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local ccheck = cleanseBtn:CreateFontString(nil, "OVERLAY")
-    ccheck:SetFontObject(GameFontHighlight)
-    ccheck:SetPoint("CENTER", cbox, "CENTER", 0, 0)
-    cleanseBtn.check = ccheck
-    local cleanseLabel = cleanseBtn:CreateFontString(nil, "OVERLAY")
-    cleanseLabel:SetFontObject(GameFontNormal)
-    cleanseLabel:SetPoint("LEFT", cbox, "RIGHT", 8, 0)
-    cleanseLabel:SetWidth(r.cleanseOnly.w - 28)
-    cleanseLabel:SetJustifyH("LEFT")
-    cleanseLabel:SetWordWrap(false)
-    SetTextIfChanged(cleanseLabel, r.cleanseOnly.label)
-    cleanseBtn:SetScript("OnClick", function()
-        if F.InLockdown() then
-            print("Forever Raid Frames: in combat the other buttons only dim; they hide when combat ends.")
-        end
-        if F.SetCleanseOnly then
-            F.SetCleanseOnly(F.db.cleanseOnly == false)
-        end
-        Refresh()
-    end)
-
-    -- 0.4.0: pinned frames.
-    local pinsBtn = MakeChip(win, "ForeverRaidFramesPinsOpen", r.pins.label, function()
-        if F.TogglePinsPanel then
-            F.TogglePinsPanel()
-        end
-    end)
-    Place(pinsBtn, r.pins)
-
-    pinLockBtn = CreateFrame("Button", "ForeverRaidFramesPinLock", win)
-    pinLockBtn:EnableMouse(true)
-    Place(pinLockBtn, r.pinLock)
-    local lbox = pinLockBtn:CreateTexture(nil, "ARTWORK")
-    lbox:SetSize(16, 16)
-    lbox:SetPoint("LEFT", pinLockBtn, "LEFT", 0, 0)
-    lbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local lcheck = pinLockBtn:CreateFontString(nil, "OVERLAY")
-    lcheck:SetFontObject(GameFontHighlight)
-    lcheck:SetPoint("CENTER", lbox, "CENTER", 0, 0)
-    pinLockBtn.check = lcheck
-    local lockLabel = pinLockBtn:CreateFontString(nil, "OVERLAY")
-    lockLabel:SetFontObject(GameFontNormal)
-    lockLabel:SetPoint("LEFT", lbox, "RIGHT", 8, 0)
-    SetTextIfChanged(lockLabel, r.pinLock.label)
-    pinLockBtn:SetScript("OnClick", function()
-        if F.SetPinLock then
-            F.SetPinLock(F.db.pinLock ~= true)
-        end
-        Refresh()
-    end)
-
-    local clickHelp = win:CreateFontString(nil, "OVERLAY")
-    clickHelp:SetFontObject(GameFontDisableSmall)
-    clickHelp:SetJustifyH("LEFT")
-    clickHelp:SetWordWrap(true)
-    clickHelp:SetJustifyV("TOP")
-    SetTextIfChanged(clickHelp, r.clickHelp.label)
-    Place(clickHelp, r.clickHelp)
-
-    -- 0.4.1: the command list is in its own small window, opened by this chip.
-    local cmdChip = MakeChip(win, "ForeverRaidFramesSlashOpen", r.cmdChip.label, function()
-        F.ToggleSlashWindow()
-    end)
-    Place(cmdChip, r.cmdChip)
-    F.settingsSlashChip = cmdChip
-
-    -- 0.5.0: Ret rotation helper: on/off here, everything else in its own window.
-    retBtn = CreateFrame("Button", "ForeverRaidFramesRetOn", win)
-    retBtn:EnableMouse(true)
-    Place(retBtn, r.retOn)
-    local rbox = retBtn:CreateTexture(nil, "ARTWORK")
-    rbox:SetSize(16, 16)
-    rbox:SetPoint("LEFT", retBtn, "LEFT", 0, 0)
-    rbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local rcheck = retBtn:CreateFontString(nil, "OVERLAY")
-    rcheck:SetFontObject(GameFontHighlight)
-    rcheck:SetPoint("CENTER", rbox, "CENTER", 0, 0)
-    retBtn.check = rcheck
-    local retLabel = retBtn:CreateFontString(nil, "OVERLAY")
-    retLabel:SetFontObject(GameFontNormal)
-    retLabel:SetPoint("LEFT", rbox, "RIGHT", 8, 0)
-    retLabel:SetWidth(r.retOn.w - 28)
-    retLabel:SetJustifyH("LEFT")
-    retLabel:SetWordWrap(false)
-    SetTextIfChanged(retLabel, r.retOn.label)
-    retBtn:SetScript("OnClick", function()
-        if F.RetCommand then
-            F.RetCommand((F.RetOn and F.RetOn()) and "off" or "on")
-        end
-        Refresh()
-    end)
-    local retChip = MakeChip(win, "ForeverRaidFramesRetOpen", r.retChip.label, function()
-        if F.ToggleRetPanel then
-            F.ToggleRetPanel()
-        end
-    end)
-    Place(retChip, r.retChip)
-
-    -- 0.6.0: boss cast flash: on/off here, everything else in its own window.
-    bossBtn = CreateFrame("Button", "ForeverRaidFramesBossOn", win)
-    bossBtn:EnableMouse(true)
-    Place(bossBtn, r.bossOn)
-    local bbox = bossBtn:CreateTexture(nil, "ARTWORK")
-    bbox:SetSize(16, 16)
-    bbox:SetPoint("LEFT", bossBtn, "LEFT", 0, 0)
-    bbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local bcheck = bossBtn:CreateFontString(nil, "OVERLAY")
-    bcheck:SetFontObject(GameFontHighlight)
-    bcheck:SetPoint("CENTER", bbox, "CENTER", 0, 0)
-    bossBtn.check = bcheck
-    local bossLabel = bossBtn:CreateFontString(nil, "OVERLAY")
-    bossLabel:SetFontObject(GameFontNormal)
-    bossLabel:SetPoint("LEFT", bbox, "RIGHT", 8, 0)
-    bossLabel:SetWidth(r.bossOn.w - 28)
-    bossLabel:SetJustifyH("LEFT")
-    bossLabel:SetWordWrap(false)
-    SetTextIfChanged(bossLabel, r.bossOn.label)
-    bossBtn:SetScript("OnClick", function()
-        if F.SetBossEnabled then
-            F.SetBossEnabled(not (F.BossOn and F.BossOn()))
-        end
-        Refresh()
-    end)
-    local bossChip = MakeChip(win, "ForeverRaidFramesBossOpen", r.bossChip.label, function()
-        if F.ToggleBossPanel then
-            F.ToggleBossPanel()
-        end
-    end)
-    Place(bossChip, r.bossChip)
-
-    -- 0.6.15: range checks: everything in their own window.
-    local rangeChip = MakeChip(win, "ForeverRaidFramesRangeOpen", r.rangeChip.label, function()
-        if F.ToggleRangePanel then
-            F.ToggleRangePanel()
-        end
-    end)
-    Place(rangeChip, r.rangeChip)
-
-    -- 0.6.20: Raid Debuff Focus window.
-    local debuffChip = MakeChip(win, "ForeverRaidFramesDebuffOpen", r.debuffChip.label, function()
-        if F.ToggleRaidDebuffPanel then
-            F.ToggleRaidDebuffPanel()
-        end
-    end)
-    Place(debuffChip, r.debuffChip)
-
-    -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames).
-    pinnedBtn = CreateFrame("Button", "ForeverRaidFramesPinnedOnly", win)
-    pinnedBtn:EnableMouse(true)
-    Place(pinnedBtn, r.pinnedOnly)
-    local pbox = pinnedBtn:CreateTexture(nil, "ARTWORK")
-    pbox:SetSize(16, 16)
-    pbox:SetPoint("LEFT", pinnedBtn, "LEFT", 0, 0)
-    pbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local pcheck = pinnedBtn:CreateFontString(nil, "OVERLAY")
-    pcheck:SetFontObject(GameFontHighlight)
-    pcheck:SetPoint("CENTER", pbox, "CENTER", 0, 0)
-    pinnedBtn.check = pcheck
-    local pinnedLabel = pinnedBtn:CreateFontString(nil, "OVERLAY")
-    pinnedLabel:SetFontObject(GameFontNormal)
-    pinnedLabel:SetPoint("LEFT", pbox, "RIGHT", 8, 0)
-    pinnedLabel:SetWidth(r.pinnedOnly.w - 28)
-    pinnedLabel:SetJustifyH("LEFT")
-    pinnedLabel:SetWordWrap(false)
-    SetTextIfChanged(pinnedLabel, r.pinnedOnly.label)
-    pinnedBtn:SetScript("OnClick", function()
-        if F.SetPinnedOnly then
-            F.SetPinnedOnly(not (F.PinnedOnly and F.PinnedOnly()))
-        end
-        Refresh()
-    end)
-
-    -- 0.6.22: hide WoW Forever's Honor Status Bar 1 inside battlegrounds.
-    honorBtn = CreateFrame("Button", "ForeverRaidFramesHideBgHonorBar", win)
-    honorBtn:EnableMouse(true)
-    Place(honorBtn, r.hideBgHonorBar)
-    local hbox = honorBtn:CreateTexture(nil, "ARTWORK")
-    hbox:SetSize(16, 16)
-    hbox:SetPoint("LEFT", honorBtn, "LEFT", 0, 0)
-    hbox:SetColorTexture(0.18, 0.20, 0.24, 1)
-    local hcheck = honorBtn:CreateFontString(nil, "OVERLAY")
-    hcheck:SetFontObject(GameFontHighlight)
-    hcheck:SetPoint("CENTER", hbox, "CENTER", 0, 0)
-    honorBtn.check = hcheck
-    local honorLabel = honorBtn:CreateFontString(nil, "OVERLAY")
-    honorLabel:SetFontObject(GameFontNormal)
-    honorLabel:SetPoint("LEFT", hbox, "RIGHT", 8, 0)
-    honorLabel:SetWidth(r.hideBgHonorBar.w - 28)
-    honorLabel:SetJustifyH("LEFT")
-    honorLabel:SetWordWrap(false)
-    SetTextIfChanged(honorLabel, r.hideBgHonorBar.label)
-    honorBtn:SetScript("OnClick", function()
-        if F.SetHideBgHonorBar then
-            F.SetHideBgHonorBar(not (F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
-        end
-        Refresh()
-    end)
-    honorBtn:SetScript("OnEnter", function(self)
-        if F.ShowOwnTip then
-            F.ShowOwnTip(self, {
-                "Hide BG Honor bar",
-                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and arenas and restores it when you leave.",
-            })
-        end
-    end)
-    honorBtn:SetScript("OnLeave", function()
-        if F.HideOwnTip then
-            F.HideOwnTip()
-        end
-    end)
+    for i = 1, #L.OPTIONS_TABS do
+        local t = L.OPTIONS_TABS[i]
+        local rect = r.tabs[i]
+        local btn = MakeChip(win, "ForeverRaidFramesTab" .. t.key, t.label, function()
+            ShowTab(t.key)
+        end)
+        PlaceOn(win, btn, rect)
+        tabButtons[t.key] = btn
+        local body = CreateFrame("Frame", "ForeverRaidFramesTabBody" .. t.key, win)
+        PlaceOn(win, body, r.content)
+        body:Hide()
+        tabFrames[t.key] = body
+    end
+    -- Keep the old panel frame names pointing at the tab bodies so tests and
+    -- shims can still find them. These are not standalone windows.
+    F.flashPanel = tabFrames.cooldowns
+    F.bossPanel = tabFrames.boss
+    F.raidDebuffPanel = tabFrames.debuffs
+    F.rangePanel = tabFrames.range
+    if tabFrames.cooldowns then
+        tabFrames.cooldowns._frfName = "ForeverRaidFramesFlashPanel"
+        _G.ForeverRaidFramesFlashPanel = tabFrames.cooldowns
+    end
+    if tabFrames.boss then
+        _G.ForeverRaidFramesBossPanel = tabFrames.boss
+    end
+    if tabFrames.debuffs then
+        _G.ForeverRaidFramesRaidDebuffPanel = tabFrames.debuffs
+    end
+    if tabFrames.range then
+        _G.ForeverRaidFramesRangePanel = tabFrames.range
+    end
 
     F.settings = win
     built = true
-    Refresh()
-end
-
--- 0.4.1: the Slash commands window. Lists every /frf command (L.COMMANDS) in two
--- columns with a gap between rows. Our own insecure window; closes on Escape
--- (UISpecialFrames), its X, its chip, or when the options window closes.
-local function AddSpecial(name)
-    if type(_G.UISpecialFrames) ~= "table" then
-        return
+    ScaleToScreen()
+    local start = "home"
+    if F.db and L.OptionsTabOk(F.db.optionsTab) then
+        start = F.db.optionsTab
     end
-    local frames = _G.UISpecialFrames
-    for i = 1, #frames do
-        if frames[i] == name then
-            return
-        end
-    end
-    frames[#frames + 1] = name
+    ShowTab(start)
 end
 
 local function BuildSlashWindow()
@@ -735,7 +776,6 @@ local function BuildSlashWindow()
     title:SetFontObject(GameFontNormal)
     title:SetPoint("LEFT", titleBar2, "LEFT", 12, 0)
     title:SetText("Slash commands")
-    -- Close: child of the title bar with a higher frame level (lesson 36).
     local close2 = CreateFrame("Button", "ForeverRaidFramesSlashWindowClose", titleBar2)
     close2:EnableMouse(true)
     if type(close2.RegisterForClicks) == "function" then
@@ -786,7 +826,6 @@ function F.ToggleSlashWindow()
         slashWin:Hide()
         return
     end
-    -- Beside the options window when it is shown, else centered.
     if F.PlaceConfigSubWindow then
         local placed = F.PlaceConfigSubWindow(slashWin)
         if placed == "default" then
@@ -809,18 +848,173 @@ function F.ToggleSlashWindow()
     end
 end
 
+function F.OptionsTab()
+    return currentTab
+end
+
+function F.OpenOptionsTab(key)
+    Build()
+    if not L.OptionsTabOk(key) then
+        key = "home"
+    end
+    ShowTab(key)
+    ScaleToScreen()
+    win:Show()
+    if tabFrames[currentTab] then
+        tabFrames[currentTab]:Show()
+    end
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(win)
+    elseif win.Raise then
+        win:Raise()
+    end
+    return true
+end
+
+-- A tab opener closes the window only if it is already open on that same tab;
+-- if it is open on another tab it switches; if closed it opens on that tab.
+function F.ToggleOptionsTab(key)
+    Build()
+    if not L.OptionsTabOk(key) then
+        key = "home"
+    end
+    if win:IsShown() and currentTab == key then
+        win:Hide()
+        return false
+    end
+    F.OpenOptionsTab(key)
+    return true
+end
+
 function F.ToggleSettings()
     Build()
     Refresh()
     if win:IsShown() then
         win:Hide()
     else
+        local start = "home"
+        if F.db and L.OptionsTabOk(F.db.optionsTab) then
+            start = F.db.optionsTab
+        end
+        ShowTab(start)
+        ScaleToScreen()
         win:Show()
+        if tabFrames[currentTab] then
+            tabFrames[currentTab]:Show()
+        end
         if F.RaiseOptionsWindow then
             F.RaiseOptionsWindow(win)
         elseif win.Raise then
             win:Raise()
         end
+    end
+end
+
+-- Move HUD boxes: hide the options window, show only tools that are on, save
+-- each drag at once, refuse preview/combat, and end on combat start.
+local function EnsureDoneButton()
+    if doneBtn then
+        return doneBtn
+    end
+    doneBtn = CreateFrame("Button", "ForeverRaidFramesDoneMoving", UIParent)
+    doneBtn:SetFrameStrata("DIALOG")
+    doneBtn:SetSize(140, 28)
+    doneBtn:SetPoint("TOP", UIParent, "TOP", 0, -40)
+    doneBtn:EnableMouse(true)
+    doneBtn:SetClampedToScreen(true)
+    local bg = doneBtn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.16, 0.28, 0.19, 1)
+    local fs = doneBtn:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(GameFontHighlight)
+    fs:SetPoint("CENTER")
+    fs:SetText("Done moving")
+    doneBtn:SetScript("OnClick", function()
+        F.EndHudMove()
+    end)
+    doneBtn:Hide()
+    F.doneMovingBtn = doneBtn
+    return doneBtn
+end
+
+local function EnsureMoveWatch()
+    if moveWatch then
+        return
+    end
+    moveWatch = CreateFrame("Frame", "ForeverRaidFramesHudMoveWatch", UIParent)
+    moveWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+    moveWatch:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" and movingHud then
+            F.EndHudMove()
+        end
+    end)
+end
+
+function F.HudMoveActive()
+    return movingHud == true
+end
+
+function F.StartHudMove()
+    if F.alertPreview then
+        print("Forever Raid Frames: finish or cancel the cooldown preview before moving HUD boxes.")
+        return false
+    end
+    if F.InLockdown and F.InLockdown() then
+        print("Forever Raid Frames: Move HUD boxes works out of combat.")
+        return false
+    end
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then
+        print("Forever Raid Frames: Move HUD boxes works out of combat.")
+        return false
+    end
+    Build()
+    if win and win:IsShown() then
+        win:Hide()
+    end
+    movingHud = true
+    F.hudMoving = true
+    EnsureMoveWatch()
+    EnsureDoneButton():Show()
+    -- Only tools that are on. Off tools still create no frames.
+    if F.FlashDB and F.FlashDB() and F.FlashDB().enabled == true and F.ShowOocBoxes then
+        -- ShowOocBoxes also needs the shared OOC switch; force placeholders for
+        -- enabled tools while moving.
+        if F.ShowHudMoveBoxes then
+            F.ShowHudMoveBoxes()
+        else
+            F.ShowOocBoxes()
+        end
+    elseif F.ShowHudMoveBoxes then
+        F.ShowHudMoveBoxes()
+    end
+    print("Forever Raid Frames: drag any shown HUD box. Click Done moving when finished.")
+    return true
+end
+
+function F.EndHudMove()
+    if not movingHud then
+        if doneBtn then
+            doneBtn:Hide()
+        end
+        return
+    end
+    movingHud = false
+    F.hudMoving = false
+    if doneBtn then
+        doneBtn:Hide()
+    end
+    if F.HideHudMoveBoxes then
+        F.HideHudMoveBoxes()
+    elseif F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
+    Build()
+    ScaleToScreen()
+    win:Show()
+    if F.RaiseOptionsWindow then
+        F.RaiseOptionsWindow(win)
+    elseif win.Raise then
+        win:Raise()
     end
 end
 

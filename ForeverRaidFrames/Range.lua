@@ -492,9 +492,14 @@ function F.RangeWarn(mode, band)
 end
 
 -- One reading of everything that is on. Pure (no drawing).
+local rangeReadOut = { boss = nil, players = nil }
+local rangePlayerRes = { near = 0, known = 0, unknown = 0, leftOut = 0, total = 0, state = {}, inCombat = false }
+
 function F.RangeRead()
     local r = F.RangeDB()
-    local out = { boss = nil, players = nil }
+    local out = rangeReadOut
+    out.boss = nil
+    out.players = nil
     if r.boss then
         local list = F.RangeBossUnits()
         for i = 1, #list do
@@ -506,7 +511,13 @@ function F.RangeRead()
     end
     if r.players then
         local units = F.RangeGroupUnits()
-        local res = { near = 0, known = 0, unknown = 0, leftOut = 0, total = #units, state = {} }
+        local res = rangePlayerRes
+        res.near, res.known, res.unknown, res.leftOut = 0, 0, 0, 0
+        res.total = #units
+        res.state = res.state or {}
+        for k in pairs(res.state) do
+            res.state[k] = nil
+        end
         for i = 1, #units do
             local st, how
             if F.RangeMemberLeftOut(units[i]) then
@@ -731,6 +742,7 @@ function F.RangeTexts(reading, r)
 end
 
 local function PaintMarks(state)
+    F.rangePaintMarksCalls = (F.rangePaintMarksCalls or 0) + 1
     local function paint(btn)
         if not btn or not btn.rangeMark then
             return
@@ -753,8 +765,12 @@ local function PaintMarks(state)
     end
 end
 
+local marksCleared = true
+F.rangePaintMarksCalls = 0
+
 function F.RangeClearMarks()
     PaintMarks(nil)
+    marksCleared = true
 end
 
 function F.RangePaint(reading)
@@ -815,7 +831,10 @@ local function StopTicker()
         indicator:Hide()
     end
     lastWarn = false
-    PaintMarks(nil)
+    if not marksCleared then
+        PaintMarks(nil)
+        marksCleared = true
+    end
 end
 
 function F.RangeTick()
@@ -832,9 +851,14 @@ function F.RangeTick()
     local okPaint, shown = pcall(F.RangePaint, reading)
     local r = F.RangeDB()
     if r.players and r.marks and reading.players then
+        F.rangePaintMarksCalls = (F.rangePaintMarksCalls or 0) + 1
         PaintMarks(reading.players.state)
-    else
+        marksCleared = false
+    elseif not marksCleared then
+        -- C5: clear once when marks turn off or the state changes, not every tick.
+        F.rangePaintMarksCalls = (F.rangePaintMarksCalls or 0) + 1
         PaintMarks(nil)
+        marksCleared = true
     end
     -- Nothing left to show (target gone, left the group): stop until an event.
     if okPaint and shown == false then
@@ -1217,8 +1241,14 @@ function F.RefreshRangePanel()
     for mode, btn in pairs(warnChips) do
         PaintChip(btn, r.warn == mode)
     end
-    if panel.lockChip then
-        SetTextIfChanged(panel.lockChip.label, "Drag anytime")
+    local gridOn = F.db and F.db.shown ~= false
+    if checks.marks then
+        if checks.marks.SetAlpha then
+            checks.marks:SetAlpha(gridOn and 1 or 0.45)
+        end
+    end
+    if panel.marksNote and panel.marksNote.SetAlpha then
+        panel.marksNote:SetAlpha(gridOn and 1 or 0.45)
     end
 end
 
@@ -1271,81 +1301,22 @@ local function MakeChip(name, rect, onClick)
     return btn
 end
 
-local function AddSpecial(name)
-    local frames = _G.UISpecialFrames
-    if type(frames) ~= "table" then
+local function BuildPanel(parent)
+    if built then
         return
     end
-    for i = 1, #frames do
-        if frames[i] == name then
-            return
+    if not parent then
+        if F.OpenOptionsTab then
+            F.OpenOptionsTab("range")
         end
+        parent = F.rangePanel
     end
-    frames[#frames + 1] = name
-end
-
-local function BuildPanel()
-    if built then
+    if not parent then
         return
     end
     L = L or _G.ForeverRaidFrames_Layout
     local r = L.RangeRects()
-    panel = CreateFrame("Frame", "ForeverRaidFramesRangePanel", UIParent)
-    panel:SetFrameStrata("DIALOG")
-    if F.ArmOptionsWindow then
-        F.ArmOptionsWindow(panel)
-    end
-    panel:SetClampedToScreen(true)
-    panel:SetMovable(true)
-    panel:EnableMouse(true)
-    panel:SetSize(r.window.w, r.window.h)
-    panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    panel:Hide()
-    AddSpecial("ForeverRaidFramesRangePanel")
-    local tb = CreateFrame("Frame", "ForeverRaidFramesRangePanelTitle", panel)
-    tb:EnableMouse(true)
-    tb:RegisterForDrag("LeftButton")
-    tb:SetScript("OnDragStart", function()
-        panel:StartMoving()
-    end)
-    tb:SetScript("OnDragStop", function()
-        panel:StopMovingOrSizing()
-        if F.MarkOptionsMoved then
-            F.MarkOptionsMoved(panel)
-        end
-    end)
-    tb:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
-    tb:SetSize(r.titleBar.w, r.titleBar.h)
-    if F.PaintOptionsChrome then
-        F.PaintOptionsChrome(panel, tb)
-    else
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
-        local tbg = tb:CreateTexture(nil, "ARTWORK")
-        tbg:SetAllPoints()
-        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
-    end
-    local title = tb:CreateFontString(nil, "OVERLAY")
-    title:SetFontObject(GameFontNormal)
-    title:SetPoint("LEFT", tb, "LEFT", 12, 0)
-    title:SetText(r.title.label)
-    -- Close: child of the title bar with a higher frame level (lesson 36).
-    local close = CreateFrame("Button", "ForeverRaidFramesRangePanelClose", tb)
-    close:EnableMouse(true)
-    if type(close.SetFrameLevel) == "function" and type(tb.GetFrameLevel) == "function" then
-        close:SetFrameLevel((tb:GetFrameLevel() or 1) + 5)
-    end
-    close:SetPoint("TOPLEFT", panel, "TOPLEFT", r.close.x, -r.close.y)
-    close:SetSize(r.close.w, r.close.h)
-    local cfs = close:CreateFontString(nil, "OVERLAY")
-    cfs:SetFontObject(GameFontHighlight)
-    cfs:SetPoint("CENTER")
-    cfs:SetText("X")
-    close:SetScript("OnClick", function()
-        panel:Hide()
-    end)
-    panel.close = close
+    panel = parent
     MakeCheck("boss", r.boss, "ForeverRaidFramesRangeBoss")
     MakeCheck("bands", r.bands, "ForeverRaidFramesRangeBands")
     local wl = panel:CreateFontString(nil, "OVERLAY")
@@ -1365,9 +1336,12 @@ local function BuildPanel()
     MakeCheck("sound", r.sound, "ForeverRaidFramesRangeSound")
     MakeCheck("players", r.players, "ForeverRaidFramesRangePlayers")
     MakeCheck("marks", r.marks, "ForeverRaidFramesRangeMarks")
-    panel.lockChip = MakeChip("ForeverRaidFramesRangeLock", r.lock, function()
-        Out("Forever Raid Frames: range indicator is always movable. Drag it at any time.")
-    end)
+    local marksNote = panel:CreateFontString(nil, "OVERLAY")
+    marksNote:SetFontObject(GameFontDisableSmall)
+    marksNote:SetJustifyH("LEFT")
+    Place(marksNote, r.marksNote)
+    marksNote:SetText(r.marksNote.label)
+    panel.marksNote = marksNote
     panel.resetChip = MakeChip("ForeverRaidFramesRangeReset", r.reset, function()
         F.RangeResetPlace()
     end)
@@ -1383,31 +1357,13 @@ local function BuildPanel()
     F.RefreshRangePanel()
 end
 
-function F.ToggleRangePanel()
-    BuildPanel()
-    if panel:IsShown() then
-        panel:Hide()
-        return
-    end
-    if F.PlaceConfigSubWindow then
-        local placed = F.PlaceConfigSubWindow(panel)
-        if placed == "default" and not panel._frfUserMoved then
-            panel:ClearAllPoints()
-            panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        end
-    else
-        panel:ClearAllPoints()
-        if F.settings and F.settings.IsShown and F.settings:IsShown() then
-            panel:SetPoint("TOPLEFT", F.settings, "TOPRIGHT", 8, 0)
-        else
-            panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        end
-    end
+function F.BuildRangeTab(parent)
+    BuildPanel(parent)
     F.RefreshRangePanel()
-    panel:Show()
-    if F.RaiseOptionsWindow then
-        F.RaiseOptionsWindow(panel)
-    elseif panel.Raise then
-        panel:Raise()
+end
+
+function F.ToggleRangePanel()
+    if F.ToggleOptionsTab then
+        F.ToggleOptionsTab("range")
     end
 end

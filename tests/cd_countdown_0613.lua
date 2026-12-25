@@ -147,7 +147,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 local issues = BP.LayoutIssues()
 check(#issues == 0, "boss layout has zero issues, got " .. tostring(#issues))
 local panelIssues = L.FlashPanelIssues(13, 1)
@@ -158,7 +158,7 @@ if #panelIssues > 0 then
 end
 check(#panelIssues == 0, "flash panel layout has zero issues, got " .. tostring(#panelIssues))
 local panelRects = L.FlashPanelRects(13, 1)
-check(panelRects.window.h <= 820, "flash panel stays under 820 px, got " .. tostring(panelRects.window.h))
+check(panelRects.window.h <= 608, "flash panel stays under 608 px, got " .. tostring(panelRects.window.h))
 
 local function overlaps(a, b)
     return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5

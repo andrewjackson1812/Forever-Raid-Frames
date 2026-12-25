@@ -2583,6 +2583,16 @@ local function HideOocTag(frame)
 end
 
 function F.OocBoxesWanted()
+    if F.hudMoving then
+        if F.alertPreview then
+            return false
+        end
+        if InCombat() then
+            return false
+        end
+        local fdb = F.FlashDB and F.FlashDB()
+        return fdb and fdb.enabled == true
+    end
     if not F.FlashShowBoxesOoc() then
         return false
     end
@@ -2678,7 +2688,7 @@ oocWatch:SetScript("OnEvent", function(_, event)
 end)
 
 -- ---------------------------------------------------------------- panel
-local panel, panelRows, procRows, masterBtn, countdownBtn, stayBtn, oocBtn, lookValues, moveBtn
+local panel, panelRows, procRows, countdownBtn, stayBtn, lookValues, moveBtn
 local function SetCheck(btn, on)
     if btn and btn.check then
         btn.check:SetText(on and "X" or "")
@@ -2689,11 +2699,8 @@ local function RefreshPanel()
     if not panel then
         return
     end
-    local fdb = F.FlashDB()
-    SetCheck(masterBtn, fdb and fdb.enabled == true)
     SetCheck(countdownBtn, F.FlashCountdownOn())
     SetCheck(stayBtn, F.FlashStayUntilUsed())
-    SetCheck(oocBtn, F.FlashShowBoxesOoc())
     local list = F.FlashList() or {}
     for i = 1, #panelRows do
         local row = panelRows[i]
@@ -2796,102 +2803,29 @@ local function MakeCheckRow(parent, name, rect, label, onClick)
     return btn
 end
 
-local function BuildPanel()
+local function BuildPanel(parent)
     if panel then
+        return
+    end
+    if not parent then
+        if F.OpenOptionsTab then
+            F.OpenOptionsTab("cooldowns")
+        end
+        parent = F.flashPanel
+    end
+    if not parent then
         return
     end
     local list = F.FlashList() or {}
     local plist = (F.ProcList and F.ProcList()) or {}
     local r = L.FlashPanelRects(#list, #plist)
-    panel = CreateFrame("Frame", "ForeverRaidFramesFlashPanel", UIParent)
-    panel:SetFrameStrata("DIALOG")
-    if F.ArmOptionsWindow then
-        F.ArmOptionsWindow(panel)
-    end
-    panel:SetClampedToScreen(true)
-    panel:SetMovable(true)
-    panel:EnableMouse(true)
-    panel:SetSize(r.window.w, r.window.h)
-    panel:SetPoint("CENTER", UIParent, "CENTER", 260, 0)
-    panel:Hide()
-    if type(_G.UISpecialFrames) == "table" then
-        local frames = _G.UISpecialFrames
-        local found = false
-        for i = 1, #frames do
-            if frames[i] == "ForeverRaidFramesFlashPanel" then
-                found = true
-                break
-            end
-        end
-        if not found then
-            frames[#frames + 1] = "ForeverRaidFramesFlashPanel"
-        end
-    end
-    local titleBar = CreateFrame("Frame", "ForeverRaidFramesFlashTitle", panel)
-    titleBar:EnableMouse(true)
-    titleBar:RegisterForDrag("LeftButton")
-    titleBar:SetScript("OnDragStart", function()
-        panel:StartMoving()
-    end)
-    titleBar:SetScript("OnDragStop", function()
-        panel:StopMovingOrSizing()
-        if F.MarkOptionsMoved then
-            F.MarkOptionsMoved(panel)
-        end
-    end)
-    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", r.titleBar.x, -r.titleBar.y)
-    titleBar:SetSize(r.titleBar.w, r.titleBar.h)
-    if F.PaintOptionsChrome then
-        F.PaintOptionsChrome(panel, titleBar)
-    else
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.07, 0.08, 0.11, 1)
-        local tbg = titleBar:CreateTexture(nil, "ARTWORK")
-        tbg:SetAllPoints()
-        tbg:SetColorTexture(0.11, 0.13, 0.16, 1)
-    end
-    local title = titleBar:CreateFontString(nil, "OVERLAY")
-    title:SetFontObject(GameFontNormal)
-    title:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
-    title:SetText("Cooldown flash and procs")
-
-    -- Same close-button rule as the options window: child of the title bar,
-    -- higher frame level, so the drag bar cannot eat the click.
-    local closeBtn = CreateFrame("Button", "ForeverRaidFramesFlashClose", titleBar)
-    closeBtn:EnableMouse(true)
-    if type(closeBtn.RegisterForClicks) == "function" then
-        closeBtn:RegisterForClicks("LeftButtonUp")
-    end
-    if type(closeBtn.SetFrameLevel) == "function" and type(titleBar.GetFrameLevel) == "function" then
-        closeBtn:SetFrameLevel((titleBar:GetFrameLevel() or 1) + 5)
-    end
-    closeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", r.close.x, -r.close.y)
-    closeBtn:SetSize(r.close.w, r.close.h)
-    local cfs = closeBtn:CreateFontString(nil, "OVERLAY")
-    cfs:SetFontObject(GameFontHighlight)
-    cfs:SetPoint("CENTER")
-    cfs:SetText("X")
-    closeBtn:SetScript("OnClick", function()
-        panel:Hide()
-    end)
-    F.flashClose = closeBtn
-
-    masterBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashMaster", r.master, "Alerts on (cooldowns and procs)", function()
-        local fdb = F.FlashDB()
-        F.SetFlashEnabled(not (fdb and fdb.enabled == true))
-        RefreshPanel()
-    end)
+    panel = parent
     countdownBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashCountdown", r.countdown, r.countdown.label, function()
         F.SetFlashCountdown(not F.FlashCountdownOn())
         RefreshPanel()
     end)
     stayBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashStay", r.stayUntilUsed, r.stayUntilUsed.label, function()
         F.SetFlashStayUntilUsed(not F.FlashStayUntilUsed())
-        RefreshPanel()
-    end)
-    oocBtn = MakeCheckRow(panel, "ForeverRaidFramesFlashOoc", r.showBoxesOoc, r.showBoxesOoc.label, function()
-        F.SetFlashShowBoxesOoc(not F.FlashShowBoxesOoc())
         RefreshPanel()
     end)
 
@@ -3087,12 +3021,18 @@ local function BuildPanel()
         F.ResetAlertLook()
         RefreshPanel()
     end)
-    -- Closing the panel drops an unsaved preview. A fight keeps the last save.
-    panel:SetScript("OnHide", function()
+    -- Switching away from the Cooldowns tab (or closing the window) cancels
+    -- an unsaved preview. Settings.lua prints the chat notice.
+    local function onHide()
         if F.alertPreview and F.CancelAlertPreview then
             F.CancelAlertPreview()
         end
-    end)
+    end
+    if panel.HookScript then
+        panel:HookScript("OnHide", onHide)
+    else
+        panel:SetScript("OnHide", onHide)
+    end
 
     local test = CreateFrame("Button", "ForeverRaidFramesFlashTest", panel)
     test:EnableMouse(true)
@@ -3123,7 +3063,7 @@ local function BuildPanel()
     help:SetWordWrap(true)
     help:SetPoint("TOPLEFT", panel, "TOPLEFT", r.help.x, -r.help.y)
     help:SetSize(r.help.w, r.help.h)
-    help:SetText("Live alerts show in combat, in a party or raid. Show boxes out of combat to place them. "
+    help:SetText("Live alerts show in combat, in a party or raid. Home has Show alert boxes out of combat. "
         .. "Each spell has On CD and Avail. Gray spells are not known. Saved per character.")
 
     -- The slash commands that open this window and drive its buttons, always visible.
@@ -3137,20 +3077,41 @@ local function BuildPanel()
     F.flashPanel = panel
 end
 
-local function ShowFlashPanelWindow()
-    if F.PlaceConfigSubWindow then
-        local placed = F.PlaceConfigSubWindow(panel)
-        if placed == "default" and not panel._frfUserMoved then
-            panel:ClearAllPoints()
-            panel:SetPoint("CENTER", UIParent, "CENTER", 260, 0)
-        end
+function F.ShowHudMoveBoxes()
+    if InCombat() or F.alertPreview then
+        return
     end
-    panel:Show()
-    if F.RaiseOptionsWindow then
-        F.RaiseOptionsWindow(panel)
-    elseif panel.Raise then
-        panel:Raise()
+    local fdb = F.FlashDB and F.FlashDB()
+    if fdb and fdb.enabled == true then
+        F.ShowOocBoxes()
     end
+    if F.BossOn and F.BossOn() and F.ShowBossOocBoxes then
+        F.ShowBossOocBoxes()
+    end
+    if F.RaidDebuffOn and F.RaidDebuffOn() and F.ShowRaidDebuffOocBox then
+        F.ShowRaidDebuffOocBox()
+    end
+    if F.RangeOn and F.RangeOn() and F.RangeRefresh then
+        F.RangeRefresh()
+    end
+end
+
+function F.HideHudMoveBoxes()
+    if F.RefreshOocBoxes then
+        F.RefreshOocBoxes()
+    end
+    if F.RefreshRaidDebuffOoc then
+        F.RefreshRaidDebuffOoc()
+    end
+end
+
+function F.BuildFlashTab(parent)
+    if not F.FlashList() then
+        return
+    end
+    F.RefreshFlashSpells()
+    BuildPanel(parent)
+    RefreshPanel()
 end
 
 function F.ToggleFlashPanel()
@@ -3158,13 +3119,8 @@ function F.ToggleFlashPanel()
         print("Forever Raid Frames: cooldown flash has spells for paladins only.")
         return
     end
-    F.RefreshFlashSpells()
-    BuildPanel()
-    if panel:IsShown() then
-        panel:Hide()
-    else
-        RefreshPanel()
-        ShowFlashPanelWindow()
+    if F.ToggleOptionsTab then
+        F.ToggleOptionsTab("cooldowns")
     end
 end
 
@@ -3179,9 +3135,11 @@ function F.OpenFlashPanel(action)
         return false
     end
     F.RefreshFlashSpells()
-    BuildPanel()
+    if F.OpenOptionsTab then
+        F.OpenOptionsTab("cooldowns")
+    end
+    BuildPanel(F.flashPanel)
     RefreshPanel()
-    ShowFlashPanelWindow()
     if F.RefreshOocBoxes then
         F.RefreshOocBoxes()
     end

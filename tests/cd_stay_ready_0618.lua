@@ -191,7 +191,7 @@ _G.C_SpellBook = {
 
 local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "Frames.lua",
-    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua",
+    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "Settings.lua",
 }
 for i = 1, #order do
     local path = ADDON .. "/" .. order[i]
@@ -209,7 +209,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 
 local function ready(id)
     _G.__cd[id] = { duration = 0, startTime = _G.__time or 1000, isActive = false, isOnGCD = false }
@@ -271,8 +271,8 @@ for n = 0, 16 do
     check(rects.stayUntilUsed ~= nil, "Stay until used rect exists at " .. n .. " spells")
     check(rects.stayUntilUsed and rects.stayUntilUsed.label == "Stay until used",
         "Stay until used label is American English")
-    check(rects.window.h <= 820,
-        "flash panel stays under 820 px at " .. n .. " spells, got " .. tostring(rects.window.h))
+    check(rects.window.h <= 608,
+        "flash panel stays under 608 px at " .. n .. " spells, got " .. tostring(rects.window.h))
 end
 -- S3: 0-16 spells and 0-3 procs, 1-column and 2-column, no overlap or clip.
 for n = 0, 16 do
@@ -288,27 +288,23 @@ for n = 0, 16 do
         end
         check(bad == 0, "flash panel has no overlap or clip at " .. n .. " spells, " .. p .. " procs")
         local rects = L.FlashPanelRects(n, p)
-        if n <= 7 then
-            check(rects.window.w == 440, n .. " spells use the 1-column panel")
-        else
-            check(rects.window.w == 640, n .. " spells use the 2-column panel")
-        end
+        check(rects.window.w == 736, n .. " spells use the 736 px Cooldowns tab")
     end
 end
 local oneCol = L.FlashPanelRects(7, 1)
 local twoCol = L.FlashPanelRects(13, 1)
-check(oneCol.window.w == 440, "7 spells stay in the 1-column panel")
-check(twoCol.window.w == 640, "13 spells stay in the 2-column panel")
-check(oneCol.stayUntilUsed.y > oneCol.countdown.y, "Stay until used sits under the countdown checkbox")
-check(twoCol.window.h < 820, "13-spell panel stays well under 820 px, got " .. tostring(twoCol.window.h))
+check(oneCol.window.w == 736, "7 spells use the 736 px Cooldowns tab")
+check(twoCol.window.w == 736, "13 spells use the 736 px Cooldowns tab")
+check(oneCol.stayUntilUsed.y == oneCol.countdown.y, "Stay until used sits beside the countdown checkbox")
+check(twoCol.window.h <= 608, "13-spell panel stays inside 608 px, got " .. tostring(twoCol.window.h))
 check(twoCol.lookRows[2].label.y - (twoCol.lookRows[1].label.y + twoCol.lookRows[1].label.h) >= 2,
     "Look rows keep 2 px between the 22 px controls")
-check(twoCol.savePreview.y - (twoCol.preview.y + twoCol.preview.h) >= 6,
-    "Preview and Save rows keep breathing room")
-check(twoCol.resetLook.y - (twoCol.savePreview.y + twoCol.savePreview.h) >= 6,
-    "Save and Reset rows keep breathing room")
+check(twoCol.savePreview.x > twoCol.preview.x + twoCol.preview.w - 0.5,
+    "Save sits on the same button row as Preview and move")
+check(twoCol.resetLook.x > twoCol.cancelPreview.x + twoCol.cancelPreview.w - 0.5,
+    "Reset look sits on the same button row")
 check(twoCol.help.y - (twoCol.resetLook.y + twoCol.resetLook.h) >= 4,
-    "help text keeps breathing room under Reset/Test")
+    "help text keeps breathing room under the button row")
 
 F.InitDB()
 F.started = true
