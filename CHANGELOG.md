@@ -4,11 +4,12 @@
 - `/frf` is one opaque 760 x 620 window with six tabs: Home, Cooldowns, Boss,
   Debuffs, Range, and Raid Frames. Each tab is built the first time it is shown.
 - Home lists Cooldown & Proc alerts, Boss & Dungeon Callouts, Raid Debuff Focus,
-  8-yard Range, and Hide BG Honor bar, plus the single
+  8-yard Range, and Hide PvP Honor bar, plus the single
   `Show alert boxes out of combat` checkbox.
 - Slash commands stay in the existing 560 x 604 window, opened from Home.
-- The minimap right-click menu has seven rows: Options, four HUD toggles,
-  Hide BG Honor bar, and Move HUD boxes. Left-click still shows or hides frames.
+- The minimap right-click menu has eight rows: Options, four HUD toggles,
+  Hide PvP Honor bar, Move HUD boxes, and Raid / Pins buttons. Left-click still
+  shows or hides frames.
 - Move HUD boxes hides the options window, shows only tools that are on, saves
   each drag at once, and ends on Done moving or combat start. `/frf move`
   starts or stops it. The Range indicator can be placed even with no target.

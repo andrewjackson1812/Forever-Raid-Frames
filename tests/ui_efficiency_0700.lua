@@ -359,7 +359,8 @@ check(settings._clamped == true, "window is clamped to screen")
 check(F.OptionsTab() == "home", "default tab is Home")
 check(_G.ForeverRaidFramesHomeOoc ~= nil, "Home has the shared OOC checkbox")
 check(_G.ForeverRaidFramesFlashOn ~= nil, "Home has Cooldown & Proc alerts")
-check(_G.ForeverRaidFramesHideBgHonorBar ~= nil, "Home has Hide BG Honor bar")
+check(_G.ForeverRaidFramesHideBgHonorBar ~= nil, "Home has Hide PvP Honor bar")
+check(L.SettingsRects().hideBgHonorBar.label == "Hide PvP Honor bar", "Home Honor bar label is Hide PvP Honor bar")
 
 -- Lazy tabs and EditBox focus.
 F.OpenOptionsTab("boss")
@@ -671,16 +672,32 @@ check(flashBox:GetFrameStrata() == "HIGH", "S5: Available box restores HIGH afte
 check(procBox:GetFrameStrata() == "HIGH", "S5: Proc popup restores HIGH after preview")
 check(countBox:GetFrameStrata() == "HIGH", "S5: On CD box restores HIGH after preview")
 
--- 7-row minimap menu.
-check(#L.MENU_ENTRIES == 7, "minimap menu has 7 rows")
-for i = 1, 7 do
-    check(#L.MENU_ENTRIES[i].label <= 23, "menu label " .. i .. " is at most 23 chars")
+-- 8-row minimap menu.
+check(#L.MENU_ENTRIES == 8, "minimap menu has 8 rows")
+for i = 1, 8 do
+    check(#L.MENU_ENTRIES[i].label <= 26, "menu label " .. i .. " is at most 26 chars")
 end
 check(L.MENU_ENTRIES[1].label == "Options...", "menu row 1 is Options...")
+check(L.MENU_ENTRIES[6].label == "Hide PvP Honor bar: on", "menu row 6 is Hide PvP Honor bar")
 check(L.MENU_ENTRIES[7].label == "Move HUD boxes", "menu row 7 is Move HUD boxes")
+check(L.MENU_ENTRIES[8].label == "Raid / Pins buttons: off", "menu row 8 is Raid / Pins buttons")
+check(L.MENU_ENTRIES[8].slash == "/frf pinned buttons", "Raid / Pins buttons hint is /frf pinned buttons")
+check(#("Raid / Pins buttons: off") <= 26, "Raid / Pins buttons off label fits 26 chars")
+check(#("Hide PvP Honor bar: off") <= 26, "Hide PvP Honor bar off label fits 26 chars")
+local menuRects = L.MenuRects(8)
+check(menuRects.window.h == 6 * 2 + 8 * 22, "8-row menu height is 188, got " .. tostring(menuRects.window.h))
+for i = 1, 8 do
+    local row = menuRects.rows[i]
+    check(row.y + row.h <= menuRects.window.h + 0.5, "menu row " .. i .. " stays inside menu height")
+    check(row.label.w == 186, "menu label slot stays 186 px")
+    check(#L.MENU_ENTRIES[i].label * 7 <= row.label.w + 0.5,
+        "menu label " .. i .. " fits the 186 px slot at 7 px per char")
+end
+check(#("Raid / Pins buttons: off") * 7 <= 186, "Raid / Pins buttons off fits the 186 px slot")
 F.ToggleIconMenu()
 local menu = F.iconMenu
-check(menu and #menu.rows == 7, "built menu has 7 rows")
+check(menu and #menu.rows == 8, "built menu has 8 rows")
+check(menu and menu._h == menuRects.window.h, "built menu height matches MenuRects")
 local flashRow
 for i = 1, #menu.rows do
     if menu.rows[i]._key == "flashOn" then

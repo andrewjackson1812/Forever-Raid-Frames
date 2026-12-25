@@ -938,7 +938,7 @@ function L.SettingsRects()
         homeDebuffSettings = { name = "homeDebuffSettings", x = 540, y = 76, w = 100, h = 26, label = "Settings" },
         homeRange = { name = "homeRange", x = 8, y = 108, w = 520, h = 26, label = "8-yard Range" },
         homeRangeSettings = { name = "homeRangeSettings", x = 540, y = 108, w = 100, h = 26, label = "Settings" },
-        hideBgHonorBar = { name = "hideBgHonorBar", x = 8, y = 140, w = 520, h = 26, label = "Hide BG Honor bar" },
+        hideBgHonorBar = { name = "hideBgHonorBar", x = 8, y = 140, w = 520, h = 26, label = "Hide PvP Honor bar" },
         showBoxesOoc = { name = "showBoxesOoc", x = 8, y = 184, w = 640, h = 26, label = "Show alert boxes out of combat" },
         moveHud = { name = "moveHud", x = 8, y = 228, w = 150, h = 26, label = "Move HUD boxes" },
         testAlerts = { name = "testAlerts", x = 166, y = 228, w = 120, h = 26, label = "Test alerts" },
@@ -1127,7 +1127,7 @@ function L.PickerRects(n)
     }
 end
 
--- Icon menu (right-click on the minimap icon): 7 rows, labels <= 23 chars
+-- Icon menu (right-click on the minimap icon): 8 rows, labels <= 26 chars
 -- so nothing clips inside the 186 px label slot. Left-click still shows or
 -- hides the raid frames.
 L.MENU_ENTRIES = {
@@ -1136,8 +1136,9 @@ L.MENU_ENTRIES = {
     { key = "bossOn", label = "Boss callouts: on", slash = "/frf boss on, off" },
     { key = "debuffOn", label = "Raid Debuff Focus: on", slash = "/frf debuffs on, off" },
     { key = "rangeOn", label = "Range checks: on", slash = "/frf range boss, players" },
-    { key = "honorOn", label = "Hide BG Honor bar: on", slash = "/frf honorbar" },
+    { key = "honorOn", label = "Hide PvP Honor bar: on", slash = "/frf honorbar" },
     { key = "moveHud", label = "Move HUD boxes", slash = "/frf move" },
+    { key = "secureButtons", label = "Raid / Pins buttons: off", slash = "/frf pinned buttons" },
 }
 
 function L.MenuRects(n)

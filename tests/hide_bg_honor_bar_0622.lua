@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.7.0: optional Hide BG Honor bar. Lua 5.1.
+-- ForeverRaidFrames 0.7.0: optional Hide PvP Honor bar. Lua 5.1.
 -- Run: lua5.1 tests/hide_bg_honor_bar_0622.lua
 
 local ROOT = arg[0]:match("^(.*)/tests/hide_bg_honor_bar_0622%.lua$") or "."
@@ -349,7 +349,7 @@ local slash = _G.SlashCmdList.FOREVERRAIDFRAMES
 check(type(slash) == "function", "slash handler is registered")
 F.ToggleSettings()
 local honorBtn = _G.ForeverRaidFramesHideBgHonorBar
-check(honorBtn ~= nil, "Hide BG Honor bar checkbox exists")
+check(honorBtn ~= nil, "Hide PvP Honor bar checkbox exists")
 slash("honorbar off")
 check(F.db.hideBgHonorBar == false, "/frf honorbar off turns the setting off")
 check(honorBtn and honorBtn.check and honorBtn.check:GetText() == "", "checkbox clears after /frf honorbar off")
@@ -361,12 +361,12 @@ check(F.db.hideBgHonorBar == false, "/frf honorbar toggles the setting")
 if honorBtn and honorBtn._scripts.OnClick then
     honorBtn._scripts.OnClick(honorBtn)
 end
-check(F.db.hideBgHonorBar == true, "clicking the checkbox turns Hide BG Honor bar on")
+check(F.db.hideBgHonorBar == true, "clicking the checkbox turns Hide PvP Honor bar on")
 check(honorBtn and honorBtn.check and honorBtn.check:GetText() == "X", "checkbox shows X after click")
 if honorBtn and honorBtn._scripts.OnClick then
     honorBtn._scripts.OnClick(honorBtn)
 end
-check(F.db.hideBgHonorBar == false, "clicking the checkbox turns Hide BG Honor bar off")
+check(F.db.hideBgHonorBar == false, "clicking the checkbox turns Hide PvP Honor bar off")
 
 -- Reputation on Status Bar 1 is left alone.
 resetBar()
@@ -495,8 +495,8 @@ F.SetHideBgHonorBar(false)
 
 -- Layout: checkbox sits on /frf with no overlap; slash list stays short.
 local settings = L.SettingsRects()
-check(settings.hideBgHonorBar ~= nil, "options rects include Hide BG Honor bar")
-check(settings.hideBgHonorBar.label == "Hide BG Honor bar", "checkbox label")
+check(settings.hideBgHonorBar ~= nil, "options rects include Hide PvP Honor bar")
+check(settings.hideBgHonorBar.label == "Hide PvP Honor bar", "checkbox label")
 check(settings.window.h <= 620, "/frf height stays at most 620, got " .. tostring(settings.window.h))
 check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
 local slist = {}

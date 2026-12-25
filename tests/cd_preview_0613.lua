@@ -219,7 +219,7 @@ for i = 1, #(menu.rows or {}) do
     end
 end
 check(moveRow ~= nil, "the icon menu has Move HUD boxes")
-check(#L.MENU_ENTRIES == 7, "minimap menu has 7 rows")
+check(#L.MENU_ENTRIES == 8, "minimap menu has 8 rows")
 F.CancelAlertPreview()
 F.flashCount = 0
 F.AlertsCommand("test")

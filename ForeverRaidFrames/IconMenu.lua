@@ -1,6 +1,6 @@
 -- ForeverRaidFrames 0.7.0 — the minimap icon's right-click menu.
--- Seven rows: Options, four HUD toggles, Hide BG Honor bar, Move HUD boxes.
--- Left-click on the icon still shows or hides the raid frames.
+-- Eight rows: Options, four HUD toggles, Hide PvP Honor bar, Move HUD boxes,
+-- and Raid / Pins buttons. Left-click on the icon still shows or hides the raid frames.
 -- Closes on a click anywhere else (GLOBAL_MOUSE_DOWN is registered only while it
 -- is shown), on Escape (UISpecialFrames), and when a row is used.
 
@@ -65,11 +65,18 @@ local ACTIONS = {
         if F.SetHideBgHonorBar then
             F.SetHideBgHonorBar(on)
         end
-        print("Forever Raid Frames: Hide BG Honor bar " .. (on and "on." or "off."))
+        print("Forever Raid Frames: Hide PvP Honor bar " .. (on and "on." or "off."))
     end,
     moveHud = function()
         if F.StartHudMove then
             F.StartHudMove()
+        end
+    end,
+    -- 0.6.6: show or hide the two floating Raid / Pins buttons (hidden by
+    -- default). Same path as /frf pinned buttons.
+    secureButtons = function()
+        if F.ToggleSecureButtons then
+            F.ToggleSecureButtons()
         end
     end,
 }
@@ -201,7 +208,10 @@ function F.ToggleIconMenu()
         elseif row._key == "rangeOn" and row.label then
             row.label:SetText(StateLabel("Range checks: ", F.RangeOn and F.RangeOn()))
         elseif row._key == "honorOn" and row.label then
-            row.label:SetText(StateLabel("Hide BG Honor bar: ", F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
+            row.label:SetText(StateLabel("Hide PvP Honor bar: ", F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
+        elseif row._key == "secureButtons" and row.label then
+            local on = F.SecureButtonsShown and F.SecureButtonsShown() or false
+            row.label:SetText("Raid / Pins buttons: " .. (on and "on" or "off"))
         end
     end
     menu:Show()

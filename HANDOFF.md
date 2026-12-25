@@ -11,20 +11,20 @@ Updated Dec 25, 2026. Times are 24-hour EST.
 
 ## 0.7.0 (tabbed options window)
 - `/frf` is one opaque 760 x 620 window with tabs Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. `L.SETTINGS_H_MAX` is 620. Each tab is built on first view. Old standalone Flash/Boss/Debuffs/Range config panels are not created.
-- Home owns the HUD on/off switches, Hide BG Honor bar, the single `Show alert boxes out of combat` checkbox, Move HUD boxes, Test alerts, Reset alert look, and Slash commands.
+- Home owns the HUD on/off switches, Hide PvP Honor bar, the single `Show alert boxes out of combat` checkbox, Move HUD boxes, Test alerts, Reset alert look, and Slash commands.
 - Cooldowns tab uses the full 736 px content width. `L.FlashPanelIssues` checks against 556 px. Switching away from Cooldowns cancels preview and prints a chat notice.
 - Boss and Debuffs EditBoxes use `SetAutoFocus(false)` and `ClearFocus()` on tab hide and window close.
-- Minimap right-click menu has 7 rows. Left-click still shows or hides frames.
+- Minimap right-click menu has 8 rows, including Raid / Pins buttons (`/frf pinned buttons`). Left-click still shows or hides frames.
 - Move HUD boxes hides the options window, shows only tools that are on, saves each drag at once, refuses preview/combat, and ends on `PLAYER_REGEN_DISABLED`. `/frf move` starts or stops it. The Range indicator shows a drag placeholder during move even with no target.
 - Slash shims keep `F.ToggleFlashPanel`, `F.OpenFlashPanel`, `F.ToggleBossPanel`, `F.ToggleRaidDebuffPanel`, `F.ToggleRangePanel`, `F.ToggleSlashWindow`, and `F.ToggleSettings`. A tab opener closes only when that same tab is already open.
 - C1: in a raid the player is scanned only as `raidN`. C2: `UNIT_AURA` marks dirty only for player/raid/party or a secret token. C3: OOC placeholder with Raid Debuff Focus off registers only combat-state events. C4: unit list is cached until roster update. C5: range marks clear once when turned off. C9: `/frf off` message updated.
 - HonorBar.lua still keeps saved alpha in a local weak-keyed table.
 - Tests: `lua5.1 tests/ui_efficiency_0700.lua`.
-- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors in 23 addon files; `ui_efficiency_0700` 158 checks, 0 failures; full `tests/` suite 18 files, 0 failures.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors in 23 addon files; `ui_efficiency_0700` 192 checks, 0 failures; full `tests/` suite 18 files, 0 failures.
 
 ## 0.6.22 (Hide BG Honor bar)
 - WoW Forever 1.60.1 can pop Status Bar 1 inside battlegrounds and arenas showing `Honor 0 / 5500`, and Edit Mode has no Hide option for that bar.
-- Optional `db.hideBgHonorBar` defaults false. `/frf` has a `Hide BG Honor bar` checkbox. `/frf honorbar` toggles, and `/frf honorbar on|off` sets it.
+- Optional `db.hideBgHonorBar` defaults false. `/frf` has a `Hide PvP Honor bar` checkbox. `/frf honorbar` toggles, and `/frf honorbar on|off` sets it.
 - Runtime lives in `HonorBar.lua`. When the setting is off, the addon does not hook actions onto Blizzard status bars and does not read or write their alpha.
 - When the setting is on, a PvP instance is `IsInInstance()` with `instanceType == "pvp"` or `"arena"`. The Honor container is found from `MainStatusTrackingBarContainer`, `StatusTrackingBarManager.barContainers`, `HonorStatusBar`, `shownBarIndex` / `bars`, frame name, or OverlayFrame text matching `^%s*Honor%s+%d`. A Reputation bar on Status Bar 1, including `Honor Hold`, is left alone. Empty bar text counts as unset. If the client exposes Status Bar 1 with no child-bar info, `MainStatusTrackingBarContainer` is hidden only while in a PvP instance.
 - Hide uses `SetAlpha(0)`. Restore uses the saved prior alpha (default 1) from a local weak-keyed table; the addon writes no fields on Blizzard frames. Each pass restores any previously hidden frame that is no longer Honor. The addon never calls `Hide()` or `Show()` on those Edit Mode frames, including in combat.

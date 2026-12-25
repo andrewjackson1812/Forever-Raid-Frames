@@ -1376,7 +1376,7 @@ local function HandleSlash(msg)
         if F.SetHideBgHonorBar then
             F.SetHideBgHonorBar(on)
         end
-        print("Forever Raid Frames: Hide BG Honor bar " .. (on and "on." or "off."))
+        print("Forever Raid Frames: Hide PvP Honor bar " .. (on and "on." or "off."))
         return
     end
     if cmd == "talents" then
