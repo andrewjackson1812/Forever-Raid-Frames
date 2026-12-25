@@ -1,11 +1,24 @@
-# ForeverRaidFrames 0.6.21: handoff notes
+# ForeverRaidFrames 0.6.22: handoff notes
 
-Updated Dec 24, 2026. Times are 24-hour EST.
+Updated Dec 25, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.21. TOC `## Version: 0.6.21`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.6.21** (opaque config windows) is on branch `cursor/opaque-options-0621-1454`, built on `main` 0.6.20.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.22. TOC `## Version: 0.6.22`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.6.22** (Hide BG Honor bar) is on branch `cursor/hide-bg-honor-bar-0622-bb7c`, built on `main` 0.6.21.
+- **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.6.22 (Hide BG Honor bar)
+- WoW Forever 1.60.1 can pop Status Bar 1 inside battlegrounds and arenas showing `Honor 0 / 5500`, and Edit Mode has no Hide option for that bar.
+- Optional `db.hideBgHonorBar` defaults false. `/frf` has a `Hide BG Honor bar` checkbox. `/frf honorbar` toggles, and `/frf honorbar on|off` sets it.
+- Runtime lives in `HonorBar.lua`. When the setting is off, the addon does not hook actions onto Blizzard status bars and does not read or write their alpha.
+- When the setting is on, a PvP instance is `IsInInstance()` with `instanceType == "pvp"` or `"arena"`. The Honor container is found from `MainStatusTrackingBarContainer`, `StatusTrackingBarManager.barContainers`, `HonorStatusBar`, `shownBarIndex` / `bars`, frame name, or OverlayFrame text matching `^%s*Honor%s+%d`. A Reputation bar on Status Bar 1, including `Honor Hold`, is left alone. Empty bar text counts as unset. If the client exposes Status Bar 1 with no child-bar info, `MainStatusTrackingBarContainer` is hidden only while in a PvP instance.
+- Hide uses `SetAlpha(0)`. Restore uses the saved prior alpha (default 1) from a local weak-keyed table; the addon writes no fields on Blizzard frames. Each pass restores any previously hidden frame that is no longer Honor. The addon never calls `Hide()` or `Show()` on those Edit Mode frames, including in combat.
+- Edit Mode (`EditModeManagerFrame:IsEditModeActive()`) restores the bar so Status Bar 1 can still be seen and moved.
+- Re-apply on `PLAYER_ENTERING_WORLD`, `ZONE_CHANGED_NEW_AREA`, and `hooksecurefunc(StatusTrackingBarManager, "UpdateBarsShown")`. The hook is installed once when the setting is turned on, and is a no-op while the setting is off. Leaving the PvP instance, opening Edit Mode, switching Status Bar 1 off Honor, or turning the setting off restores the bar at once.
+- Tests: `lua5.1 tests/hide_bg_honor_bar_0622.lua`.
+- Claude PR #16 R2: S1 restores a bar that stops showing Honor inside the PvP instance; S2 keeps saved alpha in a local weak-keyed table; N1 tightens the Honor text match; N2 treats empty text as unset; N4 guards table reads in the UpdateBarsShown hook; N5 also covers arenas; N6 adds the matching regression tests.
+- Checks on this branch after R2: `luac5.1 -p` on changed `.lua` files, 0 errors; `hide_bg_honor_bar_0622` 68 checks, 0 failures; `opaque_options_0621` 80; full `tests/` suite 17 files, 0 failures.
 
 ## 0.6.21 (opaque config windows)
 - Tim's 0.6.20 in-game report: "The windows are transparent can we clean this up". `/frf` and `/frf flash` were semi-transparent and opened on top of each other, so both windows and the game world showed through.
@@ -396,7 +409,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.18 | Ready flash stays up until the spell is used (Stay until used, default On) | not installed |
 | 0.6.19 | Out of combat boxes, independent On CD look, separate On CD / Avail picks | not installed |
 | 0.6.20 | Raid Debuff Focus window, per-raid debuff checklist, secret-value fallback | merged to main in PR #14 |
-| 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | not installed |
+| 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | merged to main in PR #15 |
+| 0.6.22 | Optional Hide BG Honor bar for Forever 1.60.1 Status Bar 1 in battlegrounds | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

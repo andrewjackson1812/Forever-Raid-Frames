@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.22 (Hide BG Honor bar)
+- Optional `Hide BG Honor bar` checkbox in `/frf`, off by default. It hides
+  WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`) inside battlegrounds and arenas
+  and restores the bar when you leave, open Edit Mode, or turn the option off.
+- Hide uses `SetAlpha(0)` and restore uses the saved prior alpha. The addon
+  never calls `Hide()` or `Show()` on Blizzard's status bar container.
+- `/frf honorbar` toggles the option; `/frf honorbar on|off` sets it.
+- Tests: tests/hide_bg_honor_bar_0622.lua.
+
 ## 0.6.21 (opaque config windows)
 - Every ForeverRaidFrames config window, sub-window, and dropdown menu now
   uses a fully opaque dark background (`0.07, 0.08, 0.11, 1.0`), a visible

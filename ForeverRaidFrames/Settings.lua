@@ -13,6 +13,7 @@ local retBtn -- 0.5.0
 local bossBtn -- 0.6.0
 local flashOnBtn -- 0.6.12
 local pinnedBtn -- 0.5.0
+local honorBtn -- 0.6.22
 local built = false
 
 local function SetTextIfChanged(fs, text)
@@ -139,6 +140,13 @@ local function Refresh()
             SetTextIfChanged(onlyBtn.check, "X")
         else
             SetTextIfChanged(onlyBtn.check, "")
+        end
+    end
+    if honorBtn and honorBtn.check then
+        if F.HideBgHonorBarOn and F.HideBgHonorBarOn() then
+            SetTextIfChanged(honorBtn.check, "X")
+        else
+            SetTextIfChanged(honorBtn.check, "")
         end
     end
 end
@@ -620,6 +628,45 @@ local function Build()
             F.SetPinnedOnly(not (F.PinnedOnly and F.PinnedOnly()))
         end
         Refresh()
+    end)
+
+    -- 0.6.22: hide WoW Forever's Honor Status Bar 1 inside battlegrounds.
+    honorBtn = CreateFrame("Button", "ForeverRaidFramesHideBgHonorBar", win)
+    honorBtn:EnableMouse(true)
+    Place(honorBtn, r.hideBgHonorBar)
+    local hbox = honorBtn:CreateTexture(nil, "ARTWORK")
+    hbox:SetSize(16, 16)
+    hbox:SetPoint("LEFT", honorBtn, "LEFT", 0, 0)
+    hbox:SetColorTexture(0.18, 0.20, 0.24, 1)
+    local hcheck = honorBtn:CreateFontString(nil, "OVERLAY")
+    hcheck:SetFontObject(GameFontHighlight)
+    hcheck:SetPoint("CENTER", hbox, "CENTER", 0, 0)
+    honorBtn.check = hcheck
+    local honorLabel = honorBtn:CreateFontString(nil, "OVERLAY")
+    honorLabel:SetFontObject(GameFontNormal)
+    honorLabel:SetPoint("LEFT", hbox, "RIGHT", 8, 0)
+    honorLabel:SetWidth(r.hideBgHonorBar.w - 28)
+    honorLabel:SetJustifyH("LEFT")
+    honorLabel:SetWordWrap(false)
+    SetTextIfChanged(honorLabel, r.hideBgHonorBar.label)
+    honorBtn:SetScript("OnClick", function()
+        if F.SetHideBgHonorBar then
+            F.SetHideBgHonorBar(not (F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
+        end
+        Refresh()
+    end)
+    honorBtn:SetScript("OnEnter", function(self)
+        if F.ShowOwnTip then
+            F.ShowOwnTip(self, {
+                "Hide BG Honor bar",
+                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and arenas and restores it when you leave.",
+            })
+        end
+    end)
+    honorBtn:SetScript("OnLeave", function()
+        if F.HideOwnTip then
+            F.HideOwnTip()
+        end
     end)
 
     F.settings = win
