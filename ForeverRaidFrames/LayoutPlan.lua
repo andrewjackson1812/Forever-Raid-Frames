@@ -480,49 +480,39 @@ function L.GroupRects(frameSize, rows, strip)
     return rects, w, h
 end
 
--- 0.2.0 cooldown-flash panel: master toggle, one row per spell, a Test button.
--- 0.6.17: each spell row also has a sound cycle button and a Test play button.
--- 0.6.18: Stay until used keeps the ready flash up until the spell is cast.
--- 0.6.19: Show boxes out of combat, On CD / Avail picks, and four Look rows.
+-- 0.7.0: Cooldowns tab content. Home owns the master switch and the shared
+-- out-of-combat box. The Boss tab owns Boss look sliders.
 L.FLASH_LOOK_ROWS = {
     { kind = "countdown", label = "On CD box" },
     { kind = "flash", label = "Available box" },
-    { kind = "boss", label = "Boss & Dungeon Callouts" },
     { kind = "proc", label = "Proc popup" },
 }
+L.TAB_CONTENT_W = 736
+L.TAB_CONTENT_H = 556
 
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
-    -- Two columns keep 8+ spells shorter. Each spell row shows the name plus
-    -- On CD and Avail. "Blessing of Protection" is 23 characters; at 7 px that
-    -- is 161. On CD is 62 px and Avail is 58 px, so a 2-column cell needs
-    -- about 290 px. The wide window is 640. The 1-column window is 440 so the
-    -- Look label "Boss & Dungeon Callouts" (24 characters, 168 px) fits.
+    -- Full 736 px tab content. 13 spells use 2 columns of 7 and 6 rows so
+    -- "Divine Intervention" (20 characters) and "Blessing of Protection"
+    -- (23 characters) never clip.
     local cols = spellCount > 7 and 2 or 1
-    local w = cols == 2 and 640 or 440
+    local w = L.TAB_CONTENT_W
     local rowH = 24
     local nameH = 18
     local soundH = 16
     local spellPitch = nameH + soundH
-    local y = 40
-    local master = { name = "master", x = 16, y = y, w = w - 32, h = rowH }
-    y = y + rowH + 4
-    -- 0.6.13: countdown after you cast. Text width is w - 28. The label is 25
-    -- characters; at 7 px each that is 175, inside the row.
-    local countdown = { name = "countdown", x = 16, y = y, w = w - 32, h = rowH, label = "Show countdown after cast" }
-    y = y + rowH + 4
-    -- 0.6.18: "Stay until used" is 16 characters; at 7 px plus the checkbox
-    -- that is 140, inside the row.
-    local stayUntilUsed = { name = "stayUntilUsed", x = 16, y = y, w = w - 32, h = rowH, label = "Stay until used" }
-    y = y + rowH + 4
-    -- 0.6.19: "Show boxes out of combat" is 25 characters; at 7 px plus the
-    -- checkbox that is 203, inside the 1-column 408 px row.
-    local showBoxesOoc = { name = "showBoxesOoc", x = 16, y = y, w = w - 32, h = rowH, label = "Show boxes out of combat" }
-    y = y + rowH + 4
+    local y = 8
+    local half = math.floor((w - 32) / 2)
+    local countdown = { name = "countdown", x = 16, y = y, w = half - 8, h = rowH, label = "Show countdown after cast" }
+    local stayUntilUsed = { name = "stayUntilUsed", x = 16 + half, y = y, w = half - 8, h = rowH, label = "Stay until used" }
+    y = y + rowH + 6
     local cdHeader = { name = "cdHeader", x = 16, y = y, w = w - 32, h = 18 }
     y = y + 20
     local rows, soundBtns, soundTests, cdChecks, availChecks = {}, {}, {}, {}, {}
     local spellRows = cols == 2 and math.ceil(spellCount / 2) or spellCount
+    if spellRows < 1 then
+        spellRows = 1
+    end
     local gutter = 12
     local colW = cols == 2 and math.floor((w - 32 - gutter) / 2) or (w - 32)
     local testW = 36
@@ -565,13 +555,11 @@ function L.FlashPanelRects(count, procCount)
     for i = 1, (procCount or 0) do
         procRows[i] = { name = "proc-" .. i, x = 28, y = y + (i - 1) * rowH, w = w - 44, h = rowH }
     end
-    y = y + (procCount or 0) * rowH + 4
-    -- Look: one line per box with a Size and an Opacity stepper.
-    -- "Boss & Dungeon Callouts" is 24 characters; at 7 px that is 168, so the
-    -- label is 176 px and the steppers start at 196.
-    local lookHeader = { name = "lookHeader", x = 16, y = y, w = 176, h = 18 }
-    local sizeHead = { name = "sizeHead", x = 196, y = y, w = 70, h = 18 }
-    local alphaHead = { name = "alphaHead", x = 278, y = y, w = 76, h = 18 }
+    y = y + (procCount or 0) * rowH + 6
+    -- Compact Look: 3 rows, Size and Opacity steppers side by side.
+    local lookHeader = { name = "lookHeader", x = 16, y = y, w = 80, h = 18 }
+    local sizeHead = { name = "sizeHead", x = 150, y = y, w = 70, h = 18 }
+    local alphaHead = { name = "alphaHead", x = 280, y = y, w = 76, h = 18 }
     y = y + 20
     local lookRows = {}
     local lookPitch = 22
@@ -579,34 +567,29 @@ function L.FlashPanelRects(count, procCount)
         local ry = y + (i - 1) * lookPitch
         lookRows[i] = {
             kind = L.FLASH_LOOK_ROWS[i].kind,
-            label = { name = "lookLabel-" .. i, x = 16, y = ry, w = 176, h = 20, text = L.FLASH_LOOK_ROWS[i].label },
-            sizeMinus = { name = "sizeMinus-" .. i, x = 196, y = ry, w = 18, h = 20 },
-            sizeValue = { name = "sizeValue-" .. i, x = 216, y = ry, w = 36, h = 20 },
-            sizePlus = { name = "sizePlus-" .. i, x = 254, y = ry, w = 18, h = 20 },
-            alphaMinus = { name = "alphaMinus-" .. i, x = 278, y = ry, w = 18, h = 20 },
-            alphaValue = { name = "alphaValue-" .. i, x = 298, y = ry, w = 36, h = 20 },
-            alphaPlus = { name = "alphaPlus-" .. i, x = 336, y = ry, w = 18, h = 20 },
+            label = { name = "lookLabel-" .. i, x = 16, y = ry, w = 128, h = 20, text = L.FLASH_LOOK_ROWS[i].label },
+            sizeMinus = { name = "sizeMinus-" .. i, x = 150, y = ry, w = 18, h = 20 },
+            sizeValue = { name = "sizeValue-" .. i, x = 170, y = ry, w = 36, h = 20 },
+            sizePlus = { name = "sizePlus-" .. i, x = 208, y = ry, w = 18, h = 20 },
+            alphaMinus = { name = "alphaMinus-" .. i, x = 280, y = ry, w = 18, h = 20 },
+            alphaValue = { name = "alphaValue-" .. i, x = 300, y = ry, w = 36, h = 20 },
+            alphaPlus = { name = "alphaPlus-" .. i, x = 338, y = ry, w = 18, h = 20 },
         }
     end
-    y = y + #L.FLASH_LOOK_ROWS * lookPitch + 2
-    local preview = { name = "preview", x = 16, y = y, w = w - 32, h = 24, label = "Preview and move" }
+    y = y + #L.FLASH_LOOK_ROWS * lookPitch + 6
+    local preview = { name = "preview", x = 16, y = y, w = 150, h = 24, label = "Preview and move" }
+    local savePreview = { name = "savePreview", x = 172, y = y, w = 80, h = 24, label = "Save" }
+    local cancelPreview = { name = "cancelPreview", x = 258, y = y, w = 80, h = 24, label = "Cancel" }
+    local resetLook = { name = "resetLook", x = 344, y = y, w = 110, h = 24, label = "Reset look" }
+    local test = { name = "test", x = 460, y = y, w = 80, h = 24, label = "Test" }
     y = y + 24 + 6
-    local savePreview = { name = "savePreview", x = 16, y = y, w = 130, h = 24, label = "Save" }
-    local cancelPreview = { name = "cancelPreview", x = 154, y = y, w = 130, h = 24, label = "Cancel" }
-    y = y + 24 + 6
-    local resetLook = { name = "resetLook", x = 16, y = y, w = 130, h = 24, label = "Reset look" }
-    local test = { name = "test", x = 154, y = y, w = 130, h = 24, label = "Test" }
-    local help = { name = "help", x = 16, y = y + 28, w = w - 32, h = 36 }
-    local slash = { name = "slash", x = 16, y = y + 28 + 36 + 2, w = w - 32, h = 16 }
-    local h = y + 28 + 36 + 2 + 16 + 2
+    local help = { name = "help", x = 16, y = y, w = w - 32, h = 24 }
+    local slash = { name = "slash", x = 16, y = y + 26, w = w - 32, h = 16 }
+    local h = y + 26 + 16 + 4
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
-        titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
-        close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 },
-        master = master,
         countdown = countdown,
         stayUntilUsed = stayUntilUsed,
-        showBoxesOoc = showBoxesOoc,
         cdHeader = cdHeader,
         rows = rows,
         cdChecks = cdChecks,
@@ -629,10 +612,9 @@ function L.FlashPanelRects(count, procCount)
     }
 end
 
--- The cooldown panel, including the countdown, Stay until used, and Show boxes
--- out of combat checkboxes. Title-bar chrome is allowed to sit on the bar.
--- Every other pair must be clear, and the new label must fit at 7 px per
--- character.
+-- The Cooldowns tab, including the countdown and Stay until used checkboxes.
+-- Every pair must be clear, labels must fit at 7 px per character, and the
+-- content must stay inside the 556 px tab height.
 function L.FlashPanelIssues(count, procCount)
     local r = L.FlashPanelRects(count, procCount)
     local list = {}
@@ -641,12 +623,8 @@ function L.FlashPanelIssues(count, procCount)
             list[#list + 1] = rect
         end
     end
-    add(r.titleBar)
-    add(r.close)
-    add(r.master)
     add(r.countdown)
     add(r.stayUntilUsed)
-    add(r.showBoxesOoc)
     add(r.cdHeader)
     add(r.procHeader)
     add(r.lookHeader)
@@ -690,12 +668,6 @@ function L.FlashPanelIssues(count, procCount)
     local issues = {}
     local function skip(a, b)
         local an, bn = a.name, b.name
-        if an == "titleBar" and (bn == "close") then
-            return true
-        end
-        if bn == "titleBar" and (an == "close") then
-            return true
-        end
         -- "Look" is the row title; Size and Opacity sit on that same line.
         if an == "lookHeader" and (bn == "sizeHead" or bn == "alphaHead") then
             return true
@@ -727,12 +699,20 @@ function L.FlashPanelIssues(count, procCount)
     if type(stayLabel) == "string" and #stayLabel * 7 > (r.stayUntilUsed.w - 28) + 0.5 then
         issues[#issues + 1] = "clip stayUntilUsed"
     end
-    local oocLabel = r.showBoxesOoc and r.showBoxesOoc.label
-    if type(oocLabel) == "string" and #oocLabel * 7 > (r.showBoxesOoc.w - 28) + 0.5 then
-        issues[#issues + 1] = "clip showBoxesOoc"
-    end
     if type(r.preview.label) == "string" and #r.preview.label * 7 > r.preview.w + 0.5 then
         issues[#issues + 1] = "clip preview"
+    end
+    if type(r.savePreview.label) == "string" and #r.savePreview.label * 7 > r.savePreview.w + 0.5 then
+        issues[#issues + 1] = "clip savePreview"
+    end
+    if type(r.cancelPreview.label) == "string" and #r.cancelPreview.label * 7 > r.cancelPreview.w + 0.5 then
+        issues[#issues + 1] = "clip cancelPreview"
+    end
+    if type(r.resetLook.label) == "string" and #r.resetLook.label * 7 > r.resetLook.w + 0.5 then
+        issues[#issues + 1] = "clip resetLook"
+    end
+    if type(r.test.label) == "string" and #r.test.label * 7 > r.test.w + 0.5 then
+        issues[#issues + 1] = "clip test"
     end
     for i = 1, #(r.soundBtns or {}) do
         local btn = r.soundBtns[i]
@@ -752,11 +732,15 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(btn.name)
         end
     end
-    -- Longest paladin name: "Blessing of Protection" (23 characters).
+    -- Longest paladin names: "Blessing of Protection" (23) and
+    -- "Divine Intervention" (20). Both must fit at 7 px per character.
     for i = 1, #(r.rows or {}) do
         local row = r.rows[i]
         if row.w < 23 * 7 - 0.5 then
             issues[#issues + 1] = "clip " .. tostring(row.name)
+        end
+        if row.w < 20 * 7 - 0.5 then
+            issues[#issues + 1] = "clip divine " .. tostring(row.name)
         end
     end
     for i = 1, #(r.lookRows or {}) do
@@ -766,10 +750,12 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(lab.name)
         end
     end
-    -- 0.6.19: four Look rows, the extra checkbox, 18 px spell names, and a
-    -- 36 px help box. 16 spells and 3 procs stay under 820.
-    if r.window.h > 820 then
+    -- 0.7.0: Cooldowns tab content stays inside the 556 px tab height.
+    if r.window.h > (L.TAB_CONTENT_H or 556) then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)
+    end
+    if r.window.w ~= (L.TAB_CONTENT_W or 736) then
+        issues[#issues + 1] = "width " .. tostring(r.window.w)
     end
     return issues
 end
@@ -892,67 +878,102 @@ function L.TitleBar(frameSize, windowW)
     }
 end
 
--- Settings panel packing (fixed window). 0.3.0: a right-hand column lists every
--- /frf command; the left column keeps the 0.2.0 rows plus two new ones.
--- 0.4.0: one more row (Pinned frames... and Lock pinned frames); the window is
--- taller and wider so the longer command list fits.
--- 0.4.1 (Claude review of 0.4.0, item 1): the command list moves into its own
--- small window behind a "Slash commands..." chip on the pinned frames row, and
--- the help text uses the full width, so the window is 760x560 (0.4.0: 760x740;
--- UIParent is about 768 tall at UI scale 1.0). layout_qc asserts height <= 600.
+-- 0.7.0: one opaque 760 x 620 tabbed options window. SETTINGS_H_MAX is raised
+-- from 600 to 620 on purpose so the six tabs and 556 px content fit.
 L.SETTINGS_W = 760
-L.SETTINGS_H = 586
-L.SETTINGS_H_MAX = 600
+L.SETTINGS_H = 620
+L.SETTINGS_H_MAX = 620
+L.OPTIONS_TABS = {
+    { key = "home", label = "Home" },
+    { key = "cooldowns", label = "Cooldowns" },
+    { key = "boss", label = "Boss" },
+    { key = "debuffs", label = "Debuffs" },
+    { key = "range", label = "Range" },
+    { key = "raid", label = "Raid Frames" },
+}
+
+function L.OptionsTabOk(key)
+    if type(key) ~= "string" then
+        return false
+    end
+    for i = 1, #L.OPTIONS_TABS do
+        if L.OPTIONS_TABS[i].key == key then
+            return true
+        end
+    end
+    return false
+end
 
 function L.SettingsRects()
     local w, h = L.SETTINGS_W, L.SETTINGS_H
+    local tabs = {}
+    local tabW = 120
+    local tabGap = 4
+    local tabX = 12
+    for i = 1, #L.OPTIONS_TABS do
+        tabs[i] = {
+            name = "tab-" .. L.OPTIONS_TABS[i].key,
+            key = L.OPTIONS_TABS[i].key,
+            x = tabX + (i - 1) * (tabW + tabGap),
+            y = 32,
+            w = tabW,
+            h = 26,
+            label = L.OPTIONS_TABS[i].label,
+        }
+    end
     return {
         window = { name = "settings", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "settingsTitleBar", x = 0, y = 0, w = w, h = 28 },
         title = { name = "settingsTitle", x = 16, y = 4, w = 260, h = 20 },
         slash = { name = "settingsSlash", x = 300, y = 6, w = w - 300 - 48, h = 16, label = "Opens with: /frf options" },
         close = { name = "settingsClose", x = w - 36, y = 6, w = 22, h = 18 },
-        sizeLabel = { name = "sizeLabel", x = 20, y = 42, w = 200, h = 20, label = "Frame size" },
-        compact = { name = "sizeCompact", x = 20, y = 66, w = 88, h = 26, label = "Compact" },
-        normal = { name = "sizeNormal", x = 116, y = 66, w = 88, h = 26, label = "Normal" },
-        sizeHelp = { name = "sizeHelp", x = 20, y = 96, w = 720, h = 16, label = "Compact is the default. This is saved on this character." },
-        orderLabel = { name = "orderLabel", x = 20, y = 122, w = 200, h = 20, label = "Order" },
-        raidOrder = { name = "orderRaid", x = 20, y = 146, w = 120, h = 26, label = "Raid order" },
-        byClass = { name = "orderClass", x = 148, y = 146, w = 100, h = 26, label = "By class" },
-        orderHelp = { name = "orderHelp", x = 20, y = 176, w = 720, h = 16, label = "By class groups squares into class blocks. The layout changes when you leave combat. This is saved on this character." },
-        healthLabel = { name = "healthLabel", x = 20, y = 202, w = 200, h = 20, label = "Health text" },
-        percent = { name = "healthPercent", x = 20, y = 226, w = 88, h = 26, label = "Percent" },
-        deficit = { name = "healthDeficit", x = 116, y = 226, w = 88, h = 26, label = "Deficit" },
-        onlyDispel = { name = "onlyDispel", x = 20, y = 264, w = 380, h = 26, label = "Show only dispellable debuffs" },
-        spellBar = { name = "spellBar", x = 20, y = 296, w = 380, h = 26, label = "Spell buttons under each square (paladin)" },
-        split = { name = "split", x = 20, y = 328, w = 270, h = 26, label = "Split groups (drag each group anywhere)" },
-        splitReset = { name = "splitReset", x = 296, y = 328, w = 104, h = 26, label = "Reset places" },
-        flash = { name = "flash", x = 20, y = 366, w = 160, h = 26, label = "Cooldown flash..." },
-        -- 0.6.12: master switch, right of "Show only dispellable debuffs", above Boss cast flash.
-        -- Text width is w - 28. "Cooldown alerts (also with frames hidden)" is 41
-        -- characters; at 7 px each that is 287, inside 304.
-        flashOn = { name = "flashOn", x = 408, y = 264, w = 332, h = 26, label = "Cooldown alerts (also with frames hidden)" },
-        picker = { name = "picker", x = 188, y = 366, w = 212, h = 26, label = "Per-player buttons..." },
-        cleanseOnly = { name = "cleanseOnly", x = 20, y = 404, w = 380, h = 26, label = "Only Cleanse when a debuff it removes is on a player" },
-        pins = { name = "pins", x = 20, y = 442, w = 160, h = 26, label = "Pinned frames..." },
-        pinLock = { name = "pinLock", x = 188, y = 442, w = 212, h = 26, label = "Lock pinned frames" },
-        -- 0.4.1: opens the Slash commands window.
-        cmdChip = { name = "cmdChip", x = 408, y = 442, w = 150, h = 26, label = "Slash commands..." },
-        -- 0.5.0: Ret rotation helper (right column, free since 0.4.1).
-        retOn = { name = "retOn", x = 408, y = 366, w = 332, h = 26, label = "Ret rotation bar (click-to-cast grid)" },
-        retChip = { name = "retChip", x = 408, y = 404, w = 180, h = 26, label = "Ret rotation helper..." },
-        -- 0.6.0: boss cast flash (right column, free since 0.4.1).
-        bossOn = { name = "bossOn", x = 408, y = 296, w = 332, h = 26, label = "Boss cast flash (boss abilities)" },
-        bossChip = { name = "bossChip", x = 408, y = 328, w = 180, h = 26, label = "Boss alerts..." },
-        -- 0.6.15: opens the Range checks window (right of Ret rotation helper...).
-        rangeChip = { name = "rangeChip", x = 596, y = 404, w = 144, h = 26, label = "Range checks..." },
-        -- 0.6.20: opens the Raid Debuff Focus window.
-        debuffChip = { name = "debuffChip", x = 596, y = 328, w = 144, h = 26, label = "Raid debuffs..." },
-        -- 0.5.0: Pinned only, under the help text (the window grows to 586).
-        pinnedOnly = { name = "pinnedOnly", x = 20, y = 548, w = 380, h = 26, label = "Pinned only (hide full raid)" },
-        -- 0.6.22: optional hide of Status Bar 1 / Honor inside battlegrounds.
-        hideBgHonorBar = { name = "hideBgHonorBar", x = 408, y = 548, w = 332, h = 26, label = "Hide BG Honor bar" },
-        clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
+        tabs = tabs,
+        content = { name = "settingsContent", x = 12, y = 60, w = L.TAB_CONTENT_W, h = 556 },
+        -- Home tab (coords relative to the content frame).
+        homeFlash = { name = "homeFlash", x = 8, y = 12, w = 520, h = 26, label = "Cooldown & Proc alerts" },
+        homeFlashSettings = { name = "homeFlashSettings", x = 540, y = 12, w = 100, h = 26, label = "Settings" },
+        homeBoss = { name = "homeBoss", x = 8, y = 44, w = 520, h = 26, label = "Boss & Dungeon Callouts" },
+        homeBossSettings = { name = "homeBossSettings", x = 540, y = 44, w = 100, h = 26, label = "Settings" },
+        homeDebuff = { name = "homeDebuff", x = 8, y = 76, w = 520, h = 26, label = "Raid Debuff Focus" },
+        homeDebuffSettings = { name = "homeDebuffSettings", x = 540, y = 76, w = 100, h = 26, label = "Settings" },
+        homeRange = { name = "homeRange", x = 8, y = 108, w = 520, h = 26, label = "8-yard Range" },
+        homeRangeSettings = { name = "homeRangeSettings", x = 540, y = 108, w = 100, h = 26, label = "Settings" },
+        hideBgHonorBar = { name = "hideBgHonorBar", x = 8, y = 140, w = 520, h = 26, label = "Hide PvP Honor bar" },
+        showBoxesOoc = { name = "showBoxesOoc", x = 8, y = 184, w = 640, h = 26, label = "Show alert boxes out of combat" },
+        moveHud = { name = "moveHud", x = 8, y = 228, w = 150, h = 26, label = "Move HUD boxes" },
+        testAlerts = { name = "testAlerts", x = 166, y = 228, w = 120, h = 26, label = "Test alerts" },
+        resetLook = { name = "resetLook", x = 294, y = 228, w = 140, h = 26, label = "Reset alert look" },
+        cmdChip = { name = "cmdChip", x = 442, y = 228, w = 150, h = 26, label = "Slash commands..." },
+    }
+end
+
+function L.RaidFramesTabRects()
+    return {
+        showFrames = { name = "showFrames", x = 8, y = 8, w = 360, h = 26, label = "Show FRF raid frames" },
+        showFramesNote = { name = "showFramesNote", x = 8, y = 36, w = 720, h = 16, label = "The remaining settings only apply when using FRF's own raid grid." },
+        sizeLabel = { name = "sizeLabel", x = 8, y = 56, w = 200, h = 20, label = "Frame size" },
+        compact = { name = "sizeCompact", x = 8, y = 78, w = 88, h = 26, label = "Compact" },
+        normal = { name = "sizeNormal", x = 104, y = 78, w = 88, h = 26, label = "Normal" },
+        sizeHelp = { name = "sizeHelp", x = 8, y = 108, w = 720, h = 16, label = "Compact is the default. This is saved on this character." },
+        orderLabel = { name = "orderLabel", x = 8, y = 128, w = 200, h = 20, label = "Order" },
+        raidOrder = { name = "orderRaid", x = 8, y = 150, w = 120, h = 26, label = "Raid order" },
+        byClass = { name = "orderClass", x = 136, y = 150, w = 100, h = 26, label = "By class" },
+        orderHelp = { name = "orderHelp", x = 8, y = 180, w = 720, h = 16, label = "By class groups squares into class blocks. The layout changes when you leave combat. This is saved on this character." },
+        healthLabel = { name = "healthLabel", x = 8, y = 200, w = 200, h = 20, label = "Health text" },
+        percent = { name = "healthPercent", x = 8, y = 222, w = 88, h = 26, label = "Percent" },
+        deficit = { name = "healthDeficit", x = 104, y = 222, w = 88, h = 26, label = "Deficit" },
+        onlyDispel = { name = "onlyDispel", x = 8, y = 254, w = 380, h = 26, label = "Show only dispellable debuffs" },
+        spellBar = { name = "spellBar", x = 8, y = 282, w = 380, h = 26, label = "Spell buttons under each square (paladin)" },
+        split = { name = "split", x = 8, y = 310, w = 270, h = 26, label = "Split groups (drag each group anywhere)" },
+        splitReset = { name = "splitReset", x = 284, y = 310, w = 104, h = 26, label = "Reset places" },
+        picker = { name = "picker", x = 8, y = 340, w = 212, h = 26, label = "Per-player buttons..." },
+        cleanseOnly = { name = "cleanseOnly", x = 8, y = 368, w = 420, h = 26, label = "Only Cleanse when a debuff it removes is on a player" },
+        pins = { name = "pins", x = 8, y = 396, w = 160, h = 26, label = "Pinned frames..." },
+        pinLock = { name = "pinLock", x = 176, y = 396, w = 212, h = 26, label = "Lock pinned frames" },
+        retOn = { name = "retOn", x = 8, y = 424, w = 360, h = 26, label = "Ret rotation bar (click-to-cast grid)" },
+        retChip = { name = "retChip", x = 376, y = 424, w = 180, h = 26, label = "Ret rotation helper..." },
+        pinnedOnly = { name = "pinnedOnly", x = 8, y = 452, w = 380, h = 26, label = "Pinned only (hide full raid)" },
+        clickHelp = { name = "clickHelp", x = 8, y = 482, w = 720, h = 70, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
     }
 end
 
@@ -964,7 +985,7 @@ end
 -- 0.6.15 adds 2 range rows; at 18 (gap 4) the 29 rows keep the window at 598.
 -- 0.6.22 adds /frf honorbar. Keep 18 px rows and fit 31 rows under 620 by
 -- tightening the title gap, the gap above the help line, and the bottom pad.
-L.CMD_ROW_H = 18
+L.CMD_ROW_H = 17
 
 function L.SlashWindowRects(n)
     n = n or #L.COMMANDS
@@ -993,7 +1014,7 @@ end
 -- Every /frf command, shown in the options window (and checked against the
 -- slash handler by the sim). { command, what it does }.
 L.COMMANDS = {
-    { "/frf options", "this window" },
+    { "/frf options", "this window (Home or last tab)" },
     { "/frf on, off, toggle", "show or hide the frames" },
     { "/frf compact, normal", "square size" },
     { "/frf order, class", "raid order or by class" },
@@ -1007,55 +1028,54 @@ L.COMMANDS = {
     { "/frf pins lock, unlock, reset", "lock pinned frames, or move them all back" },
     { "/frf pins size 50-200", "pinned frame size in percent" },
     { "/frf pins buttons [name]", "spell buttons on one pinned frame" },
-    { "/frf flash", "cooldown window; drag any alert at any time" },
+    { "/frf flash", "Cooldowns tab; drag any alert at any time" },
     { "/frf flash on, off", "on or off even with the frames hidden" },
     { "/frf alerts move, reset, test", "alert look, preview, reset places" },
+    { "/frf move", "Move HUD boxes; drag any shown box, then Done moving" },
     { "/frf ret", "Ret rotation helper window (all its settings)" },
     { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
     { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
     { "/frf ret size 32-64, sound, log", "Ret button size, alert sound on/off, readings" },
-    { "/frf boss", "Boss alerts window (casts, emotes, debuffs)" },
+    { "/frf boss", "Boss tab (casts, emotes, debuffs)" },
     { "/frf boss on, off, test", "cast flash on or off; testemote; announceemotes on|off" },
     { "/frf boss unlock, lock, style", "resize grips; drag alerts anytime; style" },
     { "/frf boss trash, debuffs", "trash, debuffs, emotes: on or off (each off by default)" },
     { "/frf pinned, pinned on, off", "Pinned only: hide the full raid, keep the pinned frames" },
-    { "/frf range, range options", "every range reading in chat; Range checks window" },
-    { "/frf debuffs", "Raid Debuff Focus window (off by default)" },
+    { "/frf range, range options", "every range reading in chat; Range tab" },
+    { "/frf debuffs", "Debuffs tab (off by default)" },
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
     { "/frf honorbar on, off", "hide Honor bar in battlegrounds and arenas (default off)" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
 
--- 0.6.15: the Range checks window (opened by "Range checks..." in options or
--- /frf range options). Six check rows, three warning chips, lock and reset.
+-- 0.7.0: Range tab content. The "Drag anytime" chip is gone; the indicator
+-- is always movable. Marks draw only on FRF squares and pinned squares.
 function L.RangeRects()
-    local w = 380
-    local rowW = w - 40
-    local y = 40
+    local w = L.TAB_CONTENT_W or 736
+    local rowW = 520
+    local y = 12
     local function row(name, label)
-        local r = { name = name, x = 20, y = y, w = rowW, h = 26, label = label }
+        local r = { name = name, x = 16, y = y, w = rowW, h = 26, label = label }
         y = y + 32
         return r
     end
     local t = {}
     t.window = { name = "window", x = 0, y = 0, w = w, h = 0 }
-    t.titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 }
-    t.title = { name = "title", x = 12, y = 4, w = 200, h = 20, label = "Range checks" }
-    t.close = { name = "close", x = w - 28, y = 2, w = 24, h = 24 }
     t.boss = row("boss", "Boss 8-yard indicator (target, boss1-5)")
     t.bands = row("bands", "Show bands 0-8, 8-13, 13+")
-    t.warnLabel = { name = "warnLabel", x = 20, y = y + 4, w = 50, h = 18, label = "Warn:" }
-    t.warnShow = { name = "warnShow", x = 76, y = y, w = 90, h = 26, label = "Just show" }
-    t.warnInside = { name = "warnInside", x = 172, y = y, w = 90, h = 26, label = "Inside 8" }
-    t.warnOutside = { name = "warnOutside", x = 268, y = y, w = 92, h = 26, label = "Outside 8" }
+    t.warnLabel = { name = "warnLabel", x = 16, y = y + 4, w = 50, h = 18, label = "Warn:" }
+    t.warnShow = { name = "warnShow", x = 72, y = y, w = 90, h = 26, label = "Just show" }
+    t.warnInside = { name = "warnInside", x = 168, y = y, w = 90, h = 26, label = "Inside 8" }
+    t.warnOutside = { name = "warnOutside", x = 264, y = y, w = 92, h = 26, label = "Outside 8" }
     y = y + 32
     t.sound = row("sound", "Sound when a warning starts")
     t.players = row("players", "Player 8-yard count (spread check)")
     t.marks = row("marks", "Mark players within 8 (needs the player count)")
-    t.lock = { name = "lock", x = 20, y = y + 4, w = 140, h = 26, label = "Drag anytime" }
-    t.reset = { name = "reset", x = 168, y = y + 4, w = 120, h = 26, label = "Reset place" }
+    t.marksNote = { name = "marksNote", x = 40, y = y - 4, w = 680, h = 16, label = "Draws only on FRF squares and pinned squares." }
+    y = y + 16
+    t.reset = { name = "reset", x = 16, y = y + 4, w = 120, h = 26, label = "Reset place" }
     y = y + 4 + 26 + 10
-    t.help = { name = "help", x = 20, y = y, w = rowW, h = 70, label = "Bands, not exact yards. Item ranges count the boss's size: with a big boss like Onyxia, inside 8 starts farther from her center. Player counts can show ? in combat in raids. /frf range prints every raw reading." }
+    t.help = { name = "help", x = 16, y = y, w = w - 32, h = 70, label = "Bands, not exact yards. Item ranges count the boss's size: with a big boss like Onyxia, inside 8 starts farther from her center. Player counts can show ? in combat in raids. /frf range prints every raw reading." }
     y = y + 70 + 12
     t.window.h = y
     return t
@@ -1064,8 +1084,8 @@ end
 function L.RangeRectList()
     local t = L.RangeRects()
     local list = {}
-    for _, k in ipairs({ "titleBar", "boss", "bands", "warnLabel", "warnShow", "warnInside", "warnOutside",
-        "sound", "players", "marks", "lock", "reset", "help" }) do
+    for _, k in ipairs({ "boss", "bands", "warnLabel", "warnShow", "warnInside", "warnOutside",
+        "sound", "players", "marks", "marksNote", "reset", "help" }) do
         list[#list + 1] = t[k]
     end
     return list, t.window.w, t.window.h
@@ -1107,27 +1127,17 @@ function L.PickerRects(n)
     }
 end
 
--- Icon menu (right-click on the minimap icon): rows of label + slash text.
+-- Icon menu (right-click on the minimap icon): 8 rows, labels <= 26 chars
+-- so nothing clips inside the 186 px label slot. Left-click still shows or
+-- hides the raid frames.
 L.MENU_ENTRIES = {
-    { key = "toggle", label = "Show or hide frames", slash = "/frf toggle" },
     { key = "options", label = "Options...", slash = "/frf options" },
-    { key = "picker", label = "Per-player spell buttons...", slash = "/frf buttons" },
-    -- 0.3.2: whole spell button strip on/off (Holy vs Ret/Prot). Label shows the state.
-    { key = "spells", label = "Spell buttons: on", slash = "/frf spells on, off, toggle" },
-    -- 0.4.0: pinned frames.
-    { key = "pins", label = "Pinned frames...", slash = "/frf pins" },
-    { key = "pin", label = "Pin or unpin your target", slash = "/frf pin [name]" },
-    { key = "flash", label = "Cooldown flash, procs and alert look...", slash = "/frf flash" },
     { key = "flashOn", label = "Cooldown alerts: on", slash = "/frf flash on, off" },
-    { key = "move", label = "Preview look", slash = "/frf flash preview" },
-    { key = "reset", label = "Reset alert look", slash = "/frf alerts reset" },
-    { key = "test", label = "Test alerts", slash = "/frf alerts test" },
-    -- 0.5.0: Ret rotation helper. Label shows the state.
-    { key = "ret", label = "Ret rotation bar: off", slash = "/frf ret on, off, toggle" },
-    { key = "retPanel", label = "Ret rotation helper...", slash = "/frf ret" },
-    -- 0.5.0: Pinned only. Label shows the state.
-    { key = "pinnedOnly", label = "Pinned only: off", slash = "/frf pinned, pinned on, off" },
-    -- 0.6.6: the two floating Raid / Pins buttons (hidden by default).
+    { key = "bossOn", label = "Boss callouts: on", slash = "/frf boss on, off" },
+    { key = "debuffOn", label = "Raid Debuff Focus: on", slash = "/frf debuffs on, off" },
+    { key = "rangeOn", label = "Range checks: on", slash = "/frf range boss, players" },
+    { key = "honorOn", label = "Hide PvP Honor bar: on", slash = "/frf honorbar" },
+    { key = "moveHud", label = "Move HUD boxes", slash = "/frf move" },
     { key = "secureButtons", label = "Raid / Pins buttons: off", slash = "/frf pinned buttons" },
 }
 

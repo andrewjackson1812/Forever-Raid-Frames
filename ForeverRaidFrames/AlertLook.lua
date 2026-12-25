@@ -86,6 +86,16 @@ local function FrameFor(kind)
     return F.EnsureProcFrame and F.EnsureProcFrame()
 end
 
+-- Preview boxes sit above the DIALOG options window so they stay clickable.
+local function SetPreviewStrata(strata)
+    for _, kind in ipairs(F.ALERT_KINDS) do
+        local frame = FrameFor(kind)
+        if frame and frame.SetFrameStrata then
+            frame:SetFrameStrata(strata)
+        end
+    end
+end
+
 -- Put size and place on the frame; returns the opacity to use (0.2 .. 1).
 -- The countdown holder keeps its own saved place (look.countdownPos), so this
 -- only applies scale for that kind.
@@ -409,6 +419,7 @@ function F.OpenAlertPreview()
     if F.ShowPreviewCountdowns then
         F.ShowPreviewCountdowns()
     end
+    SetPreviewStrata("FULLSCREEN_DIALOG")
     if F.RefreshFlashPanel then
         F.RefreshFlashPanel()
     end
@@ -426,6 +437,7 @@ local function ClosePreviewFrames()
     F.alertPreview = false
     F.previewDraft = nil
     F.procShown = nil
+    SetPreviewStrata("HIGH")
     if F.RefreshFlashPanel then
         F.RefreshFlashPanel()
     end

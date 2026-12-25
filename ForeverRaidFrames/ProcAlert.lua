@@ -11,6 +11,7 @@ local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
 -- Matched by buff name (Forever's own spell ids are not confirmed).
+-- L.TAB_CONTENT_H = 556 fits 1 proc on the Cooldowns tab; adding a second proc requires adjusting the Cooldowns tab layout first.
 F.PROC_WATCH = {
     PALADIN = {
         { key = "infusion", name = "Infusion of Light", on = true },

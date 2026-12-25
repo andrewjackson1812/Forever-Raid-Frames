@@ -1,6 +1,6 @@
--- ForeverRaidFrames 0.4.0 — the minimap icon's right-click menu.
--- Every window the addon has opens from here (and from its slash command, shown
--- beside each row). Our own insecure frame: it opens and works in combat.
+-- ForeverRaidFrames 0.7.0 — the minimap icon's right-click menu.
+-- Eight rows: Options, four HUD toggles, Hide PvP Honor bar, Move HUD boxes,
+-- and Raid / Pins buttons. Left-click on the icon still shows or hides the raid frames.
 -- Closes on a click anywhere else (GLOBAL_MOUSE_DOWN is registered only while it
 -- is shown), on Escape (UISpecialFrames), and when a row is used.
 
@@ -13,54 +13,14 @@ local NAME = "ForeverRaidFramesIconMenu"
 local menu, watcher
 local built = false
 
+local function StateLabel(prefix, on)
+    return prefix .. (on and "on" or "off")
+end
+
 local ACTIONS = {
-    toggle = function()
-        if F.ToggleWindow then
-            F.ToggleWindow()
-        end
-    end,
     options = function()
         if F.ToggleSettings then
             F.ToggleSettings()
-        end
-    end,
-    spells = function()
-        -- 0.3.2: toggle the whole strip. In combat the change is saved and queued
-        -- (F.SetSpellBar -> F.ApplySecure) and applied on PLAYER_REGEN_ENABLED.
-        local on = not (F.db and F.db.spellBar ~= false)
-        if F.InLockdown() then
-            print("Forever Raid Frames: spell buttons change when you leave combat.")
-        end
-        if F.SetSpellBar then
-            F.SetSpellBar(on)
-        end
-        print("Forever Raid Frames: spell buttons " .. (on and "on." or "off."))
-    end,
-    picker = function()
-        if F.OpenMemberPicker then
-            F.OpenMemberPicker()
-        end
-    end,
-    -- 0.4.0: pinned frames.
-    pins = function()
-        if F.OpenPinsPanel then
-            F.OpenPinsPanel()
-        end
-    end,
-    pin = function()
-        -- Pin or unpin your target (in combat: saved now, shown after combat).
-        if F.PinCommand then
-            local t = F.MemberName and F.MemberName("target") or nil
-            if t and F.IsPinned and F.IsPinned(t) then
-                F.PinCommand("unpin", nil)
-            else
-                F.PinCommand("pin", nil)
-            end
-        end
-    end,
-    flash = function()
-        if F.OpenFlashPanel then
-            F.OpenFlashPanel()
         end
     end,
     flashOn = function()
@@ -73,43 +33,47 @@ local ACTIONS = {
             F.SayFlashState(on)
         end
     end,
-    move = function()
-        if F.OpenFlashPanel then
-            F.OpenFlashPanel("preview")
-        elseif F.AlertsCommand then
-            F.AlertsCommand("move")
+    bossOn = function()
+        local on = not (F.BossOn and F.BossOn())
+        if F.SetBossEnabled then
+            F.SetBossEnabled(on)
         end
+        print("Forever Raid Frames: Boss callouts " .. (on and "on." or "off."))
     end,
-    reset = function()
-        if F.AlertsCommand then
-            F.AlertsCommand("reset")
+    debuffOn = function()
+        local on = not (F.RaidDebuffOn and F.RaidDebuffOn())
+        if F.SetRaidDebuffEnabled then
+            F.SetRaidDebuffEnabled(on)
         end
+        print("Forever Raid Frames: Raid Debuff Focus " .. (on and "on." or "off."))
     end,
-    test = function()
-        if F.AlertsCommand then
-            F.AlertsCommand("test")
+    rangeOn = function()
+        local on
+        if F.RangeToggleMaster then
+            on = F.RangeToggleMaster()
+        elseif F.RangeSet then
+            on = not (F.RangeOn and F.RangeOn())
+            F.RangeSet("boss", on)
+            F.RangeSet("players", false)
+        else
+            on = false
         end
+        print("Forever Raid Frames: Range checks " .. (on and "on." or "off."))
     end,
-    -- 0.5.0: Ret rotation helper.
-    ret = function()
-        if F.RetCommand then
-            F.RetCommand("toggle")
+    honorOn = function()
+        local on = not (F.HideBgHonorBarOn and F.HideBgHonorBarOn())
+        if F.SetHideBgHonorBar then
+            F.SetHideBgHonorBar(on)
         end
+        print("Forever Raid Frames: Hide PvP Honor bar " .. (on and "on." or "off."))
     end,
-    -- 0.5.0: Pinned only.
-    pinnedOnly = function()
-        if F.PinnedCommand then
-            F.PinnedCommand("")
-        end
-    end,
-    retPanel = function()
-        if F.OpenRetPanel then
-            F.OpenRetPanel()
+    moveHud = function()
+        if F.StartHudMove then
+            F.StartHudMove()
         end
     end,
     -- 0.6.6: show or hide the two floating Raid / Pins buttons (hidden by
-    -- default). Same path as /frf pinned buttons: in combat the change is saved
-    -- and applied when combat ends.
+    -- default). Same path as /frf pinned buttons.
     secureButtons = function()
         if F.ToggleSecureButtons then
             F.ToggleSecureButtons()
@@ -153,7 +117,6 @@ local function Build()
     bg:SetAllPoints()
     bg:SetColorTexture(0.07, 0.08, 0.11, 1)
     menu._frfBg = bg
-    -- the gold outline sits one sublevel under the dark fill, so only a 1 px rim shows
     local border = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
     border:SetPoint("TOPLEFT", menu, "TOPLEFT", -1, 1)
     border:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", 1, -1)
@@ -210,7 +173,6 @@ local function Build()
         menu:Hide()
     end)
     menu:SetScript("OnShow", function()
-        -- pcall: an unknown event name must never break the menu's OnShow.
         pcall(watcher.RegisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
     end)
     menu:SetScript("OnHide", function()
@@ -235,22 +197,21 @@ function F.ToggleIconMenu()
     end
     for i = 1, #menu.rows do
         local row = menu.rows[i]
-        if row._key == "spells" and row.label then
-            local on = not (F.db and F.db.spellBar == false)
-            row.label:SetText("Spell buttons: " .. (on and "on" or "off"))
-        elseif row._key == "pinnedOnly" and row.label then
-            local on = F.PinnedOnly and F.PinnedOnly() or false
-            row.label:SetText("Pinned only: " .. (on and "on" or "off"))
-        elseif row._key == "flashOn" and row.label then
+        if row._key == "flashOn" and row.label then
             local fdb = F.FlashDB and F.FlashDB()
             local on = fdb and fdb.enabled == true
-            row.label:SetText("Cooldown alerts: " .. (on and "on" or "off"))
+            row.label:SetText(StateLabel("Cooldown alerts: ", on))
+        elseif row._key == "bossOn" and row.label then
+            row.label:SetText(StateLabel("Boss callouts: ", F.BossOn and F.BossOn()))
+        elseif row._key == "debuffOn" and row.label then
+            row.label:SetText(StateLabel("Raid Debuff Focus: ", F.RaidDebuffOn and F.RaidDebuffOn()))
+        elseif row._key == "rangeOn" and row.label then
+            row.label:SetText(StateLabel("Range checks: ", F.RangeOn and F.RangeOn()))
+        elseif row._key == "honorOn" and row.label then
+            row.label:SetText(StateLabel("Hide PvP Honor bar: ", F.HideBgHonorBarOn and F.HideBgHonorBarOn()))
         elseif row._key == "secureButtons" and row.label then
             local on = F.SecureButtonsShown and F.SecureButtonsShown() or false
             row.label:SetText("Raid / Pins buttons: " .. (on and "on" or "off"))
-        elseif row._key == "ret" and row.label then
-            local on = F.RetOn and F.RetOn() or false
-            row.label:SetText("Ret rotation bar: " .. (on and "on" or "off"))
         end
     end
     menu:Show()

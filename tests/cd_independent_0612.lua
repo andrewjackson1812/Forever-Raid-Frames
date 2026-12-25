@@ -149,18 +149,19 @@ check(#issues == 0, "boss layout still has zero issues, got " .. tostring(#issue
 
 -- Options checkbox sits inside the window and clear of the other controls.
 local settings = L.SettingsRects()
-local flashOn = settings.flashOn
+local flashOn = settings.homeFlash
 local function overlaps(a, b)
     return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
         or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
 end
 local settingsIssues = {}
-if flashOn.x < -0.5 or flashOn.y < -0.5 or flashOn.x + flashOn.w > settings.window.w + 0.5
-    or flashOn.y + flashOn.h > settings.window.h + 0.5 then
+if flashOn.x < -0.5 or flashOn.y < -0.5 or flashOn.x + flashOn.w > settings.content.w + 0.5
+    or flashOn.y + flashOn.h > settings.content.h + 0.5 then
     settingsIssues[#settingsIssues + 1] = "outside"
 end
-for _, rect in pairs(settings) do
-    if type(rect) == "table" and rect ~= flashOn and rect ~= settings.window and type(rect.x) == "number" and type(rect.w) == "number" then
+for k, rect in pairs(settings) do
+    if type(rect) == "table" and rect ~= flashOn and type(rect.x) == "number" and type(rect.w) == "number"
+        and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" and k ~= "content" then
         if overlaps(flashOn, rect) then
             settingsIssues[#settingsIssues + 1] = "overlap " .. tostring(rect.name)
         end
@@ -172,10 +173,10 @@ if #settingsIssues > 0 then
     end
 end
 check(#settingsIssues == 0, "options checkbox overlaps nothing, got " .. tostring(#settingsIssues))
-local flashLabel = settings.flashOn.label
-check(flashLabel == "Cooldown alerts (also with frames hidden)", "options checkbox label")
-check(settings.flashOn.x == 408 and settings.flashOn.y == 264, "checkbox sits right of dispellable debuffs")
-check(#flashLabel * 7 <= (settings.flashOn.w - 28) + 0.5, "label fits at 7 px per character, width " .. tostring(settings.flashOn.w - 28))
+local flashLabel = settings.homeFlash.label
+check(flashLabel == "Cooldown & Proc alerts", "options checkbox label")
+check(settings.homeFlash.x == 8 and settings.homeFlash.y == 12, "checkbox sits on the Home tab")
+check(#flashLabel * 7 <= (settings.homeFlash.w - 28) + 0.5, "label fits at 7 px per character, width " .. tostring(settings.homeFlash.w - 28))
 
 local menuHas = false
 for i = 1, #L.MENU_ENTRIES do

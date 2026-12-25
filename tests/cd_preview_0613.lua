@@ -100,7 +100,7 @@ end
 
 local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua",
-    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "IconMenu.lua",
+    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "IconMenu.lua", "Settings.lua",
 }
 for i = 1, #order do
     local path = ADDON .. "/" .. order[i]
@@ -214,14 +214,12 @@ F.ToggleIconMenu()
 local menu = F.iconMenu
 local moveRow
 for i = 1, #(menu.rows or {}) do
-    if menu.rows[i]._key == "move" then
+    if menu.rows[i]._key == "moveHud" then
         moveRow = menu.rows[i]
     end
 end
-check(moveRow ~= nil, "the icon menu has Preview and move")
-moveRow:GetScript("OnClick")(moveRow)
-check(F.alertPreview == true, "the icon menu opens the preview")
-check(panel:IsShown() == true, "the icon menu opens the flash panel")
+check(moveRow ~= nil, "the icon menu has Move HUD boxes")
+check(#L.MENU_ENTRIES == 8, "minimap menu has 8 rows")
 F.CancelAlertPreview()
 F.flashCount = 0
 F.AlertsCommand("test")

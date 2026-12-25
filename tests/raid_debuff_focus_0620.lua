@@ -258,7 +258,7 @@ local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local RD = _G.ForeverRaidFrames_RaidDebuffData
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.6.22", "version is 0.6.22")
+check(F.VERSION == "0.7.0", "version is 0.7.0")
 check(RD ~= nil, "RaidDebuffData loaded")
 
 -- Layout lint: 0 overlaps, 0 clipping, every raid tab.
@@ -284,12 +284,12 @@ for i = 1, 9 do
         "curated debuffs for " .. RD.RAIDS[i].key)
 end
 local rects = RD.PanelRects()
-check(rects.enable.label == "Enable Raid Debuff Focus window", "enable label")
-check(rects.showOoc.label == "Show box out of combat", "show box out of combat label")
+check(rects.enable == nil, "Debuffs tab has no duplicate master switch")
+check(rects.showOoc == nil, "Debuffs tab has no duplicate out-of-combat checkbox")
 check(rects.customAdd.label == "+ Add to Raid", "add to raid label")
 check(rects.reset.label == "Reset window place", "reset window place label")
 check(rects.note.label:find("HARMFUL|RAID_IN_COMBAT", 1, true) ~= nil, "secret-value fallback note")
-check(L.SettingsRects().debuffChip ~= nil, "options window has Raid debuffs chip")
+check(L.SettingsRects().homeDebuff ~= nil, "Home tab has Raid Debuff Focus")
 local foundCmd = false
 for i = 1, #L.COMMANDS do
     if L.COMMANDS[i][1] == "/frf debuffs" then
@@ -348,8 +348,8 @@ F.SetRaidDebuffMaxRows(5)
 F.OpenRaidDebuffPanel()
 local panel = _G.ForeverRaidFramesRaidDebuffPanel
 check(panel and panel:IsShown() == true, "/frf debuffs panel opens")
-check(_G.ForeverRaidFramesRaidDebuffPanelEnable ~= nil, "enable checkbox exists")
-check(_G.ForeverRaidFramesRaidDebuffPanelShowOoc ~= nil, "show box out of combat checkbox exists")
+check(_G.ForeverRaidFramesRaidDebuffPanelEnable == nil, "Debuffs tab has no duplicate enable checkbox")
+check(_G.ForeverRaidFramesRaidDebuffPanelShowOoc == nil, "Debuffs tab has no duplicate OOC checkbox")
 check(_G.ForeverRaidFramesRaidDebuffPanelTab1 ~= nil, "first raid tab exists")
 check(_G.ForeverRaidFramesRaidDebuffPanelTab1.label:GetText() == "Hyjal Summit", "first tab is Hyjal Summit")
 check(_G.ForeverRaidFramesRaidDebuffPanelTab9.label:GetText() == "Naxx", "ninth tab is Naxx")
@@ -399,28 +399,21 @@ _G.ForeverRaidFramesRaidDebuffPanelRowsMinus:GetScript("OnClick")()
 check(F.RaidDebuffDB().scale == 1.0, "panel - lowers window scale")
 check(F.RaidDebuffDB().maxRows == 5, "panel - lowers max rows")
 
--- showBoxesOoc sync across /frf flash, /frf boss, and /frf debuffs.
-F.OpenFlashPanel()
-F.OpenBossPanel()
+-- showBoxesOoc lives on the Home tab only.
+F.OpenOptionsTab("home")
 F.SetFlashShowBoxesOoc(false)
-F.RefreshRaidDebuffPanel()
+F.RefreshSettings()
 check(F.FlashShowBoxesOoc() == false, "showBoxesOoc starts off")
-_G.ForeverRaidFramesRaidDebuffPanelShowOoc:GetScript("OnClick")(_G.ForeverRaidFramesRaidDebuffPanelShowOoc)
-check(F.FlashShowBoxesOoc() == true, "debuffs checkbox turns showBoxesOoc on")
-check(_G.ForeverRaidFramesFlashOoc.check:GetText() == "X", "flash checkbox syncs on from debuffs")
-check(_G.ForeverRaidFramesBossPanelShowBoxesOoc.check:GetText() == "X", "boss checkbox syncs on from debuffs")
-_G.ForeverRaidFramesFlashOoc:GetScript("OnClick")(_G.ForeverRaidFramesFlashOoc)
-check(F.FlashShowBoxesOoc() == false, "flash checkbox turns showBoxesOoc off")
-F.RefreshRaidDebuffPanel()
-check(_G.ForeverRaidFramesRaidDebuffPanelShowOoc.check:GetText() == "", "debuffs checkbox syncs off from flash")
-_G.ForeverRaidFramesBossPanelShowBoxesOoc:GetScript("OnClick")(_G.ForeverRaidFramesBossPanelShowBoxesOoc)
-check(F.FlashShowBoxesOoc() == true, "boss checkbox turns showBoxesOoc on")
-F.RefreshRaidDebuffPanel()
-check(_G.ForeverRaidFramesRaidDebuffPanelShowOoc.check:GetText() == "X", "debuffs checkbox syncs on from boss")
+_G.ForeverRaidFramesHomeOoc:GetScript("OnClick")(_G.ForeverRaidFramesHomeOoc)
+check(F.FlashShowBoxesOoc() == true, "Home checkbox turns showBoxesOoc on")
+_G.ForeverRaidFramesHomeOoc:GetScript("OnClick")(_G.ForeverRaidFramesHomeOoc)
+check(F.FlashShowBoxesOoc() == false, "Home checkbox turns showBoxesOoc off")
+check(_G.ForeverRaidFramesRaidDebuffPanelShowOoc == nil, "Debuffs tab has no OOC checkbox")
 
 -- OOC placeholder, drag-save, reset, combat swap.
 F.SetRaidDebuffEnabled(true)
 F.SetRaidDebuffRaid("hyjal")
+F.SetFlashShowBoxesOoc(true)
 F.RefreshOocBoxes()
 local focus = _G.ForeverRaidFramesRaidDebuffFocus
 check(focus and focus:IsShown() == true, "OOC placeholder shows when showBoxesOoc is on")
@@ -740,7 +733,7 @@ _G.SlashCmdList.FOREVERRAIDFRAMES("debuffs")
 check(panel:IsShown() == true, "/frf debuffs opens the panel")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.6.22", 1, true) ~= nil, "TOC version 0.6.22")
+check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
 check(toc:find("RaidDebuffData.lua", 1, true) ~= nil, "TOC loads RaidDebuffData.lua")
 check(toc:find("RaidDebuffFocus.lua", 1, true) ~= nil, "TOC loads RaidDebuffFocus.lua")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "TOC Interface 16001")

@@ -158,7 +158,7 @@ _G.C_ChatInfo = {
     end,
 }
 
-local order = { "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "BossAlert.lua" }
+local order = { "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "Core.lua", "BossAlert.lua", "Settings.lua" }
 for i = 1, #order do
     local path = ADDON .. "/" .. order[i]
     local fn, err = loadfile(path)

@@ -541,71 +541,64 @@ function BP.StatusWorst()
         announceHeld = ann, debuffs = true, debuffHeld = longest, emotes = true })
 end
 
--- Boss alerts window (600 x 660). Rows top to bottom; see layout_qc.
--- 0.6.11 adds the Boss emotes row and one extra note line. The note wraps.
--- 0.6.19 adds Show boxes out of combat under the emote row.
-BP.PANEL_W = 600
-BP.PANEL_H = 660
+-- 0.7.0: Boss tab content (736 x 550). Home owns the master switch and the
+-- shared out-of-combat box. Rows top to bottom; see layout_qc.
+BP.PANEL_W = 736
+BP.PANEL_H = 556
 function BP.PanelRects()
     local w = BP.PANEL_W
     local r = {
         window = { name = "window", x = 0, y = 0, w = w, h = BP.PANEL_H },
-        titleBar = { name = "titleBar", x = 0, y = 0, w = w - 40, h = 28 },
-        close = { name = "close", x = w - 34, y = 4, w = 24, h = 20 },
-        enable = { name = "enable", x = 16, y = 38, w = 300, h = 24, label = "Enable boss cast flash" },
-        trash = { name = "trash", x = 336, y = 38, w = 248, h = 24, label = "Trash casts (Target/Focus)" },
-        watchLabel = { name = "watchLabel", x = 16, y = 70, w = 76, h = 24, label = "Watch:" },
-        styleLabel = { name = "styleLabel", x = 16, y = 102, w = 76, h = 26, label = "Style:" },
-        scaleLabel = { name = "scaleLabel", x = 16, y = 138, w = 76, h = 20, label = "Size" },
-        scale = { name = "scale", x = 96, y = 140, w = 300, h = 16 },
-        scaleValue = { name = "scaleValue", x = 408, y = 138, w = 176, h = 20 },
-        opacityLabel = { name = "opacityLabel", x = 16, y = 168, w = 76, h = 20, label = "Opacity" },
-        opacity = { name = "opacity", x = 96, y = 170, w = 300, h = 16 },
-        opacityValue = { name = "opacityValue", x = 408, y = 168, w = 176, h = 20 },
-        durationLabel = { name = "durationLabel", x = 16, y = 198, w = 76, h = 20, label = "Flash" },
-        duration = { name = "duration", x = 96, y = 200, w = 300, h = 16 },
-        durationValue = { name = "durationValue", x = 408, y = 198, w = 176, h = 20 },
-        colorLabel = { name = "colorLabel", x = 16, y = 230, w = 76, h = 24, label = "Color:" },
-        custom = { name = "custom", x = 272, y = 230, w = 130, h = 24, label = "Custom color..." },
-        pulse = { name = "pulse", x = 412, y = 230, w = 82, h = 24, label = "Pulse" },
-        sound = { name = "sound", x = 500, y = 230, w = 84, h = 24, label = "Sound" },
-        unlock = { name = "unlock", x = 16, y = 266, w = 200, h = 26, label = "Resize" },
-        test = { name = "test", x = 224, y = 266, w = 120, h = 26, label = "Test Flash" },
-        reset = { name = "reset", x = 352, y = 266, w = 120, h = 26, label = "Reset" },
-        unlockHelp = { name = "unlockHelp", x = 16, y = 298, w = 568, h = 16, label = BP.UNLOCK_HELP },
-        announceLabel = { name = "announceLabel", x = 16, y = 326, w = 76, h = 26, label = "Announce:" },
-        announceTrash = { name = "announceTrash", x = 450, y = 327, w = 134, h = 24, label = "Announce trash" },
-        textLabel = { name = "textLabel", x = 16, y = 362, w = 76, h = 24, label = "Message:" },
-        text = { name = "text", x = 96, y = 362, w = 488, h = 24 },
-        debuffsOn = { name = "debuffsOn", x = 16, y = 396, w = 146, h = 24, label = "Debuffs on me" },
-        testDebuff = { name = "testDebuff", x = 476, y = 395, w = 108, h = 26, label = "Test Debuff" },
-        emotes = { name = "emotes", x = 16, y = 430, w = 160, h = 24, label = "Boss emotes" },
-        announceEmotes = { name = "announceEmotes", x = 184, y = 430, w = 260, h = 24, label = "Announce emotes" },
-        testEmote = { name = "testEmote", x = 456, y = 429, w = 128, h = 26, label = "Test Emote" },
-        -- 0.6.19: mirrors /frf flash. "Show boxes out of combat" is 25
-        -- characters; at 6.6 px plus the checkbox that is 187, inside 280.
-        showBoxesOoc = { name = "showBoxesOoc", x = 16, y = 460, w = 280, h = 24, label = "Show boxes out of combat" },
-        note = { name = "note", x = 16, y = 492, w = 568, h = 100, label = BP.NOTE },
-        slash = { name = "slash", x = 16, y = 600, w = 568, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
-        status = { name = "status", x = 16, y = 624, w = 568, h = 28 },
+        trash = { name = "trash", x = 16, y = 8, w = 280, h = 24, label = "Trash casts (Target/Focus)" },
+        watchLabel = { name = "watchLabel", x = 16, y = 40, w = 76, h = 24, label = "Watch:" },
+        styleLabel = { name = "styleLabel", x = 16, y = 72, w = 76, h = 26, label = "Style:" },
+        scaleLabel = { name = "scaleLabel", x = 16, y = 108, w = 76, h = 20, label = "Size" },
+        scale = { name = "scale", x = 96, y = 110, w = 300, h = 16 },
+        scaleValue = { name = "scaleValue", x = 408, y = 108, w = 176, h = 20 },
+        opacityLabel = { name = "opacityLabel", x = 16, y = 138, w = 76, h = 20, label = "Opacity" },
+        opacity = { name = "opacity", x = 96, y = 140, w = 300, h = 16 },
+        opacityValue = { name = "opacityValue", x = 408, y = 138, w = 176, h = 20 },
+        durationLabel = { name = "durationLabel", x = 16, y = 168, w = 76, h = 20, label = "Flash" },
+        duration = { name = "duration", x = 96, y = 170, w = 300, h = 16 },
+        durationValue = { name = "durationValue", x = 408, y = 168, w = 176, h = 20 },
+        colorLabel = { name = "colorLabel", x = 16, y = 200, w = 76, h = 24, label = "Color:" },
+        custom = { name = "custom", x = 272, y = 200, w = 130, h = 24, label = "Custom color..." },
+        pulse = { name = "pulse", x = 412, y = 200, w = 82, h = 24, label = "Pulse" },
+        sound = { name = "sound", x = 500, y = 200, w = 84, h = 24, label = "Sound" },
+        unlock = { name = "unlock", x = 16, y = 236, w = 200, h = 26, label = "Resize" },
+        test = { name = "test", x = 224, y = 236, w = 120, h = 26, label = "Test Flash" },
+        reset = { name = "reset", x = 352, y = 236, w = 120, h = 26, label = "Reset" },
+        unlockHelp = { name = "unlockHelp", x = 16, y = 268, w = 704, h = 16, label = BP.UNLOCK_HELP },
+        announceLabel = { name = "announceLabel", x = 16, y = 292, w = 76, h = 26, label = "Announce:" },
+        announceTrash = { name = "announceTrash", x = 450, y = 293, w = 134, h = 24, label = "Announce trash" },
+        textLabel = { name = "textLabel", x = 16, y = 328, w = 76, h = 24, label = "Message:" },
+        text = { name = "text", x = 96, y = 328, w = 624, h = 24 },
+        debuffsOn = { name = "debuffsOn", x = 16, y = 362, w = 146, h = 24, label = "Debuffs on me" },
+        testDebuff = { name = "testDebuff", x = 612, y = 361, w = 108, h = 26, label = "Test Debuff" },
+        emotes = { name = "emotes", x = 16, y = 396, w = 160, h = 24, label = "Boss emotes" },
+        announceEmotes = { name = "announceEmotes", x = 184, y = 396, w = 260, h = 24, label = "Announce emotes" },
+        testEmote = { name = "testEmote", x = 592, y = 395, w = 128, h = 26, label = "Test Emote" },
+        note = { name = "note", x = 16, y = 424, w = 704, h = 84, label = BP.NOTE },
+        slash = { name = "slash", x = 16, y = 512, w = 704, h = 16, label = "/frf boss: on, off, testemote, emotes, announceemotes on|off, unlock, style, trash, debuffs" },
+        status = { name = "status", x = 16, y = 528, w = 704, h = 28 },
         units = {}, styles = {}, swatches = {}, announce = {}, filters = {},
     }
     local ux = { 96, 160, 224, 288, 352, 416, 490 }
     local uw = { 62, 62, 62, 62, 62, 72, 70 }
     for i, u in ipairs(BP.UNITS) do
-        r.units[i] = { name = "unit-" .. u, x = ux[i], y = 70, w = uw[i], h = 24, label = BP.UNIT_LABELS[u], key = u }
+        r.units[i] = { name = "unit-" .. u, x = ux[i], y = 40, w = uw[i], h = 24, label = BP.UNIT_LABELS[u], key = u }
     end
     for i, s in ipairs(BP.STYLES) do
-        r.styles[i] = { name = "style-" .. s, x = 96 + (i - 1) * 128, y = 102, w = 120, h = 26, label = BP.STYLE_LABELS[s], key = s }
+        r.styles[i] = { name = "style-" .. s, x = 96 + (i - 1) * 128, y = 72, w = 120, h = 26, label = BP.STYLE_LABELS[s], key = s }
     end
     for i = 1, #BP.COLORS do
-        r.swatches[i] = { name = "swatch-" .. i, x = 96 + (i - 1) * 34, y = 231, w = 26, h = 22 }
+        r.swatches[i] = { name = "swatch-" .. i, x = 96 + (i - 1) * 34, y = 201, w = 26, h = 22 }
     end
     for i, a in ipairs(BP.ANNOUNCE) do
-        r.announce[i] = { name = "announce-" .. a, x = 96 + (i - 1) * 118, y = 326, w = 110, h = 26, label = BP.ANNOUNCE_LABELS[a], key = a }
+        r.announce[i] = { name = "announce-" .. a, x = 96 + (i - 1) * 118, y = 292, w = 110, h = 26, label = BP.ANNOUNCE_LABELS[a], key = a }
     end
     for i, k in ipairs(BP.DEBUFF_FILTERS) do
-        r.filters[i] = { name = "filter-" .. k, x = 168 + (i - 1) * 102, y = 395, w = 96, h = 26, label = BP.DEBUFF_FILTER_LABELS[k], key = k }
+        r.filters[i] = { name = "filter-" .. k, x = 168 + (i - 1) * 102, y = 361, w = 96, h = 26, label = BP.DEBUFF_FILTER_LABELS[k], key = k }
     end
     return r
 end
@@ -614,11 +607,10 @@ end
 function BP.PanelList(r)
     r = r or BP.PanelRects()
     local list = {}
-    for _, k in ipairs({ "enable", "watchLabel", "styleLabel", "scaleLabel", "scale", "scaleValue", "opacityLabel",
+    for _, k in ipairs({ "watchLabel", "styleLabel", "scaleLabel", "scale", "scaleValue", "opacityLabel",
         "opacity", "opacityValue", "durationLabel", "duration", "durationValue", "colorLabel", "custom", "pulse",
         "sound", "unlock", "test", "reset", "unlockHelp", "announceLabel", "textLabel", "text", "note", "slash",
-        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote",
-        "showBoxesOoc" }) do
+        "status", "trash", "announceTrash", "debuffsOn", "testDebuff", "emotes", "announceEmotes", "testEmote" }) do
         list[#list + 1] = r[k]
     end
     for _, group in ipairs({ r.units, r.styles, r.swatches, r.announce, r.filters }) do
@@ -652,9 +644,8 @@ function BP.WrapLines(text, width, px)
 end
 
 local PANEL_CHECKS = {
-    enable = true, trash = true, pulse = true, sound = true,
+    trash = true, pulse = true, sound = true,
     announceTrash = true, debuffsOn = true, emotes = true, announceEmotes = true,
-    showBoxesOoc = true,
 }
 
 local function RectOutside(a, w, h)
