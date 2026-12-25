@@ -659,7 +659,7 @@ local function Build()
         if F.ShowOwnTip then
             F.ShowOwnTip(self, {
                 "Hide BG Honor bar",
-                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and restores it when you leave.",
+                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and arenas and restores it when you leave.",
             })
         end
     end)

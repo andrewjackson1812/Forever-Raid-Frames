@@ -2,7 +2,7 @@
 
 ## 0.6.22 (Hide BG Honor bar)
 - Optional `Hide BG Honor bar` checkbox in `/frf`, off by default. It hides
-  WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`) inside battlegrounds
+  WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`) inside battlegrounds and arenas
   and restores the bar when you leave, open Edit Mode, or turn the option off.
 - Hide uses `SetAlpha(0)` and restore uses the saved prior alpha. The addon
   never calls `Hide()` or `Show()` on Blizzard's status bar container.

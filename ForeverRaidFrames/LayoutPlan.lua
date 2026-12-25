@@ -1022,7 +1022,7 @@ L.COMMANDS = {
     { "/frf range, range options", "every range reading in chat; Range checks window" },
     { "/frf debuffs", "Raid Debuff Focus window (off by default)" },
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
-    { "/frf honorbar on, off", "hide Honor Status Bar 1 in battlegrounds (off by default)" },
+    { "/frf honorbar on, off", "hide Honor bar in battlegrounds and arenas (default off)" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
 

@@ -26,7 +26,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 
 ## 0.6.22 (Hide BG Honor bar)
 
-`/frf` has an optional `Hide BG Honor bar` checkbox, Off by default. Turn it on to hide WoW Forever's `Honor 0 / 5500` Status Bar 1 inside battlegrounds. The bar comes back when you leave the battleground, open Edit Mode, or turn the option off. `/frf honorbar` toggles it.
+`/frf` has an optional `Hide BG Honor bar` checkbox, Off by default. Turn it on to hide WoW Forever's `Honor 0 / 5500` Status Bar 1 inside battlegrounds and arenas. The bar comes back when you leave the battleground or arena, open Edit Mode, or turn the option off. `/frf honorbar` toggles it.
 
 ## 0.6.21 (opaque config windows)
 

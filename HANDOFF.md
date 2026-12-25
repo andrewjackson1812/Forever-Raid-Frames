@@ -9,7 +9,7 @@ Updated Dec 25, 2026. Times are 24-hour EST.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
 
 ## 0.6.22 (Hide BG Honor bar)
-- WoW Forever 1.60.1 can pop Status Bar 1 inside battlegrounds showing `Honor 0 / 5500`, and Edit Mode has no Hide option for that bar.
+- WoW Forever 1.60.1 can pop Status Bar 1 inside battlegrounds and arenas showing `Honor 0 / 5500`, and Edit Mode has no Hide option for that bar.
 - Optional `db.hideBgHonorBar` defaults false. `/frf` has a `Hide BG Honor bar` checkbox. `/frf honorbar` toggles, and `/frf honorbar on|off` sets it.
 - Runtime lives in `HonorBar.lua`. When the setting is off, the addon does not hook actions onto Blizzard status bars and does not read or write their alpha.
 - When the setting is on, a PvP instance is `IsInInstance()` with `instanceType == "pvp"` or `"arena"`. The Honor container is found from `MainStatusTrackingBarContainer`, `StatusTrackingBarManager.barContainers`, `HonorStatusBar`, `shownBarIndex` / `bars`, frame name, or OverlayFrame text matching `^%s*Honor%s+%d`. A Reputation bar on Status Bar 1, including `Honor Hold`, is left alone. Empty bar text counts as unset. If the client exposes Status Bar 1 with no child-bar info, `MainStatusTrackingBarContainer` is hidden only while in a PvP instance.
