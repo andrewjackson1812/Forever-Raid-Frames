@@ -394,6 +394,105 @@ overlayText._text = "Honor 0 / 5500"
 honorBar._name = "HonorStatusBar"
 F.SetHideBgHonorBar(false)
 
+-- R2 S1: Honor hidden, then Status Bar 1 switches to Reputation in the BG.
+local function showHonorBar()
+    _G.HonorStatusBar = honorBar
+    honorBar._name = "HonorStatusBar"
+    overlayText._text = "Honor 0 / 5500"
+    honorBar.OverlayFrame = { Text = overlayText }
+    mainBar.HonorStatusBar = honorBar
+    mainBar.bars = { honorBar }
+    mainBar.shownBarIndex = 1
+    mainBar.OverlayFrame = { Text = overlayText }
+end
+
+local function showOtherBar(name, text)
+    _G.HonorStatusBar = nil
+    local other = widget()
+    other._name = name
+    local otherText = widget()
+    otherText._text = text
+    other.OverlayFrame = { Text = otherText }
+    mainBar.HonorStatusBar = nil
+    mainBar.bars = { other }
+    mainBar.shownBarIndex = 1
+    mainBar.OverlayFrame = { Text = otherText }
+    return other, otherText
+end
+
+F.SetHideBgHonorBar(true)
+resetBar()
+showHonorBar()
+_G.__inInstance = true
+_G.__instanceType = "pvp"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "R2 S1: Honor is hidden in a BG before the switch")
+showOtherBar("ReputationStatusBar", "Stormwind 1200 / 3000")
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "R2 S1: switching from Honor to Reputation in a BG restores alpha to 1")
+
+-- R2 S1: nothing shown (unknown) hides, then XP appears and restores.
+resetBar()
+_G.HonorStatusBar = nil
+mainBar.HonorStatusBar = nil
+mainBar.bars = {}
+mainBar.shownBarIndex = nil
+mainBar.OverlayFrame = nil
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "R2 S1: unknown Status Bar 1 is hidden in a BG")
+showOtherBar("ExpStatusBar", "XP 1200 / 5500")
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "R2 S1: switching from unknown to XP in a BG restores alpha to 1")
+
+-- R2 N1: Honor Hold reputation is not the Honor bar.
+resetBar()
+showOtherBar("ReputationStatusBar", "Honor Hold 3000 / 6000")
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "R2 N1: Honor Hold reputation in a BG is not hidden")
+
+-- R2 N2: empty text is unset / unknown, so Status Bar 1 hides in a BG.
+resetBar()
+_G.HonorStatusBar = nil
+local emptyBar = widget()
+emptyBar._name = nil
+local emptyText = widget()
+emptyText._text = ""
+emptyBar.OverlayFrame = { Text = emptyText }
+mainBar.HonorStatusBar = nil
+mainBar.bars = { emptyBar }
+mainBar.shownBarIndex = 1
+mainBar.OverlayFrame = { Text = emptyText }
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "R2 N2: empty text is treated as unknown and hidden in a BG")
+
+-- R2 S2: hiding writes no _frf field on Blizzard's container.
+resetBar()
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "R2 S2: Honor is hidden before the field scan")
+local frfField = nil
+for key in pairs(mainBar) do
+    if type(key) == "string" and string.sub(key, 1, 4) == "_frf" then
+        frfField = key
+        break
+    end
+end
+check(frfField == nil, "R2 S2: no _frf field exists on Blizzard's container after hiding, got " .. tostring(frfField))
+check(mainBar._frfHonorSavedAlpha == nil, "R2 S2: saved alpha is not stored on the Blizzard frame")
+
+-- R2 N5: arenas hide the Honor bar and restore on exit.
+resetBar()
+showHonorBar()
+_G.__inInstance = true
+_G.__instanceType = "arena"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "R2 N5: arena hides the Honor bar")
+_G.__inInstance = false
+_G.__instanceType = "none"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "R2 N5: leaving the arena restores alpha to 1")
+F.SetHideBgHonorBar(false)
+
 -- Layout: checkbox sits on /frf with no overlap; slash list stays short.
 local settings = L.SettingsRects()
 check(settings.hideBgHonorBar ~= nil, "options rects include Hide BG Honor bar")
@@ -429,6 +528,8 @@ if src then
     check(not code:find(":Show%(%)"), "honor-bar helpers never call Show()")
     check(code:find("SetAlpha", 1, true) ~= nil, "honor-bar helpers hide with SetAlpha")
     check(code:find("hooksecurefunc", 1, true) ~= nil, "honor-bar helpers hook UpdateBarsShown")
+    check(code:find("_frfHonorSavedAlpha", 1, true) == nil, "honor-bar helpers never write _frfHonorSavedAlpha")
+    check(code:find("__mode", 1, true) ~= nil, "saved alpha lives in a weak-keyed table")
 end
 local coreSrc = io.open(ADDON .. "/Core.lua", "r"):read("*a")
 check(coreSrc:find("hooksecurefunc", 1, true) == nil, "Core.lua still does not call hooksecurefunc")

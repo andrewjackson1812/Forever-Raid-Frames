@@ -16,7 +16,10 @@ local function Plain(value)
     return value, "ok"
 end
 
-local bgHonorHidden = {}
+-- Frames we set to alpha 0, mapped to the alpha they had before. Kept here,
+-- never as a field on Blizzard's frame. Weak keys so we never pin a frame.
+local savedAlpha = setmetatable({}, { __mode = "k" })
+local hiddenCount = 0
 local bgHonorWatch
 local bgHonorHooked = false
 local bgHonorEditHooked = false
@@ -25,7 +28,7 @@ function F.HideBgHonorBarOn()
     return F.db and F.db.hideBgHonorBar == true
 end
 
-local function InBattleground()
+local function InPvpInstance()
     if type(_G.IsInInstance) ~= "function" then
         return false
     end
@@ -34,7 +37,7 @@ local function InBattleground()
         return false
     end
     local t, tag = Plain(instanceType)
-    return tag == "ok" and t == "pvp"
+    return tag == "ok" and (t == "pvp" or t == "arena")
 end
 
 local function EditModeActive()
@@ -51,7 +54,7 @@ local function EditModeActive()
 end
 
 local function SafeFrameName(frame)
-    if not frame or type(frame.GetName) ~= "function" then
+    if type(frame) ~= "table" or type(frame.GetName) ~= "function" then
         return nil
     end
     local ok, name = pcall(frame.GetName, frame)
@@ -66,7 +69,7 @@ local function SafeFrameName(frame)
 end
 
 local function SafeFontText(fs)
-    if not fs or type(fs.GetText) ~= "function" then
+    if type(fs) ~= "table" or type(fs.GetText) ~= "function" then
         return nil
     end
     local ok, text = pcall(fs.GetText, fs)
@@ -74,18 +77,18 @@ local function SafeFontText(fs)
         return nil
     end
     local p, tag = Plain(text)
-    if tag == "ok" and type(p) == "string" then
+    if tag == "ok" and type(p) == "string" and p ~= "" then
         return p
     end
     return nil
 end
 
 local function FrameOverlayText(frame)
-    if not frame then
+    if type(frame) ~= "table" then
         return nil
     end
     local overlay = frame.OverlayFrame
-    if overlay then
+    if type(overlay) == "table" then
         local text = SafeFontText(overlay.Text) or SafeFontText(overlay.text)
         if text then
             return text
@@ -98,8 +101,9 @@ local function LooksHonorName(name)
     return type(name) == "string" and string.find(string.lower(name), "honor", 1, true) ~= nil
 end
 
+-- "Honor 0 / 5500", not a reputation such as "Honor Hold 3000 / 6000".
 local function LooksHonorText(text)
-    return type(text) == "string" and string.find(text, "Honor", 1, true) ~= nil
+    return type(text) == "string" and string.find(text, "^%s*Honor%s+%d") ~= nil
 end
 
 local function BarLooksHonor(bar)
@@ -187,70 +191,66 @@ local function EachStatusContainer(fn)
     end
 end
 
-local function AlreadyHidden(frame)
-    for i = 1, #bgHonorHidden do
-        if bgHonorHidden[i] == frame then
-            return true
-        end
-    end
-    return false
-end
-
 local function HideHonorFrame(frame)
     if not frame or type(frame.SetAlpha) ~= "function" then
         return
     end
-    if AlreadyHidden(frame) then
-        pcall(frame.SetAlpha, frame, 0)
-        return
-    end
-    local saved = 1
-    if type(frame.GetAlpha) == "function" then
-        local ok, alpha = pcall(frame.GetAlpha, frame)
-        local p, tag = Plain(ok and alpha or nil)
-        if ok and tag == "ok" and type(p) == "number" then
-            saved = p
+    if savedAlpha[frame] == nil then
+        local saved = 1
+        if type(frame.GetAlpha) == "function" then
+            local ok, alpha = pcall(frame.GetAlpha, frame)
+            local p, tag = Plain(ok and alpha or nil)
+            if ok and tag == "ok" and type(p) == "number" then
+                saved = p
+            end
         end
+        savedAlpha[frame] = saved
+        hiddenCount = hiddenCount + 1
     end
-    frame._frfHonorSavedAlpha = saved
     pcall(frame.SetAlpha, frame, 0)
-    bgHonorHidden[#bgHonorHidden + 1] = frame
 end
 
-local function RestoreHonorFrames()
-    if #bgHonorHidden == 0 then
+-- Restore every hidden frame, or only those not in keep.
+local function RestoreHonorFrames(keep)
+    if hiddenCount == 0 then
         return
     end
-    for i = 1, #bgHonorHidden do
-        local frame = bgHonorHidden[i]
-        if frame and type(frame.SetAlpha) == "function" then
-            local alpha = frame._frfHonorSavedAlpha
-            if type(alpha) ~= "number" then
-                alpha = 1
+    for frame, alpha in pairs(savedAlpha) do
+        if not (keep and keep[frame]) then
+            if type(frame.SetAlpha) == "function" then
+                if type(alpha) ~= "number" then
+                    alpha = 1
+                end
+                pcall(frame.SetAlpha, frame, alpha)
             end
-            pcall(frame.SetAlpha, frame, alpha)
-            frame._frfHonorSavedAlpha = nil
+            savedAlpha[frame] = nil
+            hiddenCount = hiddenCount - 1
         end
-        bgHonorHidden[i] = nil
     end
 end
 
 local function HideHonorContainers()
+    local want = {}
     local hidHonor = false
     EachStatusContainer(function(container)
         if ContainerHonorState(container) == "honor" then
-            HideHonorFrame(container)
+            want[container] = true
             hidHonor = true
         end
     end)
     -- Forever 1.60.1 may expose MainStatusTrackingBarContainer with no child
-    -- bar names. In a battleground, hide that Status Bar 1 container only when
+    -- bar names. In a PvP instance, hide that Status Bar 1 container only when
     -- we could not tell that it is tracking something other than Honor.
     if not hidHonor then
         local main = _G.MainStatusTrackingBarContainer
         if main and ContainerHonorState(main) == "unknown" then
-            HideHonorFrame(main)
+            want[main] = true
         end
+    end
+    -- A bar that stopped being Honor (Reputation, XP) comes back at once.
+    RestoreHonorFrames(want)
+    for frame in pairs(want) do
+        HideHonorFrame(frame)
     end
 end
 
@@ -260,7 +260,7 @@ function F.ApplyBgHonorBar()
         RestoreHonorFrames()
         return
     end
-    if InBattleground() and not EditModeActive() then
+    if InPvpInstance() and not EditModeActive() then
         HideHonorContainers()
         return
     end
@@ -285,9 +285,7 @@ local function HookBgHonorUpdates()
     if not bgHonorEditHooked and type(em) == "table" then
         if type(em.EnterEditMode) == "function" then
             _G.hooksecurefunc(em, "EnterEditMode", function()
-                if #bgHonorHidden > 0 then
-                    RestoreHonorFrames()
-                end
+                RestoreHonorFrames()
             end)
         end
         if type(em.ExitEditMode) == "function" then
