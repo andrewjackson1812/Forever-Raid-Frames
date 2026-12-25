@@ -48,10 +48,15 @@ local ACTIONS = {
         print("Forever Raid Frames: Raid Debuff Focus " .. (on and "on." or "off."))
     end,
     rangeOn = function()
-        local on = not (F.RangeOn and F.RangeOn())
-        if F.RangeSet then
+        local on
+        if F.RangeToggleMaster then
+            on = F.RangeToggleMaster()
+        elseif F.RangeSet then
+            on = not (F.RangeOn and F.RangeOn())
             F.RangeSet("boss", on)
-            F.RangeSet("players", on)
+            F.RangeSet("players", false)
+        else
+            on = false
         end
         print("Forever Raid Frames: Range checks " .. (on and "on." or "off."))
     end,

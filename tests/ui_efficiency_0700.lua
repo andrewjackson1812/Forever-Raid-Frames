@@ -30,7 +30,7 @@ local function widget()
         _shown = false, _scripts = {}, _events = {}, _text = "",
         _w = 100, _h = 40, _mouse = false, _movable = false,
         _clamped = false, _cx = 960, _cy = 540, _alpha = 1, _scale = 1,
-        _level = 1, _focus = false, _autoFocus = true,
+        _level = 1, _strata = "MEDIUM", _focus = false, _autoFocus = true,
     }
     local mt = {}
     local function parentBox(rel)
@@ -177,6 +177,10 @@ local function widget()
                 self._level = a
             elseif key == "GetFrameLevel" then
                 return self._level or 1
+            elseif key == "SetFrameStrata" then
+                self._strata = a
+            elseif key == "GetFrameStrata" then
+                return self._strata or "MEDIUM"
             elseif key == "SetAutoFocus" then
                 self._autoFocus = a
             elseif key == "ClearFocus" then
@@ -189,7 +193,7 @@ local function widget()
             elseif key == "GetName" then
                 return self._name
             elseif key == "SetFontObject" or key == "SetTextInsets" or key == "SetJustifyH"
-                or key == "SetWordWrap" or key == "SetFrameStrata" or key == "Raise"
+                or key == "SetWordWrap" or key == "Raise"
                 or key == "SetAllPoints" or key == "RegisterForClicks" or key == "SetToplevel"
                 or key == "SetOrientation" or key == "SetMinMaxValues" or key == "SetValueStep"
                 or key == "SetObeyStepOnDrag" or key == "SetThumbTexture" or key == "SetValue"
@@ -319,6 +323,7 @@ local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 check(F.VERSION == "0.7.0", "version is 0.7.0")
 check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
+check(L.TAB_CONTENT_H == 556, "TAB_CONTENT_H is 556")
 check(L.SettingsRects().window.w == 760 and L.SettingsRects().window.h == 620, "options window is 760 x 620")
 
 -- Layout of all 6 tabs.
@@ -332,7 +337,7 @@ local flashIssues = L.FlashPanelIssues(13, 1)
 check(#flashIssues == 0, "Cooldowns 13-spell layout clean, got " .. tostring(#flashIssues))
 local flashRects = L.FlashPanelRects(13, 1)
 check(flashRects.window.w == 736, "Cooldowns grid is 736 px wide")
-check(flashRects.window.h <= 608, "Cooldowns grid stays inside 608 px, got " .. tostring(flashRects.window.h))
+check(flashRects.window.h <= 556, "Cooldowns grid stays inside 556 px, got " .. tostring(flashRects.window.h))
 check(flashRects.rows[1].w >= 20 * 7, "Divine Intervention name width fits")
 check(#_G.ForeverRaidFrames_BossPlan.PanelIssues() == 0, "Boss tab layout clean")
 check(#_G.ForeverRaidFrames_RaidDebuffData.PanelIssues() == 0, "Debuffs tab layout clean")
@@ -519,6 +524,153 @@ check(watch ~= nil, "HUD move watch exists")
 watch:GetScript("OnEvent")(watch, "PLAYER_REGEN_DISABLED")
 check(F.HudMoveActive() ~= true, "PLAYER_REGEN_DISABLED ends Move HUD boxes")
 
+-- M1: /frf move with the options window closed leaves it closed after Done moving.
+F.SetFlashEnabled(true)
+F.SetBossEnabled(false)
+F.SetRaidDebuffEnabled(false)
+F.RangeSet("boss", false)
+F.RangeSet("players", false)
+if F.settings and F.settings:IsShown() then
+    F.settings:Hide()
+end
+_G.SlashCmdList.FOREVERRAIDFRAMES("move")
+check(F.HudMoveActive() == true, "M1: /frf move starts with the options window closed")
+F.EndHudMove()
+check(F.settings:IsShown() ~= true, "M1: Done moving leaves the options window closed")
+
+-- M1: combat ends move mode, prints the combat message, and never reopens options.
+F.OpenOptionsTab("home")
+check(F.StartHudMove() == true, "M1: Move HUD boxes starts from Home")
+_G.__chat = {}
+watch = _G.ForeverRaidFramesHudMoveWatch
+watch:GetScript("OnEvent")(watch, "PLAYER_REGEN_DISABLED")
+check(F.HudMoveActive() ~= true, "M1: combat ends Move HUD boxes")
+local sawCombat = false
+for i = 1, #_G.__chat do
+    if _G.__chat[i]:find("Move HUD boxes ended because combat started.", 1, true) then
+        sawCombat = true
+    end
+end
+check(sawCombat, "M1: combat prints the Move HUD boxes ended message")
+check(F.settings:IsShown() ~= true, "M1: combat leaves the options window closed")
+
+-- S1: opening options during Move HUD boxes ends move mode first.
+F.OpenOptionsTab("home")
+check(F.StartHudMove() == true, "S1: Move HUD boxes starts before opening options")
+F.OpenOptionsTab("boss")
+check(F.HudMoveActive() ~= true, "S1: OpenOptionsTab ends Move HUD boxes")
+check(F.settings:IsShown() == true and F.OptionsTab() == "boss", "S1: OpenOptionsTab still opens Boss")
+check(F.StartHudMove() == true, "S1: Move HUD boxes starts before ToggleSettings")
+F.ToggleSettings()
+check(F.HudMoveActive() ~= true, "S1: ToggleSettings ends Move HUD boxes")
+
+-- S2: Escape hides Done moving and ends move mode.
+local special = false
+for i = 1, #_G.UISpecialFrames do
+    if _G.UISpecialFrames[i] == "ForeverRaidFramesDoneMoving" then
+        special = true
+    end
+end
+check(special, "S2: ForeverRaidFramesDoneMoving is in UISpecialFrames")
+F.OpenOptionsTab("home")
+check(F.StartHudMove() == true, "S2: Move HUD boxes starts for Escape")
+check(F.doneMovingBtn and F.doneMovingBtn:IsShown() == true, "S2: Done moving is shown")
+F.doneMovingBtn:Hide()
+check(F.HudMoveActive() ~= true, "S2: hiding Done moving ends Move HUD boxes")
+
+-- Nits: StartHudMove with every HUD tool off.
+F.SetFlashEnabled(false)
+F.SetBossEnabled(false)
+F.SetRaidDebuffEnabled(false)
+F.RangeSet("boss", false)
+F.RangeSet("players", false)
+_G.__chat = {}
+check(F.StartHudMove() == false, "StartHudMove returns false when no HUD tools are on")
+check(F.HudMoveActive() ~= true, "StartHudMove does not start when no HUD tools are on")
+local sawNone = false
+for i = 1, #_G.__chat do
+    if _G.__chat[i]:find("No HUD tools are on.", 1, true) then
+        sawNone = true
+    end
+end
+check(sawNone, "StartHudMove prints that no HUD tools are on")
+F.SetFlashEnabled(true)
+
+-- S3: Ret bar rows stay usable when the FRF raid grid is off.
+F.db.shown = false
+F.OpenOptionsTab("raid")
+local retOn = _G.ForeverRaidFramesRetOn
+local retOpen = _G.ForeverRaidFramesRetOpen
+local pinsOpen = _G.ForeverRaidFramesPinsOpen
+check(retOn ~= nil and retOn:GetAlpha() == 1, "S3: Ret rotation bar is not dimmed when FRF raid frames are off")
+check(retOn and retOn._mouse ~= false, "S3: Ret rotation bar stays clickable when FRF raid frames are off")
+check(retOpen ~= nil and retOpen:GetAlpha() == 1, "S3: Ret rotation helper is not dimmed when FRF raid frames are off")
+check(retOpen and retOpen._mouse ~= false, "S3: Ret rotation helper stays clickable when FRF raid frames are off")
+check(pinsOpen ~= nil and pinsOpen:GetAlpha() < 1, "S3: Pinned frames still dim when FRF raid frames are off")
+F.db.shown = true
+F.RefreshSettings()
+
+-- S4: Home and minimap Range toggles restore Boss-only, without forcing Player count.
+F.RangeSet("boss", true)
+F.RangeSet("players", false)
+F.OpenOptionsTab("home")
+local homeRange = _G.ForeverRaidFramesHomeRange
+check(homeRange ~= nil, "S4: Home Range checkbox exists")
+homeRange:GetScript("OnClick")(homeRange)
+check(F.RangeOn() ~= true, "S4: Home Range toggle turns Range off")
+homeRange:GetScript("OnClick")(homeRange)
+check(F.RangeDB().boss == true, "S4: Home Range toggle restores Boss indicator")
+check(F.RangeDB().players ~= true, "S4: Home Range toggle does not force Player count on")
+F.RangeSet("boss", true)
+F.RangeSet("players", false)
+F.ToggleIconMenu()
+local rangeRow
+local menuNow = F.iconMenu
+for i = 1, #(menuNow and menuNow.rows or {}) do
+    if menuNow.rows[i]._key == "rangeOn" then
+        rangeRow = menuNow.rows[i]
+    end
+end
+check(rangeRow ~= nil, "S4: minimap Range row exists")
+rangeRow:GetScript("OnClick")(rangeRow)
+check(F.RangeOn() ~= true, "S4: minimap Range toggle turns Range off")
+F.ToggleIconMenu()
+menuNow = F.iconMenu
+rangeRow = nil
+for i = 1, #(menuNow and menuNow.rows or {}) do
+    if menuNow.rows[i]._key == "rangeOn" then
+        rangeRow = menuNow.rows[i]
+    end
+end
+rangeRow:GetScript("OnClick")(rangeRow)
+check(F.RangeDB().boss == true, "S4: minimap Range toggle restores Boss indicator")
+check(F.RangeDB().players ~= true, "S4: minimap Range toggle does not force Player count on")
+F.RangeSet("boss", false)
+F.RangeSet("players", false)
+
+-- S5: Cooldowns preview boxes sit above the options window, then restore HIGH.
+local strataRank = {
+    BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
+}
+F.OpenOptionsTab("cooldowns")
+F.OpenAlertPreview()
+check(F.alertPreview == true, "S5: Cooldowns preview opens")
+local previewWin = F.settings
+local flashBox = _G.ForeverRaidFramesCooldownFlash
+local procBox = _G.ForeverRaidFramesProcAlert
+local countBox = _G.ForeverRaidFramesCdCounts
+check(flashBox and strataRank[flashBox:GetFrameStrata()] > strataRank[previewWin:GetFrameStrata()],
+    "S5: Available preview box is above the options window")
+check(procBox and strataRank[procBox:GetFrameStrata()] > strataRank[previewWin:GetFrameStrata()],
+    "S5: Proc preview box is above the options window")
+check(countBox and strataRank[countBox:GetFrameStrata()] > strataRank[previewWin:GetFrameStrata()],
+    "S5: On CD preview box is above the options window")
+F.CancelAlertPreview()
+check(flashBox:GetFrameStrata() == "HIGH", "S5: Available box restores HIGH after preview")
+check(procBox:GetFrameStrata() == "HIGH", "S5: Proc popup restores HIGH after preview")
+check(countBox:GetFrameStrata() == "HIGH", "S5: On CD box restores HIGH after preview")
+
 -- 7-row minimap menu.
 check(#L.MENU_ENTRIES == 7, "minimap menu has 7 rows")
 for i = 1, 7 do
@@ -604,6 +756,8 @@ check(F.RaidDebuffAuraWatched("raid3") == true, "C2: raid3 marks dirty")
 check(F.RaidDebuffAuraWatched("party2") == true, "C2: party2 marks dirty")
 check(F.RaidDebuffAuraWatched("target") ~= true, "C2: target does not mark dirty")
 check(F.RaidDebuffAuraWatched("nameplate1") ~= true, "C2: nameplate1 does not mark dirty")
+check(F.RaidDebuffAuraWatched("raidpet1") ~= true, "C2: raidpet1 does not mark dirty")
+check(F.RaidDebuffAuraWatched("partypet1") ~= true, "C2: partypet1 does not mark dirty")
 check(F.RaidDebuffAuraWatched(Secret("unit")) == true, "C2: secret token marks dirty")
 F.raidDebuffState.dirty = false
 F.raidDebuffEventFrame:GetScript("OnEvent")(F.raidDebuffEventFrame, "UNIT_AURA", "target")

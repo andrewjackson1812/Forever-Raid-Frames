@@ -131,6 +131,28 @@ function F.RangeOn()
     return r.boss == true or r.players == true
 end
 
+-- Home and the minimap menu toggle Range as a master switch. Turning it off
+-- remembers which sub-modes were on; turning it back on restores those, or
+-- turns on the Boss indicator only when neither was set.
+function F.RangeToggleMaster()
+    local r = F.RangeDB()
+    if F.RangeOn() then
+        F.rangeLastBoss = r.boss == true
+        F.rangeLastPlayers = r.players == true
+        F.RangeSet("boss", false)
+        F.RangeSet("players", false)
+        return false
+    end
+    local boss = F.rangeLastBoss == true
+    local players = F.rangeLastPlayers == true
+    if not boss and not players then
+        boss = true
+    end
+    F.RangeSet("boss", boss)
+    F.RangeSet("players", players)
+    return true
+end
+
 -- ---------------------------------------------------------------- readings
 local requested = {}
 

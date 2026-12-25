@@ -488,7 +488,7 @@ L.FLASH_LOOK_ROWS = {
     { kind = "proc", label = "Proc popup" },
 }
 L.TAB_CONTENT_W = 736
-L.TAB_CONTENT_H = 608
+L.TAB_CONTENT_H = 556
 
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
@@ -614,7 +614,7 @@ end
 
 -- The Cooldowns tab, including the countdown and Stay until used checkboxes.
 -- Every pair must be clear, labels must fit at 7 px per character, and the
--- content must stay inside the 608 px tab height.
+-- content must stay inside the 556 px tab height.
 function L.FlashPanelIssues(count, procCount)
     local r = L.FlashPanelRects(count, procCount)
     local list = {}
@@ -750,8 +750,8 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(lab.name)
         end
     end
-    -- 0.7.0: Cooldowns tab content stays inside the 608 px tab height.
-    if r.window.h > (L.TAB_CONTENT_H or 608) then
+    -- 0.7.0: Cooldowns tab content stays inside the 556 px tab height.
+    if r.window.h > (L.TAB_CONTENT_H or 556) then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)
     end
     if r.window.w ~= (L.TAB_CONTENT_W or 736) then
@@ -879,7 +879,7 @@ function L.TitleBar(frameSize, windowW)
 end
 
 -- 0.7.0: one opaque 760 x 620 tabbed options window. SETTINGS_H_MAX is raised
--- from 600 to 620 on purpose so the six tabs and 608 px content fit.
+-- from 600 to 620 on purpose so the six tabs and 556 px content fit.
 L.SETTINGS_W = 760
 L.SETTINGS_H = 620
 L.SETTINGS_H_MAX = 620

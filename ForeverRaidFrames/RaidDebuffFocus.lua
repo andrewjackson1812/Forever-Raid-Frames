@@ -233,10 +233,7 @@ function F.RaidDebuffAuraWatched(unit)
     if p == "player" then
         return true
     end
-    if string.sub(p, 1, 4) == "raid" then
-        return true
-    end
-    if string.sub(p, 1, 5) == "party" then
+    if p:match("^raid%d+$") or p:match("^party%d+$") then
         return true
     end
     return false

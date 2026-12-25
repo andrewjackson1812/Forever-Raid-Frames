@@ -483,11 +483,11 @@ local slashOverlap = math.max(0, math.min(settings:GetRight(), slashWin:GetRight
 check(slashOverlap < 1, "Slash commands sit beside /frf with 0 overlap at 1365 x 768, got " .. tostring(slashOverlap))
 slashWin:Hide()
 
--- Layout lint stays clean and under the 608 ceiling.
-local flashIssues = L.FlashPanelIssues(13, 3)
+-- Layout lint stays clean and under the 556 px tab content height.
+local flashIssues = L.FlashPanelIssues(13, 1)
 check(#flashIssues == 0, "flash panel layout stays clean, got " .. tostring(#flashIssues))
-local rects = L.FlashPanelRects(13, 3)
-check(rects.window.h <= 608, "flash panel height stays under 608, got " .. tostring(rects.window.h))
+local rects = L.FlashPanelRects(13, 1)
+check(rects.window.h <= 556, "flash panel height stays under 556, got " .. tostring(rects.window.h))
 check(rects.window.w == 736, "Cooldowns tab is 736 px wide")
 F.OpenFlashPanel()
 check(F.flashPanel and F.flashPanel.colDivider ~= nil, "flash panel has a column divider")

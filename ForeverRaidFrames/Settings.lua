@@ -1,6 +1,6 @@
 -- ForeverRaidFrames 0.7.0 — unified 6-tab opaque options window (760 x 620).
 -- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Each tab is built
--- the first time it is shown. Slash commands stay in their own 560 x 618 window.
+-- the first time it is shown. Slash commands stay in their own 560 x 604 window.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -19,6 +19,7 @@ local raidUI = {}
 local doneBtn
 local movingHud = false
 local moveWatch
+local reopenAfterMove = false
 
 local function SetTextIfChanged(fs, text)
     if not fs then
@@ -205,8 +206,6 @@ local function RefreshRaid()
     Dim(raidUI.cleanse, gridOn)
     Dim(raidUI.pins, gridOn)
     Dim(raidUI.pinLock, gridOn)
-    Dim(raidUI.ret, gridOn)
-    Dim(raidUI.retChip, gridOn)
     Dim(raidUI.pinned, gridOn)
 end
 
@@ -261,10 +260,12 @@ local function BuildHome(parent)
     end)
     PlaceOn(parent, homeUI.debuffSettings, r.homeDebuffSettings)
     homeUI.range = MakeCheck(parent, "ForeverRaidFramesHomeRange", r.homeRange, r.homeRange.label, function()
-        local on = not (F.RangeOn and F.RangeOn())
-        if F.RangeSet then
+        if F.RangeToggleMaster then
+            F.RangeToggleMaster()
+        elseif F.RangeSet then
+            local on = not (F.RangeOn and F.RangeOn())
             F.RangeSet("boss", on)
-            F.RangeSet("players", on)
+            F.RangeSet("players", false)
         end
         Refresh()
     end)
@@ -853,6 +854,9 @@ function F.OptionsTab()
 end
 
 function F.OpenOptionsTab(key)
+    if movingHud then
+        F.EndHudMove("options")
+    end
     Build()
     if not L.OptionsTabOk(key) then
         key = "home"
@@ -887,6 +891,9 @@ function F.ToggleOptionsTab(key)
 end
 
 function F.ToggleSettings()
+    if movingHud then
+        F.EndHudMove("options")
+    end
     Build()
     Refresh()
     if win:IsShown() then
@@ -932,7 +939,14 @@ local function EnsureDoneButton()
     doneBtn:SetScript("OnClick", function()
         F.EndHudMove()
     end)
+    AddSpecial("ForeverRaidFramesDoneMoving")
     doneBtn:Hide()
+    -- Set OnHide after the initial Hide so creating the button cannot end move mode.
+    doneBtn:SetScript("OnHide", function()
+        if movingHud then
+            F.EndHudMove()
+        end
+    end)
     F.doneMovingBtn = doneBtn
     return doneBtn
 end
@@ -945,7 +959,7 @@ local function EnsureMoveWatch()
     moveWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
     moveWatch:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_REGEN_DISABLED" and movingHud then
-            F.EndHudMove()
+            F.EndHudMove("combat")
         end
     end)
 end
@@ -967,7 +981,20 @@ function F.StartHudMove()
         print("Forever Raid Frames: Move HUD boxes works out of combat.")
         return false
     end
+    local flashOn = false
+    if F.FlashDB then
+        local fdb = F.FlashDB()
+        flashOn = fdb ~= nil and fdb.enabled == true
+    end
+    local bossOn = F.BossOn and F.BossOn()
+    local debuffOn = F.RaidDebuffOn and F.RaidDebuffOn()
+    local rangeOn = F.RangeOn and F.RangeOn()
+    if not flashOn and not bossOn and not debuffOn and not rangeOn then
+        print("Forever Raid Frames: No HUD tools are on.")
+        return false
+    end
     Build()
+    reopenAfterMove = win and win:IsShown() and true or false
     if win and win:IsShown() then
         win:Hide()
     end
@@ -975,19 +1002,11 @@ function F.StartHudMove()
     F.hudMoving = true
     EnsureMoveWatch()
     EnsureDoneButton():Show()
-    -- Only tools that are on. Off tools still create no frames.
-    if F.FlashDB and F.FlashDB() and F.FlashDB().enabled == true and F.ShowOocBoxes then
-        -- ShowOocBoxes also needs the shared OOC switch; force placeholders for
-        -- enabled tools while moving.
-        if F.ShowHudMoveBoxes then
-            F.ShowHudMoveBoxes()
-        else
-            F.ShowOocBoxes()
-        end
-    elseif F.ShowHudMoveBoxes then
+    if F.ShowHudMoveBoxes then
         F.ShowHudMoveBoxes()
     end
     print("Forever Raid Frames: drag any shown HUD box. Click Done moving when finished.")
+    print("Forever Raid Frames: the Proc popup moves in the Cooldowns preview.")
     return true
 end
 
@@ -999,7 +1018,9 @@ function F.ToggleHudMove()
     return F.StartHudMove()
 end
 
-function F.EndHudMove()
+function F.EndHudMove(reason)
+    local reopen = reopenAfterMove
+    reopenAfterMove = false
     if not movingHud then
         if doneBtn then
             doneBtn:Hide()
@@ -1015,6 +1036,13 @@ function F.EndHudMove()
         F.HideHudMoveBoxes()
     elseif F.RefreshOocBoxes then
         F.RefreshOocBoxes()
+    end
+    if reason == "combat" then
+        print("Forever Raid Frames: Move HUD boxes ended because combat started.")
+        return
+    end
+    if reason == "options" or not reopen then
+        return
     end
     Build()
     ScaleToScreen()

@@ -2792,7 +2792,7 @@ local function RefreshPanel()
     refreshing = false
 end
 F.RefreshBossPanel = function()
-    if panel then
+    if panel and panel.IsVisible and panel:IsVisible() then
         RefreshPanel()
     end
 end

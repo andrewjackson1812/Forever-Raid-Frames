@@ -6,7 +6,7 @@
 - Home lists Cooldown & Proc alerts, Boss & Dungeon Callouts, Raid Debuff Focus,
   8-yard Range, and Hide BG Honor bar, plus the single
   `Show alert boxes out of combat` checkbox.
-- Slash commands stay in the existing 560 x 618 window, opened from Home.
+- Slash commands stay in the existing 560 x 604 window, opened from Home.
 - The minimap right-click menu has seven rows: Options, four HUD toggles,
   Hide BG Honor bar, and Move HUD boxes. Left-click still shows or hides frames.
 - Move HUD boxes hides the options window, shows only tools that are on, saves
