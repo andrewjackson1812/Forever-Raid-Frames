@@ -2662,7 +2662,8 @@ function F.ShowOocBoxes()
     PaintOocBorder(h, true)
     PlaceCountdownHolder()
     h:Show()
-    if F.ShowBossOocBoxes then
+    -- During Move HUD boxes, only show the boss placeholder when callouts are on.
+    if F.ShowBossOocBoxes and (not F.hudMoving or (F.BossOn and F.BossOn())) then
         F.ShowBossOocBoxes()
     end
 end
@@ -3084,24 +3085,44 @@ function F.ShowHudMoveBoxes()
     local fdb = F.FlashDB and F.FlashDB()
     if fdb and fdb.enabled == true then
         F.ShowOocBoxes()
+    elseif F.HideOocBoxes then
+        F.HideOocBoxes()
     end
-    if F.BossOn and F.BossOn() and F.ShowBossOocBoxes then
-        F.ShowBossOocBoxes()
+    if F.BossOn and F.BossOn() then
+        if F.ShowBossOocBoxes then
+            F.ShowBossOocBoxes()
+        end
+    elseif F.HideBossOocBoxes then
+        F.HideBossOocBoxes()
     end
-    if F.RaidDebuffOn and F.RaidDebuffOn() and F.ShowRaidDebuffOocBox then
-        F.ShowRaidDebuffOocBox()
+    if F.RaidDebuffOn and F.RaidDebuffOn() then
+        if F.ShowRaidDebuffOocBox then
+            F.ShowRaidDebuffOocBox()
+        end
+    elseif F.HideRaidDebuffOocBox then
+        F.HideRaidDebuffOocBox()
     end
-    if F.RangeOn and F.RangeOn() and F.RangeRefresh then
-        F.RangeRefresh()
+    if F.RangeOn and F.RangeOn() then
+        if F.ShowRangeHudMove then
+            F.ShowRangeHudMove()
+        end
+    elseif F.HideRangeHudMove then
+        F.HideRangeHudMove()
     end
 end
 
 function F.HideHudMoveBoxes()
+    if F.HideRangeHudMove then
+        F.HideRangeHudMove()
+    end
     if F.RefreshOocBoxes then
         F.RefreshOocBoxes()
     end
     if F.RefreshRaidDebuffOoc then
         F.RefreshRaidDebuffOoc()
+    end
+    if F.RangeRefresh then
+        F.RangeRefresh()
     end
 end
 

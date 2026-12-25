@@ -991,6 +991,14 @@ function F.StartHudMove()
     return true
 end
 
+function F.ToggleHudMove()
+    if movingHud then
+        F.EndHudMove()
+        return false
+    end
+    return F.StartHudMove()
+end
+
 function F.EndHudMove()
     if not movingHud then
         if doneBtn then

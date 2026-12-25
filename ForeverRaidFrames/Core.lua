@@ -1209,6 +1209,14 @@ local function HandleSlash(msg)
         print("Forever Raid Frames: Cleanse only " .. (on and "on." or "off."))
         return
     end
+    if cmd == "move" then
+        if F.ToggleHudMove then
+            F.ToggleHudMove()
+        elseif F.StartHudMove then
+            F.StartHudMove()
+        end
+        return
+    end
     if cmd == "alerts move" or cmd == "alerts reset" or cmd == "alerts test" then
         if F.AlertsCommand then
             F.AlertsCommand((string.gsub(cmd, "^alerts ", "")))

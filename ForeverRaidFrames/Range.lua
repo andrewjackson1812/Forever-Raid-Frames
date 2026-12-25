@@ -824,7 +824,7 @@ local function StopTicker()
         evFrame:SetScript("OnUpdate", nil)
     end
     F.rangeRunning = false
-    if indicator then
+    if indicator and not F.rangeHudMove then
         if F.FinishAlertDrag then
             F.FinishAlertDrag(indicator, SavePos)
         end
@@ -894,7 +894,33 @@ function F.RangeWanted()
     return false
 end
 
+function F.ShowRangeHudMove()
+    if not F.RangeOn() then
+        return false
+    end
+    local f = EnsureIndicator()
+    PlaceIndicator()
+    f:EnableMouse(true)
+    SetTextIfChanged(f.main, "Range - drag to move")
+    f.main:SetTextColor(0.95, 0.86, 0.45, 1)
+    SetTextIfChanged(f.detail, "Placeholder: no target or group needed")
+    SetTextIfChanged(f.players, "")
+    if f.warnGlow then
+        f.warnGlow:Hide()
+    end
+    F.rangeHudMove = true
+    f:Show()
+    return true
+end
+
+function F.HideRangeHudMove()
+    F.rangeHudMove = false
+end
+
 function F.RangeRefresh()
+    if F.rangeHudMove and F.RangeOn() then
+        return F.ShowRangeHudMove()
+    end
     if not F.RangeOn() or not evFrame then
         StopTicker()
         return false

@@ -26,7 +26,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 
 ## 0.7.0 (tabbed options window)
 
-`/frf options` opens one opaque 760 x 620 window. Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Home has the HUD on/off rows, the shared out-of-combat box, Move HUD boxes, Test alerts, Reset alert look, and Slash commands. `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open their tabs. The minimap right-click menu has seven toggle rows. Raid Debuff Focus no longer scans you twice in a raid, and range marks are not cleared on every tick while they are off.
+`/frf options` opens one opaque 760 x 620 window. Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Home has the HUD on/off rows, the shared out-of-combat box, Move HUD boxes, Test alerts, Reset alert look, and Slash commands. `/frf move` starts or stops Move HUD boxes. `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open their tabs. The minimap right-click menu has seven toggle rows. Raid Debuff Focus no longer scans you twice in a raid, and range marks are not cleared on every tick while they are off.
 
 ## 0.6.22 (Hide BG Honor bar)
 

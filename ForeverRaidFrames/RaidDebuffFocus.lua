@@ -687,6 +687,10 @@ end
 
 function F.RefreshRaidDebuffOoc()
     local want = F.FlashShowBoxesOoc and F.FlashShowBoxesOoc()
+    if F.hudMoving then
+        -- Move HUD boxes shows this placeholder only while the tool is on.
+        want = F.RaidDebuffOn()
+    end
     if want and F.alertPreview then
         want = false
     end
@@ -708,7 +712,7 @@ local function WantEvents()
     if F.FlashShowBoxesOoc and F.FlashShowBoxesOoc() then
         return true
     end
-    if F.hudMoving then
+    if F.hudMoving and F.RaidDebuffOn() then
         return true
     end
     return false

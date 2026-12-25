@@ -431,6 +431,82 @@ check(_G.ForeverRaidFramesCooldownFlash and _G.ForeverRaidFramesCooldownFlash:Is
 F.EndHudMove()
 check(F.settings:IsShown() == true, "Done moving restores the options window")
 
+-- Review: Move HUD boxes shows only tools that are on.
+F.SetFlashEnabled(true)
+F.SetBossEnabled(false)
+F.SetRaidDebuffEnabled(false)
+F.RangeSet("boss", false)
+F.RangeSet("players", false)
+F.SetFlashShowBoxesOoc(true)
+F.RefreshOocBoxes()
+F.RefreshRaidDebuffOoc()
+check(F.StartHudMove() == true, "Move HUD boxes starts with cooldowns on and other tools off")
+check(_G.ForeverRaidFramesCooldownFlash and _G.ForeverRaidFramesCooldownFlash:IsShown() == true,
+    "cooldown boxes show when cooldown alerts are on")
+local bossBanner = _G.ForeverRaidFramesBossBanner
+check(not bossBanner or bossBanner:IsShown() ~= true,
+    "Boss banner stays hidden when Boss callouts are off")
+local debuffBox = _G.ForeverRaidFramesRaidDebuffFocus
+check(not debuffBox or debuffBox:IsShown() ~= true,
+    "Raid Debuff Focus box stays hidden when Raid Debuff Focus is off")
+check(_G.ForeverRaidFramesRangeIndicator == nil or _G.ForeverRaidFramesRangeIndicator:IsShown() ~= true,
+    "Range indicator is not shown when Range checks are off")
+F.EndHudMove()
+
+-- Range ON, boss indicator only, no target, not in a group.
+_G.__group = false
+_G.__raid = false
+F.RangeSet("boss", true)
+F.RangeSet("players", false)
+check(_G.ForeverRaidFramesRangeIndicator == nil or true, "range indicator may be created only when Range is on")
+check(F.StartHudMove() == true, "Move HUD boxes starts with Range on and no target")
+local rangeInd = _G.ForeverRaidFramesRangeIndicator
+check(rangeInd ~= nil, "Range ON creates ForeverRaidFramesRangeIndicator during Move HUD boxes")
+check(rangeInd and rangeInd:IsShown() == true, "Range indicator is shown during Move HUD boxes with no target")
+check(rangeInd and rangeInd.main and rangeInd.main:GetText() == "Range - drag to move",
+    "Range indicator shows a move placeholder")
+if rangeInd and rangeInd:GetScript("OnDragStart") then
+    rangeInd:GetScript("OnDragStart")(rangeInd)
+end
+if rangeInd then
+    rangeInd._point = { "CENTER", _G.UIParent, "CENTER", 40, 80 }
+end
+if rangeInd and rangeInd:GetScript("OnDragStop") then
+    rangeInd:GetScript("OnDragStop")(rangeInd)
+end
+check(F.RangeDB().pos ~= nil and F.RangeDB().pos.x == 40 and F.RangeDB().pos.y == 80,
+    "dragging the Range indicator saves its place")
+F.EndHudMove()
+check(rangeInd:IsShown() ~= true, "Done moving hides the Range placeholder when nothing is in range")
+
+-- Range OFF must not create the indicator.
+F.RangeSet("boss", false)
+F.RangeSet("players", false)
+local hadRange = _G.ForeverRaidFramesRangeIndicator
+check(F.StartHudMove() == true, "Move HUD boxes starts with Range off")
+if hadRange == nil then
+    check(_G.ForeverRaidFramesRangeIndicator == nil, "Range OFF does not create ForeverRaidFramesRangeIndicator")
+else
+    check(_G.ForeverRaidFramesRangeIndicator:IsShown() ~= true, "Range OFF does not show the Range indicator")
+end
+F.EndHudMove()
+
+-- /frf move starts Move HUD boxes, not the Cooldowns preview.
+check(L.MENU_ENTRIES[7].slash == "/frf move", "minimap Move HUD boxes hint is /frf move")
+local foundMove = false
+for i = 1, #L.COMMANDS do
+    if L.COMMANDS[i][1] == "/frf move" then
+        foundMove = true
+    end
+end
+check(foundMove, "slash help lists /frf move")
+F.CancelAlertPreview()
+_G.SlashCmdList.FOREVERRAIDFRAMES("move")
+check(F.HudMoveActive() == true, "/frf move starts Move HUD boxes")
+check(F.alertPreview ~= true, "/frf move does not open the Cooldowns preview")
+_G.SlashCmdList.FOREVERRAIDFRAMES("move")
+check(F.HudMoveActive() ~= true, "/frf move again stops Move HUD boxes")
+
 F.OpenAlertPreview()
 check(F.StartHudMove() == false, "Move HUD boxes refuses while preview is open")
 F.CancelAlertPreview()

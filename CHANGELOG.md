@@ -10,7 +10,8 @@
 - The minimap right-click menu has seven rows: Options, four HUD toggles,
   Hide BG Honor bar, and Move HUD boxes. Left-click still shows or hides frames.
 - Move HUD boxes hides the options window, shows only tools that are on, saves
-  each drag at once, and ends on Done moving or combat start.
+  each drag at once, and ends on Done moving or combat start. `/frf move`
+  starts or stops it. The Range indicator can be placed even with no target.
 - `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open the
   matching tab. Last tab is saved as `db.optionsTab`. Saved data version stays 9.
 - Raid Debuff Focus no longer scans the player twice in a raid, ignores

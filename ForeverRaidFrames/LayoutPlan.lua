@@ -985,7 +985,7 @@ end
 -- 0.6.15 adds 2 range rows; at 18 (gap 4) the 29 rows keep the window at 598.
 -- 0.6.22 adds /frf honorbar. Keep 18 px rows and fit 31 rows under 620 by
 -- tightening the title gap, the gap above the help line, and the bottom pad.
-L.CMD_ROW_H = 18
+L.CMD_ROW_H = 17
 
 function L.SlashWindowRects(n)
     n = n or #L.COMMANDS
@@ -1031,6 +1031,7 @@ L.COMMANDS = {
     { "/frf flash", "Cooldowns tab; drag any alert at any time" },
     { "/frf flash on, off", "on or off even with the frames hidden" },
     { "/frf alerts move, reset, test", "alert look, preview, reset places" },
+    { "/frf move", "Move HUD boxes; drag any shown box, then Done moving" },
     { "/frf ret", "Ret rotation helper window (all its settings)" },
     { "/frf ret on, off, toggle", "Ret rotation bar on or off (off by default)" },
     { "/frf ret lock, unlock, reset", "lock the Ret bar, or move it back" },
@@ -1136,7 +1137,7 @@ L.MENU_ENTRIES = {
     { key = "debuffOn", label = "Raid Debuff Focus: on", slash = "/frf debuffs on, off" },
     { key = "rangeOn", label = "Range checks: on", slash = "/frf range boss, players" },
     { key = "honorOn", label = "Hide BG Honor bar: on", slash = "/frf honorbar" },
-    { key = "moveHud", label = "Move HUD boxes", slash = "/frf alerts move" },
+    { key = "moveHud", label = "Move HUD boxes", slash = "/frf move" },
 }
 
 function L.MenuRects(n)

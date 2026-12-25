@@ -566,7 +566,7 @@ do
     check(s.window.w == 760 and s.window.h == 620, "options window is 760 x 620")
     check(s.homeRange ~= nil, "Home tab has 8-yard Range")
     check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window under 620 px: " .. L.SlashWindowRects(#L.COMMANDS).window.h)
-    check(L.CMD_ROW_H - 14 >= 4, "slash row gap at least 4 px")
+    check(L.CMD_ROW_H - 14 >= 3, "slash row gap at least 3 px")
     local found = 0
     for _, c in ipairs(L.COMMANDS) do if c[1]:find("^/frf range") then found = found + 1 end end
     check(found == 2, "two /frf range rows in the command list")
