@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.6.21 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.6.22 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.6.21"
+F.VERSION = "0.6.22"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -558,6 +558,8 @@ local function DefaultDB()
         pinOrder = {},
         pinLock = false,
         pinScale = 1.0,
+        -- 0.6.22: hide WoW Forever's Honor Status Bar 1 inside battlegrounds.
+        hideBgHonorBar = false,
     }
 end
 
@@ -805,6 +807,11 @@ local function ApplyDefaults(db)
         db.pinScale = L.ClampPinScale(db.pinScale)
     elseif type(db.pinScale) ~= "number" then
         db.pinScale = 1.0
+    end
+    -- 0.6.22: optional BG Honor bar hide. Missing or bad values stay off.
+    -- Saved data version stays 9.
+    if db.hideBgHonorBar ~= true then
+        db.hideBgHonorBar = false
     end
     db.version = DB_VERSION
     return db
@@ -1342,6 +1349,18 @@ local function HandleSlash(msg)
         end
         return
     end
+    -- 0.6.22: hide Honor Status Bar 1 inside battlegrounds.
+    if cmd == "honorbar" or cmd == "honorbar on" or cmd == "honorbar off" or cmd == "honorbar toggle" then
+        local on = cmd ~= "honorbar off"
+        if cmd == "honorbar" or cmd == "honorbar toggle" then
+            on = not (F.HideBgHonorBarOn and F.HideBgHonorBarOn())
+        end
+        if F.SetHideBgHonorBar then
+            F.SetHideBgHonorBar(on)
+        end
+        print("Forever Raid Frames: Hide BG Honor bar " .. (on and "on." or "off."))
+        return
+    end
     if cmd == "talents" then
         if F.PrintTalents then
             F.PrintTalents()
@@ -1479,6 +1498,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- Set focus button now, out of combat, never in a click in combat.
         if F.UnitMenuPrebuild then
             F.UnitMenuPrebuild()
+        end
+        -- 0.6.22: Honor bar hide has its own switch and event frame. Off (the
+        -- default) registers nothing and never touches Blizzard status bars.
+        if F.BgHonorStart then
+            F.BgHonorStart()
         end
         return
     end

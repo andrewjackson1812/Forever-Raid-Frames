@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.6.21
+# Forever Raid Frames 0.6.22
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.6.22 (Hide BG Honor bar)
+
+`/frf` has an optional `Hide BG Honor bar` checkbox, Off by default. Turn it on to hide WoW Forever's `Honor 0 / 5500` Status Bar 1 inside battlegrounds. The bar comes back when you leave the battleground, open Edit Mode, or turn the option off. `/frf honorbar` toggles it; `/frf honorbar on` and `/frf honorbar off` set it.
 
 ## 0.6.21 (opaque config windows)
 

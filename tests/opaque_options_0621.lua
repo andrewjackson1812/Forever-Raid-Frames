@@ -276,7 +276,7 @@ end
 
 local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "RaidDebuffData.lua",
-    "Core.lua", "Frames.lua", "SpellBar.lua", "MemberPick.lua", "Pins.lua",
+    "Core.lua", "HonorBar.lua", "Frames.lua", "SpellBar.lua", "MemberPick.lua", "Pins.lua",
     "UnitMenu.lua", "PinsPanel.lua", "CooldownFlash.lua", "ProcAlert.lua",
     "AlertLook.lua", "RetBar.lua", "SecureToggle.lua", "BossAlert.lua",
     "RaidDebuffFocus.lua", "Range.lua", "Settings.lua", "MinimapButton.lua",
@@ -298,7 +298,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.6.21", "version is 0.6.21")
+check(F.VERSION == "0.6.22", "version is 0.6.22")
 check(type(F.PaintOptionsChrome) == "function", "PaintOptionsChrome exists")
 check(type(F.PlaceConfigSubWindow) == "function", "PlaceConfigSubWindow exists")
 check(type(F.ArmOptionsWindow) == "function", "ArmOptionsWindow exists")
@@ -530,7 +530,7 @@ check(rects.window.h <= 820, "flash panel height stays under 820, got " .. tostr
 check(flashPanel.colDivider ~= nil, "flash panel has a column divider")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.6.21", 1, true) ~= nil, "TOC version 0.6.21")
+check(toc:find("## Version: 0.6.22", 1, true) ~= nil, "TOC version 0.6.22")
 
 io.write(string.format("opaque_options_0621: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

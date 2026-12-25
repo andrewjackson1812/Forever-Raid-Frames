@@ -950,6 +950,8 @@ function L.SettingsRects()
         debuffChip = { name = "debuffChip", x = 596, y = 328, w = 144, h = 26, label = "Raid debuffs..." },
         -- 0.5.0: Pinned only, under the help text (the window grows to 586).
         pinnedOnly = { name = "pinnedOnly", x = 20, y = 548, w = 380, h = 26, label = "Pinned only (hide full raid)" },
+        -- 0.6.22: optional hide of Status Bar 1 / Honor inside battlegrounds.
+        hideBgHonorBar = { name = "hideBgHonorBar", x = 408, y = 548, w = 332, h = 26, label = "Hide BG Honor bar" },
         clickHelp = { name = "clickHelp", x = 20, y = 480, w = w - 40, h = 66, label = "Left-click a square to target that player. Click a spell button under a square to cast it on that player (highest rank you know). Divine Intervention needs Shift + click. Blessings: Shift + click for the Greater Blessing. Right-click a square for Pin to own frame and Set focus; Ctrl + right-click a square sets focus, also in combat. Shift + right-click a square to choose that player's spell buttons. A colored outline means that player has a debuff you can remove; with Cleanse only on, that frame shows just Cleanse. Split groups: drag a group by its name bar. Pinned frames: drag one by its name bar; each has its own spell buttons." },
     }
 end
@@ -960,13 +962,15 @@ end
 -- 3 boss rows; at 20 the 26 rows keep the window at 596 (<= 600). 0.6.1 adds a
 -- 4th boss row; at 19 (gap 5) the 27 rows keep the window at 589.
 -- 0.6.15 adds 2 range rows; at 18 (gap 4) the 29 rows keep the window at 598.
+-- 0.6.22 adds /frf honorbar. Keep 18 px rows and fit 31 rows under 620 by
+-- tightening the title gap, the gap above the help line, and the bottom pad.
 L.CMD_ROW_H = 18
 
 function L.SlashWindowRects(n)
     n = n or #L.COMMANDS
     local w = 560
     local cmdW = 190
-    local y = 40
+    local y = 32
     local rows = {}
     for i = 1, n do
         local ry = y + (i - 1) * L.CMD_ROW_H
@@ -975,9 +979,9 @@ function L.SlashWindowRects(n)
             desc = { name = "cmdDesc-" .. i, x = 16 + cmdW + 12, y = ry, w = w - 32 - cmdW - 12, h = L.CMD_ROW_H },
         }
     end
-    y = y + n * L.CMD_ROW_H + 8
+    y = y + n * L.CMD_ROW_H + 4
     local help = { name = "slashHelp", x = 16, y = y, w = w - 32, h = 16, label = "/frf help lists these in chat too." }
-    local h = y + 16 + 12
+    local h = y + 16 + 8
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
@@ -1018,6 +1022,7 @@ L.COMMANDS = {
     { "/frf range, range options", "every range reading in chat; Range checks window" },
     { "/frf debuffs", "Raid Debuff Focus window (off by default)" },
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
+    { "/frf honorbar on, off", "hide Honor Status Bar 1 in battlegrounds (off by default)" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
 }
 

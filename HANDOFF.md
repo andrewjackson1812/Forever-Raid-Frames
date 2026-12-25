@@ -1,11 +1,23 @@
-# ForeverRaidFrames 0.6.21: handoff notes
+# ForeverRaidFrames 0.6.22: handoff notes
 
-Updated Dec 24, 2026. Times are 24-hour EST.
+Updated Dec 25, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.6.21. TOC `## Version: 0.6.21`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.6.21** (opaque config windows) is on branch `cursor/opaque-options-0621-1454`, built on `main` 0.6.20.
+- **Repo version on this branch:** ForeverRaidFrames 0.6.22. TOC `## Version: 0.6.22`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.6.22** (Hide BG Honor bar) is on branch `cursor/hide-bg-honor-bar-0622-bb7c`, built on `main` 0.6.21.
+- **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.6.22 (Hide BG Honor bar)
+- WoW Forever 1.60.1 can pop Status Bar 1 inside battlegrounds showing `Honor 0 / 5500`, and Edit Mode has no Hide option for that bar.
+- Optional `db.hideBgHonorBar` defaults false. `/frf` has a `Hide BG Honor bar` checkbox. `/frf honorbar` toggles, and `/frf honorbar on|off` sets it.
+- Runtime lives in `HonorBar.lua`. When the setting is off, the addon does not hook actions onto Blizzard status bars and does not read or write their alpha.
+- When the setting is on, a battleground is `IsInInstance()` with `instanceType == "pvp"`. The Honor container is found from `MainStatusTrackingBarContainer`, `StatusTrackingBarManager.barContainers`, `HonorStatusBar`, `shownBarIndex` / `bars`, frame name, or OverlayFrame text matching `Honor`. A Reputation bar on Status Bar 1 is left alone. If the client exposes Status Bar 1 with no child-bar info, `MainStatusTrackingBarContainer` is hidden only while in a battleground.
+- Hide uses `SetAlpha(0)`. Restore uses the saved prior alpha (default 1). The addon never calls `Hide()` or `Show()` on those Edit Mode frames, including in combat.
+- Edit Mode (`EditModeManagerFrame:IsEditModeActive()`) restores the bar so Status Bar 1 can still be seen and moved.
+- Re-apply on `PLAYER_ENTERING_WORLD`, `ZONE_CHANGED_NEW_AREA`, and `hooksecurefunc(StatusTrackingBarManager, "UpdateBarsShown")`. The hook is installed once when the setting is turned on, and is a no-op while the setting is off. Leaving the battleground, opening Edit Mode, or turning the setting off restores the bar at once.
+- Tests: `lua5.1 tests/hide_bg_honor_bar_0622.lua`.
+- Checks on this branch: `luac5.1 -p` 23 addon files + 17 test files, 0 errors; `hide_bg_honor_bar_0622` 55 checks, 0 failures; `opaque_options_0621` 80; `raid_debuff_focus_0620` 205; full `tests/` suite 17 files, 0 failures (`audit_0610` 23407, `cd_sound_0617` 1120, `cd_ooc_boxes_0619` 845, `cd_stay_ready_0618` 299, `alerts_movable_0616` 253, `range_0615` 182, `boss_emote_0611` 168, `boss_untargeted_0615` 149, `cd_fix_0614` 82, `cd_talents_0614` 82, `cd_independent_0612` 64, `cd_preview_0613` 54, `cd_countdown_0613` 50, `cd_live_0614` 44).
 
 ## 0.6.21 (opaque config windows)
 - Tim's 0.6.20 in-game report: "The windows are transparent can we clean this up". `/frf` and `/frf flash` were semi-transparent and opened on top of each other, so both windows and the game world showed through.
@@ -396,7 +408,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.18 | Ready flash stays up until the spell is used (Stay until used, default On) | not installed |
 | 0.6.19 | Out of combat boxes, independent On CD look, separate On CD / Avail picks | not installed |
 | 0.6.20 | Raid Debuff Focus window, per-raid debuff checklist, secret-value fallback | merged to main in PR #14 |
-| 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | not installed |
+| 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | merged to main in PR #15 |
+| 0.6.22 | Optional Hide BG Honor bar for Forever 1.60.1 Status Bar 1 in battlegrounds | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.
