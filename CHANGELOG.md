@@ -14,6 +14,9 @@
   The addon never calls `Hide()` or `Show()` on Blizzard's status bar container
   and never writes fields on those frames. `FadeInAnimation` `OnFinished` re-hides
   the Honor bar if Blizzard fades it back in while the option is on.
+- If the first hide lands while FadeInAnimation is playing or GetAlpha is 0,
+  the saved restore alpha is 1, so turning the option off or opening Edit Mode
+  brings Status Bar 1 back.
 - Tooltip and `/frf honorbar` help now say the bar is hidden everywhere.
 - Tests: tests/hide_bg_honor_bar_0622.lua.
 

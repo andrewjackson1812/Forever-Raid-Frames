@@ -28,7 +28,7 @@ local bgHonorEditHooked = false
 -- FadeInAnimation groups we already hooked. Weak keys; never a field on Blizzard.
 local fadeHooked = setmetatable({}, { __mode = "k" })
 
--- Forever 1.60.1 Shared/StatusTrackingBarConstants.lua: BarsEnum.Honor = 2.
+-- Forever 1.60.1: StatusTrackingBarInfo.BarsEnum.Honor = 2.
 local HONOR_BAR_INDEX = 2
 
 function F.HideBgHonorBarOn()
@@ -36,12 +36,15 @@ function F.HideBgHonorBarOn()
 end
 
 local function HonorBarIndex()
-    local barsEnum = _G.BarsEnum
-    if type(barsEnum) == "table" then
-        local honor = barsEnum.Honor
-        local p, tag = Plain(honor)
-        if tag == "ok" and type(p) == "number" then
-            return p
+    local info = _G.StatusTrackingBarInfo
+    if type(info) == "table" then
+        local barsEnum = info.BarsEnum
+        if type(barsEnum) == "table" then
+            local honor = barsEnum.Honor
+            local p, tag = Plain(honor)
+            if tag == "ok" and type(p) == "number" then
+                return p
+            end
         end
     end
     return HONOR_BAR_INDEX
@@ -238,16 +241,34 @@ local function EachStatusContainer(fn)
     end
 end
 
+local function FadeInPlaying(frame)
+    if type(frame) ~= "table" then
+        return false
+    end
+    local anim = frame.FadeInAnimation
+    if type(anim) ~= "table" or type(anim.IsPlaying) ~= "function" then
+        return false
+    end
+    local ok, playing = pcall(anim.IsPlaying, anim)
+    if not ok then
+        return false
+    end
+    local p, tag = Plain(playing)
+    return tag == "ok" and p == true
+end
+
 local function HideHonorFrame(frame)
     if not frame or type(frame.SetAlpha) ~= "function" then
         return
     end
     if savedAlpha[frame] == nil then
+        -- First hide can land while FadeInAnimation is playing and GetAlpha()
+        -- reports 0. Saving 0 would restore an invisible bar later.
         local saved = 1
-        if type(frame.GetAlpha) == "function" then
+        if not FadeInPlaying(frame) and type(frame.GetAlpha) == "function" then
             local ok, alpha = pcall(frame.GetAlpha, frame)
             local p, tag = Plain(ok and alpha or nil)
-            if ok and tag == "ok" and type(p) == "number" then
+            if ok and tag == "ok" and type(p) == "number" and p > 0 then
                 saved = p
             end
         end
@@ -276,13 +297,11 @@ local function RestoreHonorFrames(keep)
     end
 end
 
-local function OnHonorFadeInFinished(container)
-    if not F.HideBgHonorBarOn() or EditModeActive() then
-        return
-    end
-    if ContainerHonorState(container) == "honor" then
-        HideHonorFrame(container)
-    end
+local function OnHonorFadeInFinished()
+    -- Re-apply the full hide/restore pass so a switch from Honor to XP or
+    -- reputation during fade-in still restores alpha without waiting for
+    -- UpdateBarsShown.
+    F.ApplyBgHonorBar()
 end
 
 local function HookContainerFadeIn(container)
@@ -294,7 +313,7 @@ local function HookContainerFadeIn(container)
         return
     end
     local ok = pcall(anim.HookScript, anim, "OnFinished", function()
-        OnHonorFadeInFinished(container)
+        OnHonorFadeInFinished()
     end)
     if ok then
         fadeHooked[container] = true

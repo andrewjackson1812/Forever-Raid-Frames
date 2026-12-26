@@ -13,13 +13,14 @@ Updated Dec 26, 2026. Times are 24-hour EST.
 ## 0.7.1 (Hide PvP Honor bar everywhere)
 - Tim's in-game report on Forever 1.60.1: with `Hide PvP Honor bar` on, the empty 20-segment Honor bar still showed in Stormwind. 0.7.0 hid Status Bar 1 only when `IsInInstance()` was `"pvp"` or `"arena"`. Forever can also show Honor in cities when Honor is watched as experience.
 - When the toggle is on and Edit Mode is not active, `ApplyBgHonorBar` hides the Honor bar everywhere. Toggle off or Edit Mode still restores the saved alpha.
-- Honor is identified first by `container.shownBarIndex == 2` or the shown bar's `barIndex == 2` (`BarsEnum.Honor = 2`). Name and OverlayFrame text remain fallbacks, because child Honor bars are unnamed `HonorStatusBarTemplate` frames and overlay text is filled only on hover or animation.
+- Honor is identified first by `container.shownBarIndex == 2` or the shown bar's `barIndex == 2` (`StatusTrackingBarInfo.BarsEnum.Honor`, fallback 2). Name and OverlayFrame text remain fallbacks, because child Honor bars are unnamed `HonorStatusBarTemplate` frames and overlay text is filled only on hover or animation.
 - The unidentified `MainStatusTrackingBarContainer` fallback still runs only in a PvP instance. Outside battlegrounds and arenas, an XP or reputation bar on Status Bar 1 is left visible. Switching a container from Honor to XP or reputation restores alpha at once.
 - Hide still uses `SetAlpha(0)` and a local weak-keyed saved-alpha table. The addon never calls `Hide()` or `Show()` on Blizzard frames and never writes fields on them.
-- `container.FadeInAnimation` is hooked with `HookScript("OnFinished")`, guarded by a local weak-keyed set, so a Blizzard fade-in cannot leave the Honor bar visible while the toggle is on.
+- `container.FadeInAnimation` is hooked with `HookScript("OnFinished")`, guarded by a local weak-keyed set, so a Blizzard fade-in cannot leave the Honor bar visible while the toggle is on. The OnFinished hook calls `ApplyBgHonorBar()`. If the first hide happens while FadeInAnimation is playing or `GetAlpha()` is 0, saved alpha is 1.
 - Tooltip and `/frf honorbar` help say the bar is hidden everywhere.
 - Tests: `lua5.1 tests/hide_bg_honor_bar_0622.lua`.
-- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 508 warnings / 0 errors in 23 addon files, same count as `main` 0.7.0 (WoW globals; 0 new warnings); `hide_bg_honor_bar_0622` 103 checks, 0 failures; full `tests/` suite 18 files, 0 failures.
+- Claude PR #18: S1 saves alpha 1 when the first hide happens during FadeInAnimation or `GetAlpha()` is 0; N1 makes FadeIn `OnFinished` call `ApplyBgHonorBar()`; N2 reads `StatusTrackingBarInfo.BarsEnum.Honor`.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors on 23 addon files and `tests/hide_bg_honor_bar_0622.lua` (Lua 5.1, WoW globals, `string.trim` declared); `hide_bg_honor_bar_0622` 112 checks, 0 failures; full `tests/` suite 18 files, 0 failures.
 
 ## 0.7.0 (tabbed options window)
 - `/frf` is one opaque 760 x 620 window with tabs Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. `L.SETTINGS_H_MAX` is 620. Each tab is built on first view. Old standalone Flash/Boss/Debuffs/Range config panels are not created.

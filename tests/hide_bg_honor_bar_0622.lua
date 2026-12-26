@@ -169,7 +169,9 @@ function _G.hooksecurefunc(tbl, method, hook)
     end
 end
 
-_G.BarsEnum = { Experience = 1, Honor = 2, Reputation = 3 }
+_G.StatusTrackingBarInfo = {
+    BarsEnum = { Experience = 1, Honor = 2, Reputation = 3 },
+}
 
 local honorBar = _G.CreateFrame("Frame", "HonorStatusBar")
 honorBar._name = "HonorStatusBar"
@@ -180,6 +182,10 @@ honorBar.OverlayFrame = { Text = overlayText }
 
 local fadeAnim = widget()
 fadeAnim._hookCalls = 0
+fadeAnim._playing = false
+fadeAnim.IsPlaying = function(self)
+    return self._playing == true
+end
 fadeAnim.HookScript = function(self, event, fn)
     self._hookCalls = (self._hookCalls or 0) + 1
     local prev = self._scripts[event]
@@ -261,6 +267,7 @@ local function resetBar()
     mainBar._getAlphaCalls = 0
     honorBar._hideCalls = 0
     honorBar._showCalls = 0
+    fadeAnim._playing = false
 end
 
 local function blizzardUntouched()
@@ -649,6 +656,69 @@ check(mainBar:GetAlpha() == 1, "0.7.1: Edit Mode active restores alpha outside a
 _G.EditModeManagerFrame._active = false
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 0, "0.7.1: leaving Edit Mode outside a BG hides Honor again")
+F.SetHideBgHonorBar(false)
+
+-- S1: first hide during FadeInAnimation must not save alpha 0.
+F.SetHideBgHonorBar(false)
+resetBar()
+showHonorBar()
+_G.__inInstance = false
+_G.__instanceType = "none"
+_G.EditModeManagerFrame._active = false
+mainBar._alpha = 0
+fadeAnim._playing = true
+F.SetHideBgHonorBar(true)
+check(mainBar:GetAlpha() == 0, "S1: first hide during fade-in still sets alpha 0")
+F.SetHideBgHonorBar(false)
+check(mainBar:GetAlpha() == 1, "S1: turning the option off after a fade-in hide restores alpha to 1")
+
+F.SetHideBgHonorBar(false)
+resetBar()
+showHonorBar()
+mainBar._alpha = 0
+fadeAnim._playing = true
+F.SetHideBgHonorBar(true)
+check(mainBar:GetAlpha() == 0, "S1: first hide during fade-in before Edit Mode sets alpha 0")
+_G.EditModeManagerFrame._active = true
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "S1: entering Edit Mode after a fade-in hide restores alpha to 1")
+_G.EditModeManagerFrame._active = false
+F.SetHideBgHonorBar(false)
+
+-- S1: GetAlpha() == 0 on first hide, even if FadeInAnimation is not playing.
+resetBar()
+showHonorBar()
+mainBar._alpha = 0
+fadeAnim._playing = false
+F.SetHideBgHonorBar(true)
+check(mainBar:GetAlpha() == 0, "S1: first hide with GetAlpha 0 still sets alpha 0")
+F.SetHideBgHonorBar(false)
+check(mainBar:GetAlpha() == 1, "S1: turning the option off after GetAlpha 0 restores alpha to 1")
+
+resetBar()
+showHonorBar()
+mainBar._alpha = 0
+fadeAnim._playing = false
+F.SetHideBgHonorBar(true)
+_G.EditModeManagerFrame._active = true
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "S1: entering Edit Mode after GetAlpha 0 restores alpha to 1")
+_G.EditModeManagerFrame._active = false
+F.SetHideBgHonorBar(false)
+
+-- N1: FadeIn OnFinished re-applies the full pass if Honor switched to XP.
+F.SetHideBgHonorBar(true)
+resetBar()
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "N1: Honor is hidden before fade-in finishes")
+showOtherBar("ExpStatusBar", "XP 1200 / 5500", 1)
+mainBar._alpha = 1
+local n1FadeFinished = fadeAnim._scripts.OnFinished
+if type(n1FadeFinished) == "function" then
+    n1FadeFinished(fadeAnim)
+end
+check(mainBar:GetAlpha() == 1, "N1: FadeIn OnFinished restores alpha after Honor switched to XP")
 F.SetHideBgHonorBar(false)
 
 -- Layout: checkbox sits on /frf with no overlap; slash list stays short.
