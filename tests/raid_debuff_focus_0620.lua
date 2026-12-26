@@ -258,7 +258,7 @@ local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local RD = _G.ForeverRaidFrames_RaidDebuffData
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.7.0", "version is 0.7.0")
+check(F.VERSION == "0.7.1", "version is 0.7.1")
 check(RD ~= nil, "RaidDebuffData loaded")
 
 -- Layout lint: 0 overlaps, 0 clipping, every raid tab.
@@ -733,7 +733,7 @@ _G.SlashCmdList.FOREVERRAIDFRAMES("debuffs")
 check(panel:IsShown() == true, "/frf debuffs opens the panel")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
+check(toc:find("## Version: 0.7.1", 1, true) ~= nil, "TOC version 0.7.1")
 check(toc:find("RaidDebuffData.lua", 1, true) ~= nil, "TOC loads RaidDebuffData.lua")
 check(toc:find("RaidDebuffFocus.lua", 1, true) ~= nil, "TOC loads RaidDebuffFocus.lua")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "TOC Interface 16001")

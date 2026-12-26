@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.7.0: optional Hide PvP Honor bar. Lua 5.1.
+-- ForeverRaidFrames 0.7.1: optional Hide PvP Honor bar. Lua 5.1.
 -- Run: lua5.1 tests/hide_bg_honor_bar_0622.lua
 
 local ROOT = arg[0]:match("^(.*)/tests/hide_bg_honor_bar_0622%.lua$") or "."
@@ -169,19 +169,38 @@ function _G.hooksecurefunc(tbl, method, hook)
     end
 end
 
+_G.BarsEnum = { Experience = 1, Honor = 2, Reputation = 3 }
+
 local honorBar = _G.CreateFrame("Frame", "HonorStatusBar")
 honorBar._name = "HonorStatusBar"
+honorBar.barIndex = 2
 local overlayText = widget()
 overlayText._text = "Honor 0 / 5500"
 honorBar.OverlayFrame = { Text = overlayText }
 
+local fadeAnim = widget()
+fadeAnim._hookCalls = 0
+fadeAnim.HookScript = function(self, event, fn)
+    self._hookCalls = (self._hookCalls or 0) + 1
+    local prev = self._scripts[event]
+    self._scripts[event] = function(...)
+        if type(prev) == "function" then
+            prev(...)
+        end
+        if type(fn) == "function" then
+            fn(...)
+        end
+    end
+end
+
 local mainBar = _G.CreateFrame("Frame", "MainStatusTrackingBarContainer")
 mainBar._name = "MainStatusTrackingBarContainer"
 mainBar._alpha = 1
-mainBar.bars = { honorBar }
-mainBar.shownBarIndex = 1
+mainBar.bars = { [2] = honorBar }
+mainBar.shownBarIndex = 2
 mainBar.HonorStatusBar = honorBar
 mainBar.OverlayFrame = { Text = overlayText }
+mainBar.FadeInAnimation = fadeAnim
 
 _G.StatusTrackingBarManager = {
     barContainers = { mainBar },
@@ -228,7 +247,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.7.0", "version is 0.7.0")
+check(F.VERSION == "0.7.1", "version is 0.7.1")
 check(type(F.HideBgHonorBarOn) == "function", "HideBgHonorBarOn exists")
 check(type(F.SetHideBgHonorBar) == "function", "SetHideBgHonorBar exists")
 check(type(F.ApplyBgHonorBar) == "function", "ApplyBgHonorBar exists")
@@ -262,17 +281,18 @@ check(mainBar:GetAlpha() == 1, "default off leaves MainStatusTrackingBarContaine
 check(mainBar._alphaCalls == 0, "default off never calls SetAlpha on Status Bar 1")
 check(blizzardUntouched(), "default off never Hide/Show Blizzard status bars")
 
--- Turning on outside a BG leaves alpha at 1.
+-- Turning on outside a BG hides the Honor bar everywhere.
 resetBar()
 _G.__inInstance = false
 _G.__instanceType = "none"
 F.SetHideBgHonorBar(true)
 check(F.db.hideBgHonorBar == true, "SetHideBgHonorBar(true) saves the setting")
-check(mainBar:GetAlpha() == 1, "toggle on outside a BG (none) leaves alpha at 1")
+check(mainBar:GetAlpha() == 0, "toggle on outside a BG (none / Stormwind) hides the Honor bar")
+check(blizzardUntouched(), "hiding outside a BG never Hide/Show Blizzard frames")
 _G.__instanceType = "raid"
 _G.__inInstance = true
 F.ApplyBgHonorBar()
-check(mainBar:GetAlpha() == 1, "toggle on in a raid leaves alpha at 1")
+check(mainBar:GetAlpha() == 0, "toggle on in a raid hides the Honor bar")
 
 -- Entering a BG with the toggle on sets alpha to 0, including after UpdateBarsShown.
 resetBar()
@@ -293,7 +313,7 @@ if ev and ev:GetScript("OnEvent") then
 end
 check(mainBar:GetAlpha() == 0, "ZONE_CHANGED_NEW_AREA keeps Status Bar 1 hidden in a BG")
 
--- Leaving the BG restores alpha to 1.
+-- Leaving the BG keeps the Honor bar hidden while the toggle stays on.
 _G.__inInstance = false
 _G.__instanceType = "none"
 if ev and ev:GetScript("OnEvent") then
@@ -301,7 +321,7 @@ if ev and ev:GetScript("OnEvent") then
 else
     F.ApplyBgHonorBar()
 end
-check(mainBar:GetAlpha() == 1, "leaving the BG restores Status Bar 1 alpha to 1")
+check(mainBar:GetAlpha() == 0, "leaving the BG keeps Status Bar 1 hidden while the toggle is on")
 
 -- Turning the toggle off mid-BG restores alpha to 1.
 resetBar()
@@ -328,7 +348,7 @@ _G.EditModeManagerFrame:EnterEditMode()
 check(mainBar:GetAlpha() == 1, "EnterEditMode hook keeps Status Bar 1 visible")
 _G.EditModeManagerFrame._active = false
 _G.EditModeManagerFrame:ExitEditMode()
-check(mainBar:GetAlpha() == 0, "leaving Edit Mode in a BG hides Status Bar 1 again")
+check(mainBar:GetAlpha() == 0, "leaving Edit Mode hides Status Bar 1 again")
 
 -- Combat: SetAlpha only, never Hide() or Show() on Blizzard frames.
 resetBar()
@@ -378,8 +398,9 @@ repText._text = "Stormwind 1200 / 3000"
 repBar.OverlayFrame = { Text = repText }
 _G.HonorStatusBar = nil
 mainBar.HonorStatusBar = nil
-mainBar.bars = { repBar }
-mainBar.shownBarIndex = 1
+repBar.barIndex = 3
+mainBar.bars = { [3] = repBar }
+mainBar.shownBarIndex = 3
 mainBar.OverlayFrame = { Text = repText }
 F.SetHideBgHonorBar(true)
 _G.__inInstance = true
@@ -388,7 +409,8 @@ F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 1, "Reputation on Status Bar 1 is not hidden in a BG")
 _G.HonorStatusBar = savedHonorGlobal
 mainBar.HonorStatusBar = honorBar
-mainBar.bars = { honorBar }
+mainBar.bars = { [2] = honorBar }
+mainBar.shownBarIndex = 2
 mainBar.OverlayFrame = { Text = overlayText }
 overlayText._text = "Honor 0 / 5500"
 honorBar._name = "HonorStatusBar"
@@ -398,24 +420,26 @@ F.SetHideBgHonorBar(false)
 local function showHonorBar()
     _G.HonorStatusBar = honorBar
     honorBar._name = "HonorStatusBar"
+    honorBar.barIndex = 2
     overlayText._text = "Honor 0 / 5500"
     honorBar.OverlayFrame = { Text = overlayText }
     mainBar.HonorStatusBar = honorBar
-    mainBar.bars = { honorBar }
-    mainBar.shownBarIndex = 1
+    mainBar.bars = { [2] = honorBar }
+    mainBar.shownBarIndex = 2
     mainBar.OverlayFrame = { Text = overlayText }
 end
 
-local function showOtherBar(name, text)
+local function showOtherBar(name, text, index)
     _G.HonorStatusBar = nil
     local other = widget()
     other._name = name
+    other.barIndex = index or 1
     local otherText = widget()
     otherText._text = text
     other.OverlayFrame = { Text = otherText }
     mainBar.HonorStatusBar = nil
-    mainBar.bars = { other }
-    mainBar.shownBarIndex = 1
+    mainBar.bars = { [other.barIndex] = other }
+    mainBar.shownBarIndex = other.barIndex
     mainBar.OverlayFrame = { Text = otherText }
     return other, otherText
 end
@@ -427,7 +451,7 @@ _G.__inInstance = true
 _G.__instanceType = "pvp"
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 0, "R2 S1: Honor is hidden in a BG before the switch")
-showOtherBar("ReputationStatusBar", "Stormwind 1200 / 3000")
+showOtherBar("ReputationStatusBar", "Stormwind 1200 / 3000", 3)
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 1, "R2 S1: switching from Honor to Reputation in a BG restores alpha to 1")
 
@@ -440,13 +464,13 @@ mainBar.shownBarIndex = nil
 mainBar.OverlayFrame = nil
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 0, "R2 S1: unknown Status Bar 1 is hidden in a BG")
-showOtherBar("ExpStatusBar", "XP 1200 / 5500")
+showOtherBar("ExpStatusBar", "XP 1200 / 5500", 1)
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 1, "R2 S1: switching from unknown to XP in a BG restores alpha to 1")
 
 -- R2 N1: Honor Hold reputation is not the Honor bar.
 resetBar()
-showOtherBar("ReputationStatusBar", "Honor Hold 3000 / 6000")
+showOtherBar("ReputationStatusBar", "Honor Hold 3000 / 6000", 3)
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 1, "R2 N1: Honor Hold reputation in a BG is not hidden")
 
@@ -460,7 +484,7 @@ emptyText._text = ""
 emptyBar.OverlayFrame = { Text = emptyText }
 mainBar.HonorStatusBar = nil
 mainBar.bars = { emptyBar }
-mainBar.shownBarIndex = 1
+mainBar.shownBarIndex = nil
 mainBar.OverlayFrame = { Text = emptyText }
 F.ApplyBgHonorBar()
 check(mainBar:GetAlpha() == 0, "R2 N2: empty text is treated as unknown and hidden in a BG")
@@ -490,7 +514,141 @@ check(mainBar:GetAlpha() == 0, "R2 N5: arena hides the Honor bar")
 _G.__inInstance = false
 _G.__instanceType = "none"
 F.ApplyBgHonorBar()
-check(mainBar:GetAlpha() == 1, "R2 N5: leaving the arena restores alpha to 1")
+check(mainBar:GetAlpha() == 0, "R2 N5: leaving the arena keeps the Honor bar hidden while the toggle is on")
+F.SetHideBgHonorBar(false)
+check(mainBar:GetAlpha() == 1, "R2 N5: turning the toggle off after leaving the arena restores alpha to 1")
+
+-- 0.7.1: Honor bar shown in Stormwind / open world is hidden by bar index,
+-- even when the child bar is unnamed and overlay text is empty.
+F.SetHideBgHonorBar(true)
+resetBar()
+_G.HonorStatusBar = nil
+honorBar._name = nil
+honorBar.barIndex = 2
+overlayText._text = ""
+honorBar.OverlayFrame = { Text = overlayText }
+mainBar.HonorStatusBar = nil
+mainBar.bars = { [2] = honorBar }
+mainBar.shownBarIndex = 2
+mainBar.OverlayFrame = { Text = overlayText }
+_G.__inInstance = false
+_G.__instanceType = "none"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: unnamed Honor bar (shownBarIndex 2) is hidden in Stormwind")
+check(blizzardUntouched(), "0.7.1: Stormwind hide never Hide/Show Blizzard frames")
+
+-- 0.7.1: name/text fallback still identifies Honor when index is missing.
+resetBar()
+_G.HonorStatusBar = honorBar
+honorBar._name = "HonorStatusBar"
+honorBar.barIndex = nil
+overlayText._text = "Honor 0 / 5500"
+honorBar.OverlayFrame = { Text = overlayText }
+mainBar.HonorStatusBar = honorBar
+mainBar.bars = { honorBar }
+mainBar.shownBarIndex = 1
+mainBar.OverlayFrame = { Text = overlayText }
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: name/text fallback still hides the Honor bar")
+
+-- 0.7.1: XP or reputation on Status Bar 1 outside a BG stays visible.
+resetBar()
+showOtherBar("ExpStatusBar", "XP 1200 / 5500", 1)
+_G.__inInstance = false
+_G.__instanceType = "none"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: XP on Status Bar 1 outside a BG stays visible")
+showOtherBar("ReputationStatusBar", "Stormwind 1200 / 3000", 3)
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: reputation on Status Bar 1 outside a BG stays visible")
+
+-- 0.7.1: unidentified Status Bar 1 outside a BG is not hidden.
+resetBar()
+_G.HonorStatusBar = nil
+mainBar.HonorStatusBar = nil
+mainBar.bars = {}
+mainBar.shownBarIndex = nil
+mainBar.OverlayFrame = nil
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: unknown Status Bar 1 outside a BG is left visible")
+
+-- 0.7.1: switching a hidden Honor container to XP or reputation restores alpha.
+resetBar()
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: Honor is hidden in Stormwind before the switch")
+showOtherBar("ExpStatusBar", "XP 1200 / 5500", 1)
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: switching from Honor to XP outside a BG restores alpha to 1")
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: Honor is hidden again after switching back")
+showOtherBar("ReputationStatusBar", "Stormwind 1200 / 3000", 3)
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: switching from Honor to reputation outside a BG restores alpha to 1")
+
+-- 0.7.1: FadeInAnimation OnFinished re-hides Honor without writing Blizzard fields.
+resetBar()
+showHonorBar()
+_G.__inInstance = false
+_G.__instanceType = "none"
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: Honor is hidden before FadeInAnimation finishes")
+local hooksAfterHide = fadeAnim._hookCalls
+check(hooksAfterHide >= 1, "0.7.1: FadeInAnimation is hooked once Honor hide runs")
+F.ApplyBgHonorBar()
+check(fadeAnim._hookCalls == hooksAfterHide, "0.7.1: FadeInAnimation is not double-hooked")
+mainBar._alpha = 1
+local fadeFinished = fadeAnim._scripts.OnFinished
+check(type(fadeFinished) == "function", "0.7.1: FadeInAnimation OnFinished hook exists")
+if type(fadeFinished) == "function" then
+    fadeFinished(fadeAnim)
+end
+check(mainBar:GetAlpha() == 0, "0.7.1: FadeInAnimation OnFinished re-applies alpha 0")
+check(blizzardUntouched(), "0.7.1: FadeIn re-hide never Hide/Show Blizzard frames")
+local fadeFrfField = nil
+for key in pairs(mainBar) do
+    if type(key) == "string" and string.sub(key, 1, 4) == "_frf" then
+        fadeFrfField = key
+        break
+    end
+end
+check(fadeFrfField == nil, "0.7.1: FadeIn hook writes no _frf field on the container, got " .. tostring(fadeFrfField))
+local fadeAnimFrf = nil
+for key in pairs(fadeAnim) do
+    if type(key) == "string" and string.sub(key, 1, 4) == "_frf" then
+        fadeAnimFrf = key
+        break
+    end
+end
+check(fadeAnimFrf == nil, "0.7.1: FadeIn hook writes no _frf field on the animation, got " .. tostring(fadeAnimFrf))
+
+-- FadeIn while Status Bar 1 is XP must not hide the bar.
+showOtherBar("ExpStatusBar", "XP 1200 / 5500", 1)
+mainBar._alpha = 1
+if type(fadeFinished) == "function" then
+    fadeFinished(fadeAnim)
+end
+check(mainBar:GetAlpha() == 1, "0.7.1: FadeInAnimation OnFinished leaves an XP bar visible")
+
+-- Toggle OFF and Edit Mode still restore alpha outside a BG.
+resetBar()
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: Honor is hidden in Stormwind before toggle off")
+F.SetHideBgHonorBar(false)
+check(mainBar:GetAlpha() == 1, "0.7.1: toggle OFF outside a BG restores alpha to 1")
+F.SetHideBgHonorBar(true)
+resetBar()
+showHonorBar()
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: Honor is hidden in Stormwind before Edit Mode")
+_G.EditModeManagerFrame._active = true
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 1, "0.7.1: Edit Mode active restores alpha outside a BG")
+_G.EditModeManagerFrame._active = false
+F.ApplyBgHonorBar()
+check(mainBar:GetAlpha() == 0, "0.7.1: leaving Edit Mode outside a BG hides Honor again")
 F.SetHideBgHonorBar(false)
 
 -- Layout: checkbox sits on /frf with no overlap; slash list stays short.
@@ -514,10 +672,17 @@ for i = 1, #L.COMMANDS do
     end
 end
 check(found, "/frf help lists honorbar")
+local honorHelp = nil
+for i = 1, #L.COMMANDS do
+    if L.COMMANDS[i][1]:find("honorbar", 1, true) then
+        honorHelp = L.COMMANDS[i][2]
+    end
+end
+check(honorHelp == "hide Honor bar everywhere (default off)", "slash help says hide Honor bar everywhere")
 check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window stays under 620 px")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
+check(toc:find("## Version: 0.7.1", 1, true) ~= nil, "TOC version 0.7.1")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 -- Source never Hide/Show Blizzard status bar containers.
@@ -531,7 +696,15 @@ if src then
     check(code:find("hooksecurefunc", 1, true) ~= nil, "honor-bar helpers hook UpdateBarsShown")
     check(code:find("_frfHonorSavedAlpha", 1, true) == nil, "honor-bar helpers never write _frfHonorSavedAlpha")
     check(code:find("__mode", 1, true) ~= nil, "saved alpha lives in a weak-keyed table")
+    check(code:find("FadeInAnimation", 1, true) ~= nil, "honor-bar helpers hook FadeInAnimation")
+    check(code:find("HookScript", 1, true) ~= nil, "honor-bar helpers use HookScript")
+    check(code:find("OnFinished", 1, true) ~= nil, "honor-bar helpers hook FadeIn OnFinished")
+    check(code:find("shownBarIndex", 1, true) ~= nil, "honor-bar helpers read shownBarIndex")
+    check(code:find("barIndex", 1, true) ~= nil, "honor-bar helpers read barIndex")
 end
+local settingsSrc = io.open(ADDON .. "/Settings.lua", "r"):read("*a")
+check(settingsSrc:find("everywhere", 1, true) ~= nil, "Honor bar tooltip says everywhere")
+check(settingsSrc:find("inside battlegrounds and arenas", 1, true) == nil, "Honor bar tooltip no longer limits hide to battlegrounds and arenas")
 local coreSrc = io.open(ADDON .. "/Core.lua", "r"):read("*a")
 check(coreSrc:find("hooksecurefunc", 1, true) == nil, "Core.lua still does not call hooksecurefunc")
 

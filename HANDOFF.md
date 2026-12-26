@@ -1,13 +1,25 @@
-# ForeverRaidFrames 0.7.0: handoff notes
+# ForeverRaidFrames 0.7.1: handoff notes
 
-Updated Dec 25, 2026. Times are 24-hour EST.
+Updated Dec 26, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.7.0. TOC `## Version: 0.7.0`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.7.0** (tabbed options window) is on branch `cursor/unified-tabbed-ui-0700-0840`, built on `main` 0.6.22 (`44d68f9`).
+- **Repo version on this branch:** ForeverRaidFrames 0.7.1. TOC `## Version: 0.7.1`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.7.1** (Hide PvP Honor bar everywhere) is on branch `cursor/hide-honor-bar-everywhere-071-cc58`, built on `main` 0.7.0 (`0c47e95`).
+- **0.7.0** (tabbed options window) was merged to main in pull request #17.
 - **0.6.22** (Hide BG Honor bar) was merged to main in pull request #16.
 - **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.7.1 (Hide PvP Honor bar everywhere)
+- Tim's in-game report on Forever 1.60.1: with `Hide PvP Honor bar` on, the empty 20-segment Honor bar still showed in Stormwind. 0.7.0 hid Status Bar 1 only when `IsInInstance()` was `"pvp"` or `"arena"`. Forever can also show Honor in cities when Honor is watched as experience.
+- When the toggle is on and Edit Mode is not active, `ApplyBgHonorBar` hides the Honor bar everywhere. Toggle off or Edit Mode still restores the saved alpha.
+- Honor is identified first by `container.shownBarIndex == 2` or the shown bar's `barIndex == 2` (`BarsEnum.Honor = 2`). Name and OverlayFrame text remain fallbacks, because child Honor bars are unnamed `HonorStatusBarTemplate` frames and overlay text is filled only on hover or animation.
+- The unidentified `MainStatusTrackingBarContainer` fallback still runs only in a PvP instance. Outside battlegrounds and arenas, an XP or reputation bar on Status Bar 1 is left visible. Switching a container from Honor to XP or reputation restores alpha at once.
+- Hide still uses `SetAlpha(0)` and a local weak-keyed saved-alpha table. The addon never calls `Hide()` or `Show()` on Blizzard frames and never writes fields on them.
+- `container.FadeInAnimation` is hooked with `HookScript("OnFinished")`, guarded by a local weak-keyed set, so a Blizzard fade-in cannot leave the Honor bar visible while the toggle is on.
+- Tooltip and `/frf honorbar` help say the bar is hidden everywhere.
+- Tests: `lua5.1 tests/hide_bg_honor_bar_0622.lua`.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 508 warnings / 0 errors in 23 addon files, same count as `main` 0.7.0 (WoW globals; 0 new warnings); `hide_bg_honor_bar_0622` 103 checks, 0 failures; full `tests/` suite 18 files, 0 failures.
 
 ## 0.7.0 (tabbed options window)
 - `/frf` is one opaque 760 x 620 window with tabs Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. `L.SETTINGS_H_MAX` is 620. Each tab is built on first view. Old standalone Flash/Boss/Debuffs/Range config panels are not created.
@@ -425,7 +437,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.20 | Raid Debuff Focus window, per-raid debuff checklist, secret-value fallback | merged to main in PR #14 |
 | 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | merged to main in PR #15 |
 | 0.6.22 | Optional Hide BG Honor bar for Forever 1.60.1 Status Bar 1 in battlegrounds | merged to main in PR #16 |
-| 0.7.0 | Tabbed 760 x 620 options window, Move HUD boxes, Raid Debuff Focus and Range efficiency fixes | not installed |
+| 0.7.0 | Tabbed 760 x 620 options window, Move HUD boxes, Raid Debuff Focus and Range efficiency fixes | merged to main in PR #17 |
+| 0.7.1 | Hide PvP Honor bar everywhere when the toggle is on | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

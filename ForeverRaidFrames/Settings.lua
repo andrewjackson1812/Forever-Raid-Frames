@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.7.0 — unified 6-tab opaque options window (760 x 620).
+-- ForeverRaidFrames 0.7.1 — unified 6-tab opaque options window (760 x 620).
 -- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Each tab is built
 -- the first time it is shown. Slash commands stay in their own 560 x 604 window.
 
@@ -283,7 +283,7 @@ local function BuildHome(parent)
         if F.ShowOwnTip then
             F.ShowOwnTip(self, {
                 "Hide PvP Honor bar",
-                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 inside battlegrounds and arenas and restores it when you leave.",
+                "Hides WoW Forever's Honor 0 / 5500 Status Bar 1 everywhere. Restores it when you turn this off or open Edit Mode.",
             })
         end
     end)

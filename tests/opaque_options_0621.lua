@@ -298,7 +298,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.7.0", "version is 0.7.0")
+check(F.VERSION == "0.7.1", "version is 0.7.1")
 check(type(F.PaintOptionsChrome) == "function", "PaintOptionsChrome exists")
 check(type(F.PlaceConfigSubWindow) == "function", "PlaceConfigSubWindow exists")
 check(type(F.ArmOptionsWindow) == "function", "ArmOptionsWindow exists")
@@ -493,7 +493,7 @@ F.OpenFlashPanel()
 check(F.flashPanel and F.flashPanel.colDivider ~= nil, "flash panel has a column divider")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
+check(toc:find("## Version: 0.7.1", 1, true) ~= nil, "TOC version 0.7.1")
 
 io.write(string.format("opaque_options_0621: %d checks, %d failures\n", checks, fails))
 if fails > 0 then

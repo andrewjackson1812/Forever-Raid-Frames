@@ -222,7 +222,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.7.0", "version is 0.7.0")
+check(F.VERSION == "0.7.1", "version is 0.7.1")
 
 local function ready(id)
     _G.__cd[id] = { duration = 0, startTime = _G.__time or 1000, isActive = false, isOnGCD = false }
@@ -591,7 +591,7 @@ check(src:find("showBoxesOoc", 1, true) ~= nil, "CooldownFlash stores showBoxesO
 check(src:find("FlashSpellCdOn", 1, true) ~= nil, "CooldownFlash has FlashSpellCdOn")
 check(src:find("FlashSpellAvailOn", 1, true) ~= nil, "CooldownFlash has FlashSpellAvailOn")
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.0", 1, true) ~= nil, "TOC version 0.7.0")
+check(toc:find("## Version: 0.7.1", 1, true) ~= nil, "TOC version 0.7.1")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "TOC Interface 16001")
 
 io.write(string.format("cd_ooc_boxes_0619: %d checks, %d failures\n", checks, fails))

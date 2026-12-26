@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.7.0
+# Forever Raid Frames 0.7.1
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -24,13 +24,17 @@ Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the On CD box, the Available box, Boss & Dungeon Callouts, and the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
 
+## 0.7.1 (Hide PvP Honor bar everywhere)
+
+`Hide PvP Honor bar` hides WoW Forever's `Honor 0 / 5500` Status Bar 1 everywhere when it is on: cities, the open world, dungeons, raids, battlegrounds, and arenas. The bar comes back when you open Edit Mode or turn the option off. An XP or reputation bar on Status Bar 1 stays visible.
+
 ## 0.7.0 (tabbed options window)
 
 `/frf options` opens one opaque 760 x 620 window. Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Home has the HUD on/off rows, the shared out-of-combat box, Move HUD boxes, Test alerts, Reset alert look, and Slash commands. `/frf move` starts or stops Move HUD boxes. `/frf flash`, `/frf boss`, `/frf debuffs`, and `/frf range options` open their tabs. The minimap right-click menu has eight rows, including Raid / Pins buttons. Home and the minimap menu use the `Hide PvP Honor bar` label. Raid Debuff Focus no longer scans you twice in a raid, and range marks are not cleared on every tick while they are off.
 
 ## 0.6.22 (Hide BG Honor bar)
 
-`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. Turn it on to hide WoW Forever's `Honor 0 / 5500` Status Bar 1 inside battlegrounds and arenas. The bar comes back when you leave the battleground or arena, open Edit Mode, or turn the option off. `/frf honorbar` toggles it.
+`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. 0.7.1 hides the Honor bar everywhere when the option is on. `/frf honorbar` toggles it.
 
 ## 0.6.21 (opaque config windows)
 

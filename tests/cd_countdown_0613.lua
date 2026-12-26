@@ -147,7 +147,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 local BP = _G.ForeverRaidFrames_BossPlan
-check(F.VERSION == "0.7.0", "version is 0.7.0")
+check(F.VERSION == "0.7.1", "version is 0.7.1")
 local issues = BP.LayoutIssues()
 check(#issues == 0, "boss layout has zero issues, got " .. tostring(#issues))
 local panelIssues = L.FlashPanelIssues(13, 1)
