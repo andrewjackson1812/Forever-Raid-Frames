@@ -1,7 +1,9 @@
--- ForeverRaidFrames 0.6.22 — optional Hide BG Honor bar.
+-- ForeverRaidFrames 0.7.1 — optional Hide PvP Honor bar.
 -- Off by default. When off, this file never reads or writes Blizzard bar alpha.
 -- Hide uses SetAlpha(0) only; restore uses the saved prior alpha (default 1).
 -- Never Hide() / Show() those Edit Mode frames, so combat and Edit Mode stay clean.
+-- When the toggle is on, the Honor bar is hidden everywhere (cities, open world,
+-- dungeons, raids, battlegrounds, and arenas), not only inside PvP instances.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -23,9 +25,29 @@ local hiddenCount = 0
 local bgHonorWatch
 local bgHonorHooked = false
 local bgHonorEditHooked = false
+-- FadeInAnimation groups we already hooked. Weak keys; never a field on Blizzard.
+local fadeHooked = setmetatable({}, { __mode = "k" })
+
+-- Forever 1.60.1: StatusTrackingBarInfo.BarsEnum.Honor = 2.
+local HONOR_BAR_INDEX = 2
 
 function F.HideBgHonorBarOn()
     return F.db and F.db.hideBgHonorBar == true
+end
+
+local function HonorBarIndex()
+    local info = _G.StatusTrackingBarInfo
+    if type(info) == "table" then
+        local barsEnum = info.BarsEnum
+        if type(barsEnum) == "table" then
+            local honor = barsEnum.Honor
+            local p, tag = Plain(honor)
+            if tag == "ok" and type(p) == "number" then
+                return p
+            end
+        end
+    end
+    return HONOR_BAR_INDEX
 end
 
 local function InPvpInstance()
@@ -106,9 +128,30 @@ local function LooksHonorText(text)
     return type(text) == "string" and string.find(text, "^%s*Honor%s+%d") ~= nil
 end
 
-local function BarLooksHonor(bar)
-    if not bar then
+local function BarIndexIsHonor(bar)
+    if type(bar) ~= "table" then
         return false
+    end
+    local idx, tag = Plain(bar.barIndex)
+    return tag == "ok" and type(idx) == "number" and idx == HonorBarIndex()
+end
+
+local function ShownIndexIsHonor(container)
+    if type(container) ~= "table" then
+        return false
+    end
+    local idx, tag = Plain(container.shownBarIndex)
+    return tag == "ok" and type(idx) == "number" and idx == HonorBarIndex()
+end
+
+local function BarLooksHonor(bar)
+    if type(bar) ~= "table" then
+        return false
+    end
+    -- Child Honor bars are unnamed HonorStatusBarTemplate frames; overlay text
+    -- is filled only on hover or animation. Index is the reliable signal.
+    if BarIndexIsHonor(bar) then
+        return true
     end
     if bar == _G.HonorStatusBar then
         return true
@@ -125,12 +168,12 @@ local function ContainerActiveBar(container)
     end
     if type(container.bars) == "table" then
         local idx = container.shownBarIndex
-        if type(idx) == "number" and container.bars[idx] then
+        if type(idx) == "number" and type(container.bars[idx]) == "table" then
             return container.bars[idx]
         end
         if _G.HonorStatusBar then
             for _, bar in pairs(container.bars) do
-                if bar == _G.HonorStatusBar or BarLooksHonor(bar) then
+                if type(bar) == "table" and (bar == _G.HonorStatusBar or BarLooksHonor(bar)) then
                     if type(idx) ~= "number" or container.bars[idx] == bar then
                         return bar
                     end
@@ -138,7 +181,7 @@ local function ContainerActiveBar(container)
             end
         end
     end
-    if container.HonorStatusBar then
+    if type(container.HonorStatusBar) == "table" then
         return container.HonorStatusBar
     end
     return nil
@@ -149,10 +192,17 @@ local function ContainerHonorState(container)
     if not container then
         return "unknown"
     end
+    if ShownIndexIsHonor(container) then
+        return "honor"
+    end
     local bar = ContainerActiveBar(container)
-    if bar then
+    if type(bar) == "table" then
         if BarLooksHonor(bar) then
             return "honor"
+        end
+        local barIdx, barTag = Plain(bar.barIndex)
+        if barTag == "ok" and type(barIdx) == "number" and barIdx ~= HonorBarIndex() then
+            return "other"
         end
         if SafeFrameName(bar) or FrameOverlayText(bar) then
             return "other"
@@ -191,16 +241,34 @@ local function EachStatusContainer(fn)
     end
 end
 
+local function FadeInPlaying(frame)
+    if type(frame) ~= "table" then
+        return false
+    end
+    local anim = frame.FadeInAnimation
+    if type(anim) ~= "table" or type(anim.IsPlaying) ~= "function" then
+        return false
+    end
+    local ok, playing = pcall(anim.IsPlaying, anim)
+    if not ok then
+        return false
+    end
+    local p, tag = Plain(playing)
+    return tag == "ok" and p == true
+end
+
 local function HideHonorFrame(frame)
     if not frame or type(frame.SetAlpha) ~= "function" then
         return
     end
     if savedAlpha[frame] == nil then
+        -- First hide can land while FadeInAnimation is playing and GetAlpha()
+        -- reports 0. Saving 0 would restore an invisible bar later.
         local saved = 1
-        if type(frame.GetAlpha) == "function" then
+        if not FadeInPlaying(frame) and type(frame.GetAlpha) == "function" then
             local ok, alpha = pcall(frame.GetAlpha, frame)
             local p, tag = Plain(ok and alpha or nil)
-            if ok and tag == "ok" and type(p) == "number" then
+            if ok and tag == "ok" and type(p) == "number" and p > 0 then
                 saved = p
             end
         end
@@ -229,7 +297,35 @@ local function RestoreHonorFrames(keep)
     end
 end
 
+local function OnHonorFadeInFinished()
+    -- Re-apply the full hide/restore pass so a switch from Honor to XP or
+    -- reputation during fade-in still restores alpha without waiting for
+    -- UpdateBarsShown.
+    F.ApplyBgHonorBar()
+end
+
+local function HookContainerFadeIn(container)
+    if type(container) ~= "table" or fadeHooked[container] then
+        return
+    end
+    local anim = container.FadeInAnimation
+    if type(anim) ~= "table" or type(anim.HookScript) ~= "function" then
+        return
+    end
+    local ok = pcall(anim.HookScript, anim, "OnFinished", function()
+        OnHonorFadeInFinished()
+    end)
+    if ok then
+        fadeHooked[container] = true
+    end
+end
+
+local function HookHonorFadeIns()
+    EachStatusContainer(HookContainerFadeIn)
+end
+
 local function HideHonorContainers()
+    HookHonorFadeIns()
     local want = {}
     local hidHonor = false
     EachStatusContainer(function(container)
@@ -239,9 +335,11 @@ local function HideHonorContainers()
         end
     end)
     -- Forever 1.60.1 may expose MainStatusTrackingBarContainer with no child
-    -- bar names. In a PvP instance, hide that Status Bar 1 container only when
-    -- we could not tell that it is tracking something other than Honor.
-    if not hidHonor then
+    -- bar names. Hide that Status Bar 1 container only in a PvP instance, and
+    -- only when we could not tell that it is tracking something other than Honor.
+    -- Outside battlegrounds and arenas, never hide an unidentified Status Bar 1
+    -- so an XP or reputation bar is left alone.
+    if not hidHonor and InPvpInstance() then
         local main = _G.MainStatusTrackingBarContainer
         if main and ContainerHonorState(main) == "unknown" then
             want[main] = true
@@ -260,7 +358,7 @@ function F.ApplyBgHonorBar()
         RestoreHonorFrames()
         return
     end
-    if InPvpInstance() and not EditModeActive() then
+    if not EditModeActive() then
         HideHonorContainers()
         return
     end
@@ -298,6 +396,9 @@ local function HookBgHonorUpdates()
         if type(em.EnterEditMode) == "function" or type(em.ExitEditMode) == "function" then
             bgHonorEditHooked = true
         end
+    end
+    if F.HideBgHonorBarOn() then
+        HookHonorFadeIns()
     end
 end
 

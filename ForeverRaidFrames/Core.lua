@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.7.0 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.7.1 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.7.0"
+F.VERSION = "0.7.1"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -557,7 +557,7 @@ local function DefaultDB()
         pinOrder = {},
         pinLock = false,
         pinScale = 1.0,
-        -- 0.6.22: hide WoW Forever's Honor Status Bar 1 inside battlegrounds.
+        -- 0.6.22 / 0.7.1: hide WoW Forever's Honor Status Bar 1 everywhere.
         hideBgHonorBar = false,
         -- 0.7.0: last options tab. Unknown or wrong type becomes "home".
         optionsTab = "home",
@@ -1367,7 +1367,7 @@ local function HandleSlash(msg)
         end
         return
     end
-    -- 0.6.22: hide Honor Status Bar 1 inside battlegrounds.
+    -- 0.6.22 / 0.7.1: hide Honor Status Bar 1 everywhere.
     if cmd == "honorbar" or cmd == "honorbar on" or cmd == "honorbar off" or cmd == "honorbar toggle" then
         local on = cmd ~= "honorbar off"
         if cmd == "honorbar" or cmd == "honorbar toggle" then

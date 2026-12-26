@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.1 (Hide PvP Honor bar everywhere)
+- `Hide PvP Honor bar` now hides WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`)
+  everywhere when the option is on: cities, the open world, dungeons, raids,
+  battlegrounds, and arenas. Forever can show that bar in cities when Honor is
+  watched as experience.
+- The Honor bar is identified first by `shownBarIndex` / `barIndex` 2
+  (`BarsEnum.Honor`), with the existing name and overlay-text checks as fallbacks.
+- The unidentified Status Bar 1 fallback still hides only inside battlegrounds
+  and arenas, so an XP or reputation bar outside those instances stays visible.
+  Switching a container from Honor to XP or reputation restores alpha at once.
+- Hide still uses `SetAlpha(0)` and restore still uses the saved prior alpha.
+  The addon never calls `Hide()` or `Show()` on Blizzard's status bar container
+  and never writes fields on those frames. `FadeInAnimation` `OnFinished` re-hides
+  the Honor bar if Blizzard fades it back in while the option is on.
+- If the first hide lands while FadeInAnimation is playing or GetAlpha is 0,
+  the saved restore alpha is 1, so turning the option off or opening Edit Mode
+  brings Status Bar 1 back.
+- Tooltip and `/frf honorbar` help now say the bar is hidden everywhere.
+- Tests: tests/hide_bg_honor_bar_0622.lua.
+
 ## 0.7.0 (tabbed options window)
 - `/frf` is one opaque 760 x 620 window with six tabs: Home, Cooldowns, Boss,
   Debuffs, Range, and Raid Frames. Each tab is built the first time it is shown.
