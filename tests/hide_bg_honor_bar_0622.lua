@@ -253,7 +253,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.7.1", "version is 0.7.1")
+check(F.VERSION == "0.7.2", "version is 0.7.2")
 check(type(F.HideBgHonorBarOn) == "function", "HideBgHonorBarOn exists")
 check(type(F.SetHideBgHonorBar) == "function", "SetHideBgHonorBar exists")
 check(type(F.ApplyBgHonorBar) == "function", "ApplyBgHonorBar exists")
@@ -752,7 +752,7 @@ check(honorHelp == "hide Honor bar everywhere (default off)", "slash help says h
 check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window stays under 620 px")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.1", 1, true) ~= nil, "TOC version 0.7.1")
+check(toc:find("## Version: 0.7.2", 1, true) ~= nil, "TOC version 0.7.2")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 -- Source never Hide/Show Blizzard status bar containers.
