@@ -15,8 +15,13 @@ local function check(cond, msg)
 end
 
 -- BarsEnum from Forever 1.60.1 Blizzard_StatusTrackingBar.
+-- Forever loads Camelot/StatusTrackingBarConstants.lua: higher priority goes
+-- to Status Bar 1. Honor 3, Reputation 2, XP 0. Mainline is the reverse for
+-- XP and Honor (XP 4, Honor 2, Reputation 1).
 local NONE, REP, HONOR, XP = -1, 1, 2, 4
-local PRIORITY = { [REP] = 1, [HONOR] = 2, [XP] = 4 }
+local CAMELOT_PRIORITY = { [XP] = 0, [REP] = 2, [HONOR] = 3 }
+local MAINLINE_PRIORITY = { [REP] = 1, [HONOR] = 2, [XP] = 4 }
+local PRIORITY = CAMELOT_PRIORITY
 
 local world = {
     honorWatch = false,
@@ -509,6 +514,10 @@ local function barVisible(idx)
     return false
 end
 
+local function containerHolds(container, idx)
+    return container.shownBarIndex == idx
+end
+
 local function blizzardHideShow()
     local n = 0
     for i = 1, #mgr.barContainers do
@@ -698,12 +707,22 @@ local function runLeaveCase(label, xpBar, battlefieldFirst)
     check(not honorVisible(), label .. ": Honor hidden inside the battleground")
     if xpBar then
         check(barVisible(XP), label .. ": XP stays visible inside the battleground")
+        if PRIORITY == CAMELOT_PRIORITY then
+            check(containerHolds(main, HONOR), label .. ": Camelot puts Honor on Status Bar 1 in the battleground")
+            check(containerHolds(secondary, XP), label .. ": Camelot puts XP on Status Bar 2 in the battleground")
+        else
+            check(containerHolds(main, XP), label .. ": Mainline puts XP on Status Bar 1 in the battleground")
+            check(containerHolds(secondary, HONOR), label .. ": Mainline puts Honor on Status Bar 2 in the battleground")
+        end
     end
     leaveBG(battlefieldFirst)
     check(not emptyVisible(), label .. ": no empty container after leaving the battleground")
     check(not honorVisible(), label .. ": Honor stays hidden after leaving the battleground")
     if xpBar then
         check(barVisible(XP), label .. ": XP stays visible after leaving the battleground")
+        check(containerHolds(main, XP), label .. ": XP is on Status Bar 1 after leaving the battleground")
+    elseif PRIORITY == CAMELOT_PRIORITY or PRIORITY == MAINLINE_PRIORITY then
+        check(containerHolds(main, NONE), label .. ": Status Bar 1 is the empty container after leaving")
     end
 end
 
@@ -871,19 +890,42 @@ _G.EditModeManagerFrame:ExitEditMode()
 advance(1)
 check(not honorVisible(), "leaving Edit Mode hides Honor again")
 
--- Honor moving from Status Bar 2 to Status Bar 1.
+-- Camelot: Honor stays on Status Bar 1 when the XP bar goes away.
+PRIORITY = CAMELOT_PRIORITY
 resetWorld()
 world.honorWatch = true
 world.xpBar = true
 F.SetHideBgHonorBar(true)
 fireWorldEvents()
-check(not honorVisible(), "Honor hidden on Status Bar 2")
-check(barVisible(XP), "XP visible on Status Bar 1")
+check(containerHolds(main, HONOR), "Camelot: Honor hidden on Status Bar 1")
+check(containerHolds(secondary, XP) and barVisible(XP), "Camelot: XP visible on Status Bar 2")
 world.xpBar = false
 blizzardEvent()
 advance(2)
-check(not honorVisible(), "Honor moved to Status Bar 1 stays hidden")
-check(not emptyVisible(), "moving Honor to Status Bar 1 leaves no empty container")
+check(not honorVisible(), "Camelot: Honor stays hidden on Status Bar 1 after XP goes away")
+check(containerHolds(main, HONOR), "Camelot: Honor remains on Status Bar 1")
+check(not emptyVisible(), "Camelot: dropping XP leaves no empty container")
+
+-- Mainline order: Honor on Status Bar 2, then moves to Status Bar 1.
+PRIORITY = MAINLINE_PRIORITY
+resetWorld()
+world.honorWatch = true
+world.xpBar = true
+F.SetHideBgHonorBar(true)
+fireWorldEvents()
+check(containerHolds(secondary, HONOR), "Mainline: Honor hidden on Status Bar 2")
+check(containerHolds(main, XP) and barVisible(XP), "Mainline: XP visible on Status Bar 1")
+world.xpBar = false
+blizzardEvent()
+advance(2)
+check(not honorVisible(), "Mainline: Honor moved to Status Bar 1 stays hidden")
+check(containerHolds(main, HONOR), "Mainline: Honor is on Status Bar 1 after the move")
+check(not emptyVisible(), "Mainline: moving Honor to Status Bar 1 leaves no empty container")
+
+-- Mainline XP-plus-Honor battleground leave still hides the empty Status Bar 2.
+runLeaveCase("Mainline with XP bar, battlefield false after leave events", true, false)
+runLeaveCase("Mainline with XP bar, battlefield false before leave events", true, true)
+PRIORITY = CAMELOT_PRIORITY
 
 check(blizzardHideShow() >= 0, "model recorded Blizzard Show/Hide from its own bar logic")
 
