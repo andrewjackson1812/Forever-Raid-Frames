@@ -1,9 +1,12 @@
--- ForeverRaidFrames 0.7.1 — optional Hide PvP Honor bar.
+-- ForeverRaidFrames 0.7.2 — optional Hide PvP Honor bar.
 -- Off by default. When off, this file never reads or writes Blizzard bar alpha.
 -- Hide uses SetAlpha(0) only; restore uses the saved prior alpha (default 1).
 -- Never Hide() / Show() those Edit Mode frames, so combat and Edit Mode stay clean.
 -- When the toggle is on, the Honor bar is hidden everywhere (cities, open world,
 -- dungeons, raids, battlegrounds, and arenas), not only inside PvP instances.
+-- A container left shown with shownBarIndex None is kept at alpha 0: Blizzard
+-- treats alpha 0 as not visible, so it swaps the Honor bar out without hiding
+-- the empty frame.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -25,11 +28,13 @@ local hiddenCount = 0
 local bgHonorWatch
 local bgHonorHooked = false
 local bgHonorEditHooked = false
--- FadeInAnimation groups we already hooked. Weak keys; never a field on Blizzard.
+-- Fade animation groups we already hooked. Weak keys; never a field on Blizzard.
 local fadeHooked = setmetatable({}, { __mode = "k" })
+local fadeDeferPending = false
 
--- Forever 1.60.1: StatusTrackingBarInfo.BarsEnum.Honor = 2.
+-- Forever 1.60.1: StatusTrackingBarInfo.BarsEnum.Honor = 2, None = -1.
 local HONOR_BAR_INDEX = 2
+local NONE_BAR_INDEX = -1
 
 function F.HideBgHonorBarOn()
     return F.db and F.db.hideBgHonorBar == true
@@ -142,6 +147,46 @@ local function ShownIndexIsHonor(container)
     end
     local idx, tag = Plain(container.shownBarIndex)
     return tag == "ok" and type(idx) == "number" and idx == HonorBarIndex()
+end
+
+local function NoneBarIndex()
+    local info = _G.StatusTrackingBarInfo
+    if type(info) == "table" then
+        local barsEnum = info.BarsEnum
+        if type(barsEnum) == "table" then
+            local none = barsEnum.None
+            local p, tag = Plain(none)
+            if tag == "ok" and type(p) == "number" then
+                return p
+            end
+        end
+    end
+    return NONE_BAR_INDEX
+end
+
+local function ShownIndexIsNone(container)
+    if type(container) ~= "table" then
+        return false
+    end
+    local idx, tag = Plain(container.shownBarIndex)
+    return tag == "ok" and type(idx) == "number" and idx == NoneBarIndex()
+end
+
+local function ContainerIsShown(container)
+    if type(container) ~= "table" or type(container.IsShown) ~= "function" then
+        return false
+    end
+    local ok, shown = pcall(container.IsShown, container)
+    if not ok then
+        return false
+    end
+    local p, tag = Plain(shown)
+    return tag == "ok" and p == true
+end
+
+-- Blizzard left this container shown after swapping its bar to None.
+local function ContainerIsEmptyShown(container)
+    return ShownIndexIsNone(container) and ContainerIsShown(container)
 end
 
 local function BarLooksHonor(bar)
@@ -278,16 +323,41 @@ local function HideHonorFrame(frame)
     pcall(frame.SetAlpha, frame, 0)
 end
 
+local function DeferHonorApply()
+    -- If the client applies setToFinalAlpha after OnFinished scripts, the hide
+    -- from the fade hook is overwritten. Re-apply once on the next frame.
+    if fadeDeferPending then
+        return
+    end
+    local timer = _G.C_Timer
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        return
+    end
+    fadeDeferPending = true
+    timer.After(0, function()
+        fadeDeferPending = false
+        if F.HideBgHonorBarOn() then
+            F.ApplyBgHonorBar()
+        end
+    end)
+end
+
 -- Restore every hidden frame, or only those not in keep.
 local function RestoreHonorFrames(keep)
     if hiddenCount == 0 then
         return
     end
+    local hideEmpty = (not F.HideBgHonorBarOn()) and (not EditModeActive())
     for frame, alpha in pairs(savedAlpha) do
         if not (keep and keep[frame]) then
             if type(frame.SetAlpha) == "function" then
                 if type(alpha) ~= "number" then
                     alpha = 1
+                end
+                -- Turning the option off must not reveal an empty container
+                -- that Blizzard left shown with no bar.
+                if hideEmpty and ContainerIsEmptyShown(frame) then
+                    alpha = 0
                 end
                 pcall(frame.SetAlpha, frame, alpha)
             end
@@ -297,31 +367,34 @@ local function RestoreHonorFrames(keep)
     end
 end
 
-local function OnHonorFadeInFinished()
+local function OnHonorFadeFinished()
     -- Re-apply the full hide/restore pass so a switch from Honor to XP or
     -- reputation during fade-in still restores alpha without waiting for
     -- UpdateBarsShown.
     F.ApplyBgHonorBar()
+    DeferHonorApply()
 end
 
-local function HookContainerFadeIn(container)
-    if type(container) ~= "table" or fadeHooked[container] then
+local function HookContainerFades(container)
+    if type(container) ~= "table" then
         return
     end
-    local anim = container.FadeInAnimation
-    if type(anim) ~= "table" or type(anim.HookScript) ~= "function" then
-        return
-    end
-    local ok = pcall(anim.HookScript, anim, "OnFinished", function()
-        OnHonorFadeInFinished()
-    end)
-    if ok then
-        fadeHooked[container] = true
+    local keys = { "FadeInAnimation", "FadeOutAnimation", "MaxLevelFadeOutAnimation" }
+    for i = 1, #keys do
+        local anim = container[keys[i]]
+        if type(anim) == "table" and type(anim.HookScript) == "function" and not fadeHooked[anim] then
+            local ok = pcall(anim.HookScript, anim, "OnFinished", function()
+                OnHonorFadeFinished()
+            end)
+            if ok then
+                fadeHooked[anim] = true
+            end
+        end
     end
 end
 
 local function HookHonorFadeIns()
-    EachStatusContainer(HookContainerFadeIn)
+    EachStatusContainer(HookContainerFades)
 end
 
 local function HideHonorContainers()
@@ -332,6 +405,10 @@ local function HideHonorContainers()
         if ContainerHonorState(container) == "honor" then
             want[container] = true
             hidHonor = true
+        elseif ContainerIsEmptyShown(container) then
+            -- Honor (or another bar) went away while this container was at
+            -- alpha 0, so Blizzard skipped the fade-out that hides the frame.
+            want[container] = true
         end
     end)
     -- Forever 1.60.1 may expose MainStatusTrackingBarContainer with no child
@@ -390,6 +467,8 @@ local function HookBgHonorUpdates()
             _G.hooksecurefunc(em, "ExitEditMode", function()
                 if F.HideBgHonorBarOn() then
                     F.ApplyBgHonorBar()
+                    -- IsEditModeActive can still read true during this hook.
+                    DeferHonorApply()
                 end
             end)
         end

@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.7.1
+# Forever Raid Frames 0.7.2
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -24,6 +24,10 @@ Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the On CD box, the Available box, Boss & Dungeon Callouts, and the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
 
+## 0.7.2 (Honor bar hide after a battleground)
+
+With `Hide PvP Honor bar` on, leaving a battleground no longer leaves an empty segmented status bar on screen. Turning the option on also hides a leftover empty frame. Turning it off still brings back a wanted Honor, XP, or reputation bar.
+
 ## 0.7.1 (Hide PvP Honor bar everywhere)
 
 `Hide PvP Honor bar` hides WoW Forever's `Honor 0 / 5500` Status Bar 1 everywhere when it is on: cities, the open world, dungeons, raids, battlegrounds, and arenas. The bar comes back when you open Edit Mode or turn the option off. An XP or reputation bar on Status Bar 1 stays visible.
@@ -34,7 +38,7 @@ Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) an
 
 ## 0.6.22 (Hide BG Honor bar)
 
-`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. 0.7.1 hides the Honor bar everywhere when the option is on. `/frf honorbar` toggles it.
+`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. 0.7.1 hides the Honor bar everywhere when the option is on. 0.7.2 keeps an empty status-bar frame hidden after a battleground. `/frf honorbar` toggles it.
 
 ## 0.6.21 (opaque config windows)
 

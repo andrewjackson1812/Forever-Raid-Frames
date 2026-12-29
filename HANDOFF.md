@@ -1,14 +1,27 @@
-# ForeverRaidFrames 0.7.1: handoff notes
+# ForeverRaidFrames 0.7.2: handoff notes
 
-Updated Dec 26, 2026. Times are 24-hour EST.
+Updated Dec 29, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.7.1. TOC `## Version: 0.7.1`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.7.1** (Hide PvP Honor bar everywhere) is on branch `cursor/hide-honor-bar-everywhere-071-cc58`, built on `main` 0.7.0 (`0c47e95`).
+- **Repo version on this branch:** ForeverRaidFrames 0.7.2. TOC `## Version: 0.7.2`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.7.2** (Honor bar hide after a battleground) is on branch `cursor/honor-bar-empty-container-072-55fc`, built on `main` 0.7.1 (`60a2401`).
+- **0.7.1** (Hide PvP Honor bar everywhere) was merged to main in pull request #18.
 - **0.7.0** (tabbed options window) was merged to main in pull request #17.
 - **0.6.22** (Hide BG Honor bar) was merged to main in pull request #16.
 - **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.7.2 (Honor bar hide after a battleground)
+- Tim's in-game report: with `Hide PvP Honor bar` on, an empty segmented status bar appeared after leaving Darkspear Islands and returning to Stormwind. Chat showed the battleground group ending. The frame had no fill and no text.
+- Cause: in the battleground, `C_PvP.IsActiveBattlefield()` makes Forever show Honor. The addon holds that container at alpha 0. On leaving, Honor is no longer wanted, so `SetShownBar(None)` runs. Forever 1.60.1 `StatusTrackingBarContainerMixin:SetShownBar` treats `GetAlpha() <= 0` as not visible, so it applies the pending None bar immediately and skips the fade-out whose `OnFinished` would call `UpdateShownState` and hide the container. The container stays shown with no child bar. 0.7.1 then saw the container was no longer Honor and restored alpha 1, which drew the empty frame. The same restore happens if `IsActiveBattlefield` turns false before or after `PLAYER_ENTERING_WORLD` / `ZONE_CHANGED_NEW_AREA`.
+- Level 60 with no XP bar: Status Bar 1 is the Honor container in the battleground, and that same container is the empty frame afterward. With an XP bar, Honor sits on Status Bar 2, and Status Bar 2 is the empty frame afterward.
+- When the option is on and Edit Mode is not active, `ApplyBgHonorBar` keeps a shown container with `shownBarIndex` None (`BarsEnum.None`, fallback -1) at alpha 0. Turning the option on also hides a leftover empty frame that is already at alpha 1. Turning the option off restores a wanted Honor, XP, or reputation bar and leaves an empty shown container at alpha 0.
+- Switching that container to XP or reputation still restores the saved alpha. Edit Mode still restores containers so they can be moved. Leaving Edit Mode hides Honor and any empty shown container again.
+- Hypothesis B stays covered: fade `OnFinished` re-applies the hide, and a one-shot `C_Timer.After(0)` re-applies it if the client writes `setToFinalAlpha` after those scripts. The attached repro model fails login on 0.7.1 only when final alpha is applied after `OnFinished`. The player's usual success with the option, and this empty-frame report, match hypothesis A rather than a constant after-scripts client order.
+- With the option off, the addon still does not read or write the status bars. Hide still uses `SetAlpha(0)` only. No `Hide()` / `Show()` on Blizzard frames, no fields written on them, no replaced Blizzard functions, no permanent `OnUpdate` or repeating timer. Secret-value reads still go through `F.Plain`.
+- Tests: `lua5.1 tests/hide_bg_honor_bar_072.lua`. `tests/hide_bg_honor_bar_0622.lua` stays the 0.7.1 hide-everywhere suite.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors on `HonorBar.lua`, `Core.lua`, `Settings.lua`, and `tests/hide_bg_honor_bar_072.lua` (Lua 5.1, WoW globals, `string.trim` declared); `hide_bg_honor_bar_072` 79 checks, 0 failures; `hide_bg_honor_bar_0622` 112 checks, 0 failures; `ui_efficiency_0700` 192 checks, 0 failures. The new 072 suite on 0.7.1 fails 21 checks.
+- In-game check: level 60, option on, not watching Honor as XP, enter a battleground, leave to Stormwind, confirm no empty bar. Repeat with an XP bar, with a watched reputation, with a second battleground, with `/reload` inside and after, and with the minimap menu toggling the option off and on after leaving.
 
 ## 0.7.1 (Hide PvP Honor bar everywhere)
 - Tim's in-game report on Forever 1.60.1: with `Hide PvP Honor bar` on, the empty 20-segment Honor bar still showed in Stormwind. 0.7.0 hid Status Bar 1 only when `IsInInstance()` was `"pvp"` or `"arena"`. Forever can also show Honor in cities when Honor is watched as experience.
@@ -439,7 +452,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.21 | Opaque config windows, click-to-front, sub-windows beside `/frf` | merged to main in PR #15 |
 | 0.6.22 | Optional Hide BG Honor bar for Forever 1.60.1 Status Bar 1 in battlegrounds | merged to main in PR #16 |
 | 0.7.0 | Tabbed 760 x 620 options window, Move HUD boxes, Raid Debuff Focus and Range efficiency fixes | merged to main in PR #17 |
-| 0.7.1 | Hide PvP Honor bar everywhere when the toggle is on | not installed |
+| 0.7.1 | Hide PvP Honor bar everywhere when the toggle is on | merged to main in PR #18 |
+| 0.7.2 | Keep the empty status-bar container hidden after a battleground | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

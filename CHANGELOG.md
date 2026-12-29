@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.2 (Honor bar hide after a battleground)
+- With `Hide PvP Honor bar` on, leaving a battleground no longer leaves an empty
+  segmented status-bar frame on screen. Forever 1.60.1 shows Honor while
+  `C_PvP.IsActiveBattlefield()` is true. The addon holds that container at
+  alpha 0. On leaving, Honor is no longer wanted, so WoW sets `shownBarIndex`
+  to None. Because alpha 0 looks not visible to
+  `StatusTrackingBarContainerMixin:SetShownBar`, WoW skips the fade-out that
+  would hide the container. 0.7.1 then restored alpha 1 on that empty frame.
+- The addon now keeps a shown container with `shownBarIndex` None at alpha 0
+  until it shows XP, reputation, or Honor again, Edit Mode opens, or the
+  option goes off. Turning the option on also hides a leftover empty frame.
+  Turning it off does not reveal an empty frame, and still restores a wanted
+  Honor, XP, or reputation bar.
+- Fade-in still re-hides Honor on `OnFinished`. A one-shot `C_Timer.After(0)`
+  re-applies the hide if the client writes `setToFinalAlpha` after those
+  scripts. Fade-out and max-level fade-out `OnFinished` use the same pass.
+- Hide still uses `SetAlpha(0)` only. The addon never calls `Hide()` or
+  `Show()` on Blizzard status bars, never writes fields on them, and with the
+  option off still never reads or writes those bars.
+- Tests: tests/hide_bg_honor_bar_072.lua.
+
 ## 0.7.1 (Hide PvP Honor bar everywhere)
 - `Hide PvP Honor bar` now hides WoW Forever 1.60.1 Status Bar 1 (`Honor 0 / 5500`)
   everywhere when the option is on: cities, the open world, dungeons, raids,

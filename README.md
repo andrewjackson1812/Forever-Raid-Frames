@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.7.1
+# Forever Raid Frames 0.7.2
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.7.2 (Honor bar hide after a battleground)
+
+With `Hide PvP Honor bar` on, leaving a battleground no longer leaves an empty segmented status bar on screen. Turning the option on also hides a leftover empty frame. Turning it off still brings back a wanted Honor, XP, or reputation bar.
 
 ## 0.7.1 (Hide PvP Honor bar everywhere)
 
@@ -12,7 +16,7 @@ Compact raid and party frames for **World of Warcraft Forever** (interface 16001
 
 ## 0.6.22 (Hide BG Honor bar)
 
-`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. 0.7.1 hides the Honor bar everywhere when the option is on. `/frf honorbar` toggles it; `/frf honorbar on` and `/frf honorbar off` set it.
+`/frf` has an optional `Hide PvP Honor bar` checkbox, Off by default. 0.7.1 hides the Honor bar everywhere when the option is on. 0.7.2 keeps an empty status-bar frame hidden after a battleground. `/frf honorbar` toggles it; `/frf honorbar on` and `/frf honorbar off` set it.
 
 ## 0.6.21 (opaque config windows)
 
