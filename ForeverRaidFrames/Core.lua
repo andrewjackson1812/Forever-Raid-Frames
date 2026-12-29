@@ -557,7 +557,7 @@ local function DefaultDB()
         pinOrder = {},
         pinLock = false,
         pinScale = 1.0,
-        -- 0.6.22 / 0.7.2: hide WoW Forever's Honor Status Bar 1 everywhere.
+        -- 0.6.22 / 0.7.1: hide WoW Forever's Honor Status Bar 1 everywhere.
         hideBgHonorBar = false,
         -- 0.7.0: last options tab. Unknown or wrong type becomes "home".
         optionsTab = "home",
@@ -1367,7 +1367,7 @@ local function HandleSlash(msg)
         end
         return
     end
-    -- 0.6.22 / 0.7.2: hide Honor Status Bar 1 everywhere.
+    -- 0.6.22 / 0.7.1: hide Honor Status Bar 1 everywhere.
     if cmd == "honorbar" or cmd == "honorbar on" or cmd == "honorbar off" or cmd == "honorbar toggle" then
         local on = cmd ~= "honorbar off"
         if cmd == "honorbar" or cmd == "honorbar toggle" then

@@ -927,6 +927,60 @@ runLeaveCase("Mainline with XP bar, battlefield false after leave events", true,
 runLeaveCase("Mainline with XP bar, battlefield false before leave events", true, true)
 PRIORITY = CAMELOT_PRIORITY
 
+-- N1: after the option has been on, a later fade with the option off schedules no timer.
+resetWorld()
+world.honorWatch = true
+world.xpBar = false
+F.SetHideBgHonorBar(true)
+fireWorldEvents()
+advance(1)
+F.SetHideBgHonorBar(false)
+advance(1)
+local afterCalls = 0
+local savedAfter = _G.C_Timer.After
+_G.C_Timer.After = function(sec, fn)
+    afterCalls = afterCalls + 1
+    savedAfter(sec, fn)
+end
+world.honorWatch = false
+blizzardEvent()
+advance(0.6)
+check(afterCalls == 0, "N1: a fade with the option off schedules no defer timer")
+world.honorWatch = true
+blizzardEvent()
+advance(0.6)
+check(afterCalls == 0, "N1: watching Honor again with the option off schedules no defer timer")
+_G.C_Timer.After = savedAfter
+
+-- N2: a timer.After error does not escape, and a later fade can schedule again.
+resetWorld()
+world.honorWatch = true
+world.xpBar = false
+F.SetHideBgHonorBar(true)
+fireWorldEvents()
+advance(1)
+_G.C_Timer.After = function()
+    error("timer.After failed")
+end
+world.honorWatch = false
+local fadeOk, fadeErr = pcall(function()
+    blizzardEvent()
+    advance(0.6)
+end)
+check(fadeOk, "N2: timer.After error does not escape the fade OnFinished hook, got " .. tostring(fadeErr))
+afterCalls = 0
+_G.C_Timer.After = function(sec, fn)
+    afterCalls = afterCalls + 1
+    savedAfter(sec, fn)
+end
+world.honorWatch = true
+blizzardEvent()
+advance(0.6)
+check(afterCalls >= 1, "N2: a later fade still schedules the defer timer after timer.After failed")
+advance(2)
+check(not honorVisible(), "N2: Honor stays hidden after the defer timer recovers")
+_G.C_Timer.After = savedAfter
+
 check(blizzardHideShow() >= 0, "model recorded Blizzard Show/Hide from its own bar logic")
 
 local src = io.open(ADDON .. "/HonorBar.lua", "r"):read("*a")

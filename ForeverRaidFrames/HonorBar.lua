@@ -1,6 +1,7 @@
 -- ForeverRaidFrames 0.7.2 — optional Hide PvP Honor bar.
 -- Off by default. When off, this file never reads or writes Blizzard bar alpha.
--- Hide uses SetAlpha(0) only; restore uses the saved prior alpha (default 1).
+-- Hide uses SetAlpha(0) only; restore uses the saved prior alpha (default 1),
+-- except an empty container, which stays at 0 while the option is off.
 -- Never Hide() / Show() those Edit Mode frames, so combat and Edit Mode stay clean.
 -- When the toggle is on, the Honor bar is hidden everywhere (cities, open world,
 -- dungeons, raids, battlegrounds, and arenas), not only inside PvP instances.
@@ -334,12 +335,15 @@ local function DeferHonorApply()
         return
     end
     fadeDeferPending = true
-    timer.After(0, function()
+    local ok = pcall(timer.After, 0, function()
         fadeDeferPending = false
         if F.HideBgHonorBarOn() then
             F.ApplyBgHonorBar()
         end
     end)
+    if not ok then
+        fadeDeferPending = false
+    end
 end
 
 -- Restore every hidden frame, or only those not in keep.
@@ -372,7 +376,9 @@ local function OnHonorFadeFinished()
     -- reputation during fade-in still restores alpha without waiting for
     -- UpdateBarsShown.
     F.ApplyBgHonorBar()
-    DeferHonorApply()
+    if F.HideBgHonorBarOn() then
+        DeferHonorApply()
+    end
 end
 
 local function HookContainerFades(container)
