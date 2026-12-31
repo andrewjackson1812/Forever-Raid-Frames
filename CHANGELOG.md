@@ -29,6 +29,10 @@
 - Re-review fixes: priority-strip labels sit between the title and the icons,
   a secret Righteous Fury read keeps the last known value, nameplate remove
   clears cached threat, and Unknown group names re-resolve.
+- Picked tanks on the Prot tab: check group members, or use `/frf prot tank`,
+  `/frf prot tanks`, and `/frf prot tanks clear`. The list overrides role and
+  Main Tank for the Prot HUD loose-aggro alarm only. It lasts for the current
+  group, survives `/reload` in that group, and clears when you leave.
 - Tests: tests/prot_hud_080.lua.
 
 ## 0.7.2 (Honor bar hide after a battleground)

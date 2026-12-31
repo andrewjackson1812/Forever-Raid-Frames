@@ -207,7 +207,15 @@ function _G.UnitName(unit)
     if _G.__secretName and _G.__secretName[unit] then
         return Secret(unit)
     end
-    return (_G.__names and _G.__names[unit]) or unit
+    local name = (_G.__names and _G.__names[unit]) or unit
+    local realm = _G.__realms and _G.__realms[unit]
+    return name, realm
+end
+function _G.UnitIsPlayer(unit)
+    if unit == "player" then
+        return true
+    end
+    return _G.__players and _G.__players[unit] == true
 end
 function _G.UnitIsUnit(a, b)
     if _G.__secretSame then
@@ -1123,6 +1131,149 @@ F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_NAME_UPDATE", "party1"
 F.ProtEvaluate()
 threatText = F.protFrames.threat and F.protFrames.threat.title and F.protFrames.threat.title:GetText() or ""
 check(threatText:find("Bram", 1, true) ~= nil, "UNIT_NAME_UPDATE re-resolves a cached Unknown name, got " .. tostring(threatText))
+
+-- Picked tanks: group-only list for the Prot HUD.
+check(PP.NameKey("Aria", "Realm") == "Aria-Realm", "cross-realm tank key is Name-Realm")
+check(PP.IsTank("DAMAGER", nil, { active = true, picked = true }) == true, "picked list overrides a DAMAGER role")
+check(PP.IsTank("TANK", "MAINTANK", { active = true, picked = false }) == false, "picked list overrides TANK role and Main Tank")
+check(PP.IsTank("TANK", nil) == true, "with no picked list, TANK role is still a tank")
+local listedLoose = PP.MobOnHealer({
+    { unit = "party1", name = "Bram", role = "TANK", classFile = "WARRIOR", threat = 3, picked = false },
+}, true)
+check(listedLoose.show and listedLoose.title:find("Bram", 1, true), "a non-listed player fires LOOSE AGGRO when the list is active")
+local listedSafe = PP.MobOnHealer({
+    { unit = "party1", name = "Bram", role = "DAMAGER", classFile = "WARRIOR", threat = 3, picked = true },
+}, true)
+check(listedSafe.show == false, "a listed off-tank never fires LOOSE AGGRO")
+local noListTank = PP.MobOnHealer({
+    { unit = "party1", name = "Bram", role = "TANK", classFile = "WARRIOR", threat = 3 },
+})
+check(noListTank.show == false, "with no picked list, a TANK role is not loose aggro")
+local noListDps = PP.MobOnHealer({
+    { unit = "party2", name = "Kael", role = "DAMAGER", classFile = "MAGE", threat = 3 },
+})
+check(noListDps.show == true and noListDps.kind == "caster", "with no picked list, DAMAGER loose aggro stays")
+local healerStill = PP.MobOnHealer({
+    { unit = "party1", name = "Aria", role = "HEALER", classFile = "PRIEST", threat = 3, picked = false },
+}, true)
+check(healerStill.show and healerStill.kind == "healer", "healer alert still wins when the picked list is active")
+local outside = PP.PickedInGroup({ "Ghost" }, { "Bram", "Kael" })
+check(outside == 0, "a saved name that is not in the group does not count")
+
+_G.__lock = false
+F.protState.inCombat = false
+F.db.prot.force = true
+F.db.prot.enabled = true
+_G.__raid = false
+_G.__group = true
+_G.__units.party1 = true
+_G.__units.party2 = true
+_G.__players = { party1 = true, party2 = true, target = true }
+_G.__names = { party1 = "Bram", party2 = "Kael", target = "Bram" }
+_G.__same = { target = "party1" }
+_G.__roles = { party1 = "DAMAGER", party2 = "DAMAGER" }
+_G.__unitClass = { party1 = "WARRIOR", party2 = "MAGE" }
+_G.__units.target = true
+_G.__hostile = _G.__hostile or {}
+_G.__hostile.target = false
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.BuildProtTab(tabParent)
+F.RefreshProtTab()
+local head = _G.ForeverRaidFramesProtTankClear
+check(head ~= nil, "Prot tab has a Clear tanks button")
+_G.__chat = {}
+F.ProtCommand("tank")
+check(table.concat(_G.__chat, "\n"):find("Bram is a picked tank", 1, true), "slash /frf prot tank picks the target")
+_G.__chat = {}
+F.ProtCommand("tanks")
+check(table.concat(_G.__chat, "\n"):find("Bram", 1, true), "slash /frf prot tanks prints the list")
+F.RefreshProtTab()
+local tankBtn = _G.ForeverRaidFramesProtTank1
+check(tankBtn and tankBtn.name and (tankBtn.name:GetText() == "Bram" or tankBtn.name:GetText() == "Kael"), "Tanks section lists group members")
+check(_G.ForeverRaidFramesProtTankHead and _G.ForeverRaidFramesProtTankHead:GetText() == "Tanks: 1 picked", "Prot tab header shows Tanks: 1 picked")
+check(_G.ForeverRaidFramesProtTankNote and _G.ForeverRaidFramesProtTankNote:GetText() == "Picked tanks are cleared when you leave the group.", "Prot tab says picked tanks clear when you leave the group")
+
+_G.__lock = true
+F.protState.inCombat = true
+_G.__threat = _G.__threat or {}
+_G.__threat["party1:"] = 0
+_G.__threat["party2:"] = 3
+F.ProtEvaluate()
+local alert = F.protFrames.alert and F.protFrames.alert.body and F.protFrames.alert.body:GetText() or ""
+check(alert:find("LOOSE AGGRO", 1, true) and alert:find("Kael", 1, true), "live non-listed holder fires LOOSE AGGRO, got " .. tostring(alert))
+_G.__threat["party2:"] = 0
+_G.__threat["party1:"] = 3
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown(), "live listed off-tank does not fire LOOSE AGGRO")
+
+-- A name that is not in this group does not activate the list.
+F.db.prot.tanks = { "Ghost" }
+_G.__roles.party1 = "TANK"
+_G.__threat["party1:"] = 3
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown(), "a name outside the group leaves the old tank behavior")
+
+-- Reload in the same group keeps the list.
+_G.__lock = false
+F.protState.inCombat = false
+F.db.prot.tanks = { "Bram" }
+F.ProtSyncTanks()
+F.Save()
+F.InitDB()
+F.ProtSyncTanks()
+check(F.db.prot.tanks and F.db.prot.tanks[1] == "Bram", "reload in the same group keeps picked tanks")
+
+-- Leaving the group clears the list.
+_G.__group = false
+_G.__units.party1 = nil
+_G.__units.party2 = nil
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtSyncTanks()
+check(not F.db.prot.tanks or #F.db.prot.tanks == 0, "leaving the group clears picked tanks")
+
+-- Joining a different group clears the list.
+_G.__group = true
+_G.__units.party1 = true
+_G.__names.party1 = "Bram"
+F.db.prot.tanks = { "Bram" }
+F.ProtSyncTanks()
+_G.__names.party1 = "Nia"
+_G.__units.party2 = nil
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+check(not F.db.prot.tanks or #F.db.prot.tanks == 0, "joining a different group clears picked tanks")
+
+-- Inactive Prot HUD: the list does nothing.
+_G.__group = true
+_G.__units.party1 = true
+_G.__units.party2 = true
+_G.__names = { party1 = "Bram", party2 = "Kael" }
+_G.__roles = { party1 = "DAMAGER", party2 = "DAMAGER" }
+F.db.prot.tanks = { "Bram" }
+F.ProtSyncTanks()
+local realKnownTank = _G.C_SpellBook.IsSpellKnown
+_G.C_SpellBook.IsSpellKnown = function(id)
+    if id == 20925 or id == 1239570 then return false end
+    return true
+end
+F.db.prot.force = false
+_G.__buffs = {}
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == false, "Prot HUD is inactive without Righteous Fury or Holy Shield")
+_G.__lock = true
+F.protState.inCombat = true
+_G.__threat["party2:"] = 3
+F.ProtEvaluate()
+check(not F.protFrames.alert or not F.protFrames.alert:IsShown(), "picked tanks do nothing while the Prot HUD is inactive")
+_G.C_SpellBook.IsSpellKnown = realKnownTank
+F.db.prot.force = true
+
+_G.__chat = {}
+_G.__lock = false
+F.protState.inCombat = false
+F.ProtCommand("tanks clear")
+check(table.concat(_G.__chat, "\n"):find("cleared", 1, true), "slash /frf prot tanks clear empties the list")
+check(not F.db.prot.tanks or #F.db.prot.tanks == 0, "Clear tanks leaves the saved list empty")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")

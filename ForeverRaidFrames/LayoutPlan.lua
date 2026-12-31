@@ -1048,7 +1048,7 @@ L.COMMANDS = {
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
     { "/frf honorbar on, off", "hide Honor bar everywhere (default off)" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
-    { "/frf prot, mode, lock, probe", "Prot HUD; st/aoe/ot; unlock to drag; API probe" },
+    { "/frf prot, mode, lock, probe", "Prot HUD; st/aoe/ot; tanks; unlock to drag; API probe" },
 }
 
 -- 0.7.0: Range tab content. The "Drag anytime" chip is gone; the indicator

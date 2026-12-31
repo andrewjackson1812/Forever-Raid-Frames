@@ -485,6 +485,26 @@ local function UnitNamePlain(unit)
     return nil
 end
 
+local function UnitKey(unit)
+    local fn = Api("UnitName")
+    if not fn then
+        return nil
+    end
+    local ok, name, realm = pcall(fn, unit)
+    if not ok then
+        return nil
+    end
+    local n, nTag = Plain(name)
+    local r, rTag = Plain(realm)
+    if nTag ~= "ok" then
+        return nil
+    end
+    if rTag ~= "ok" then
+        r = nil
+    end
+    return PP.NameKey(n, r)
+end
+
 local function UnitExistsPlain(unit)
     local fn = Api("UnitExists")
     if not fn then
@@ -611,6 +631,7 @@ local function RefreshGroup()
             groupOthers[#groupOthers + 1] = {
                 unit = u,
                 name = UnitNamePlain(u),
+                nameKey = UnitKey(u),
                 classFile = UnitClassFile(u),
                 role = UnitRole(u),
                 assignment = MainTankFlag(u),
@@ -630,22 +651,214 @@ local function Others()
     return groupOthers
 end
 
-local function ScanMembers()
-    local members = {}
+local MobInCombat
+
+local function GroupKeys()
+    local keys = {}
+    local others = Others()
+    for i = 1, #others do
+        local key = others[i].nameKey or UnitKey(others[i].unit)
+        others[i].nameKey = key
+        if type(key) == "string" then
+            keys[#keys + 1] = key
+        end
+    end
+    table.sort(keys)
+    return keys
+end
+
+local function GroupKind()
+    if InRaid() then
+        return "raid"
+    end
+    if InParty() then
+        return "party"
+    end
+    return nil
+end
+
+-- Picked tanks last for this group only. A /reload in the same group keeps
+-- them. Leaving the group, or joining a different one, clears them.
+function F.ProtSyncTanks()
+    local db = F.ProtDB()
+    if not db then
+        return
+    end
+    local kind = GroupKind()
+    if not kind then
+        if (db.tanks and #db.tanks > 0) or db.tankGroup then
+            db.tanks = {}
+            db.tankGroup = nil
+            F.Save()
+        end
+        return
+    end
+    local keys = GroupKeys()
+    local changed = false
+    if db.tankGroup and not PP.SameTankGroup(db.tankGroup, kind, keys) then
+        db.tanks = {}
+        changed = true
+    end
+    local prev = db.tankGroup
+    local sameMarker = prev and prev.kind == kind and type(prev.members) == "table" and #prev.members == #keys
+    if sameMarker then
+        for i = 1, #keys do
+            if prev.members[i] ~= keys[i] then
+                sameMarker = false
+                break
+            end
+        end
+    end
+    if not sameMarker then
+        db.tankGroup = { kind = kind, members = keys }
+        changed = true
+    end
+    if changed then
+        F.Save()
+    end
+end
+
+local function TankChangeAllowed()
+    if F.InLockdown() then
+        Say("Picked tanks change out of combat.")
+        return false
+    end
+    return true
+end
+
+function F.ProtSetTank(key, on)
+    if not PaladinOnly() or not TankChangeAllowed() then
+        return false
+    end
+    if type(key) ~= "string" or key == "" then
+        return false
+    end
+    local db = F.ProtDB()
+    F.ProtSyncTanks()
+    local list = PP.CleanTankList(db.tanks)
+    local found = false
+    local nextList = {}
+    for i = 1, #list do
+        if list[i] == key then
+            found = true
+            if on then
+                nextList[#nextList + 1] = key
+            end
+        else
+            nextList[#nextList + 1] = list[i]
+        end
+    end
+    if on and not found then
+        nextList[#nextList + 1] = key
+    end
+    db.tanks = PP.CleanTankList(nextList)
+    F.Save()
+    if F.RefreshProtTab then
+        F.RefreshProtTab()
+    end
+    S.dirty = true
+    return true
+end
+
+function F.ProtClearTanks()
+    if not PaladinOnly() or not TankChangeAllowed() then
+        return false
+    end
+    local db = F.ProtDB()
+    db.tanks = {}
+    F.Save()
+    if F.RefreshProtTab then
+        F.RefreshProtTab()
+    end
+    S.dirty = true
+    return true
+end
+
+function F.ProtTankRows()
+    F.ProtSyncTanks()
+    local db = F.ProtDB()
+    local _, picked = PP.PickedInGroup(db and db.tanks, GroupKeys())
+    local rows = {}
     local others = Others()
     for i = 1, #others do
         local m = others[i]
+        local key = m.nameKey or UnitKey(m.unit)
+        if type(key) == "string" then
+            rows[#rows + 1] = {
+                unit = m.unit,
+                name = m.name or key,
+                key = key,
+                classFile = m.classFile,
+                picked = picked[key] == true,
+            }
+        end
+    end
+    table.sort(rows, function(a, b)
+        return a.name < b.name
+    end)
+    return rows
+end
+
+local function PickedState()
+    local db = F.ProtDB()
+    if not db or not F.ProtActive() then
+        return false, {}, 0
+    end
+    F.ProtSyncTanks()
+    local n, hit = PP.PickedInGroup(db.tanks, GroupKeys())
+    return n > 0, hit, n
+end
+
+local function MemberHolds(unit, listActive)
+    local threat = ThreatOn(unit)
+    if threat == 3 or listActive ~= true then
+        return threat
+    end
+    local tok = unit .. "target"
+    if not UnitExistsPlain(tok) then
+        return threat
+    end
+    local hostile = false
+    local canAttack = Api("UnitCanAttack")
+    if canAttack then
+        local ok, v = pcall(canAttack, "player", tok)
+        local p, tag = Plain(ok and v)
+        hostile = tag == "ok" and p == true
+    end
+    if not hostile or not MobInCombat(tok) then
+        return threat
+    end
+    local same = Api("UnitIsUnit")
+    if same then
+        local ok, v = pcall(same, tok .. "target", unit)
+        local p, tag = Plain(ok and v)
+        if tag == "ok" and p == true then
+            return 3
+        end
+    end
+    return threat
+end
+
+local function ScanMembers()
+    local members = {}
+    local others = Others()
+    local listActive, picked = PickedState()
+    for i = 1, #others do
+        local m = others[i]
+        local key = m.nameKey or UnitKey(m.unit)
         members[#members + 1] = {
             unit = m.unit,
             name = m.name,
+            nameKey = key,
             classFile = m.classFile,
             role = m.role,
             assignment = m.assignment,
-            threat = ThreatOn(m.unit),
+            threat = MemberHolds(m.unit, listActive),
+            picked = listActive and key and picked[key] == true,
             isPlayer = false,
         }
     end
-    return members
+    return members, listActive
 end
 
 local function TargetThreat()
@@ -1186,6 +1399,11 @@ local function Build()
         elseif key == "threat" then
             f.bar = MakeBar(f, 340, 12)
             f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 6)
+            f.shield = f:CreateTexture(nil, "OVERLAY")
+            f.shield:SetSize(12, 12)
+            f.shield:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -4)
+            f.shield:SetTexture("Interface\\GROUPFRAME\\UI-GROUP-MAINTANKICON")
+            f.shield:Hide()
         end
         PlacePiece(key)
     end
@@ -1324,7 +1542,7 @@ local function ColorDot(tex, color)
     end
 end
 
-local function MobInCombat(unit)
+MobInCombat = function(unit)
     local fn = Api("UnitAffectingCombat")
     if not fn then
         return false
@@ -1723,10 +1941,17 @@ local function TotInfo(auras)
     end
     local name = UnitNamePlain("targettarget")
     local role = UnitRole("targettarget")
+    local listActive, picked = PickedState()
+    local key = UnitKey("targettarget")
     return {
         plain = name ~= nil, isYou = false,
-        isTank = PP.IsTank(role, MainTankFlag("targettarget")),
+        isTank = PP.IsTank(role, MainTankFlag("targettarget"), {
+            active = listActive,
+            picked = key and picked[key] == true,
+            isPlayer = false,
+        }),
         name = name, seal = auras.seal,
+        picked = listActive and key and picked[key] == true,
     }
 end
 
@@ -1922,8 +2147,30 @@ function F.ProtEvaluate()
         local box = frames.threat
         if lead.show and box then
             local line = lead.text
+            local listActive, picked = PickedState()
+            local holderKey = UnitKey("targettarget")
+            local holderPicked = listActive and holderKey and picked[holderKey] == true
+            if box.shield then
+                if holderPicked then
+                    box.shield:Show()
+                else
+                    box.shield:Hide()
+                end
+            end
             if lead.color ~= "gray" and lead.nextName then
-                line = line .. "  " .. lead.nextName .. " " .. tostring(math.floor((lead.nextPct or 0) + 0.5)) .. "%"
+                local mark = ""
+                local nextKey = nil
+                local others = Others()
+                for i = 1, #others do
+                    if others[i].name == lead.nextName then
+                        nextKey = others[i].nameKey or UnitKey(others[i].unit)
+                        break
+                    end
+                end
+                if listActive and nextKey and picked[nextKey] and holderPicked then
+                    mark = "|TInterface\\GROUPFRAME\\UI-GROUP-MAINTANKICON:12|t "
+                end
+                line = line .. "  " .. mark .. lead.nextName .. " " .. tostring(math.floor((lead.nextPct or 0) + 0.5)) .. "%"
             end
             if lead.color ~= "gray" and type(lead.lead) == "number" then
                 line = line .. "  Lead +" .. tostring(math.floor(lead.lead + 0.5)) .. "%"
@@ -1954,7 +2201,8 @@ function F.ProtEvaluate()
     end
 
     if db.healerAlert and (inFight or preview) then
-        local hit = PP.MobOnHealer(ScanMembers())
+        local members, listActive = ScanMembers()
+        local hit = PP.MobOnHealer(members, listActive)
         if hit.show then
             local extra = ""
             if ready.judgement then
@@ -2242,6 +2490,7 @@ function F.ProtStart()
         return
     end
     local db = F.ProtDB()
+    F.ProtSyncTanks()
     if db and db.enabled ~= false then
         Enable()
     end
@@ -2337,6 +2586,10 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
     if event == "GROUP_ROSTER_UPDATE" then
         groupOthers = nil
+        F.ProtSyncTanks()
+        if F.RefreshProtTab then
+            F.RefreshProtTab()
+        end
     end
     if event == "UNIT_NAME_UPDATE" and type(groupOthers) == "table" then
         for i = 1, #groupOthers do
@@ -2608,6 +2861,79 @@ function F.ProtCommand(rest)
         F.ProtProbe()
         return
     end
+    if rest == "tanks" then
+        F.ProtSyncTanks()
+        local rows = F.ProtTankRows()
+        local names = {}
+        for i = 1, #rows do
+            if rows[i].picked then
+                names[#names + 1] = rows[i].key
+            end
+        end
+        if #names == 0 then
+            Say("Picked tanks: none in this group.")
+        else
+            Say("Picked tanks: " .. table.concat(names, ", "))
+        end
+        return
+    end
+    if rest == "tanks clear" then
+        if F.ProtClearTanks() then
+            Say("Picked tanks cleared.")
+        end
+        return
+    end
+    if rest == "tank" then
+        if not TankChangeAllowed() then
+            return
+        end
+        if not UnitExistsPlain("target") then
+            Say("Target a friendly player to pick a tank.")
+            return
+        end
+        local friendly = false
+        local canAttack = Api("UnitCanAttack")
+        if canAttack then
+            local ok, v = pcall(canAttack, "player", "target")
+            local p, tag = Plain(ok and v)
+            friendly = tag == "ok" and p ~= true
+        end
+        local isPlayer = false
+        local isPlayerFn = Api("UnitIsPlayer")
+        if isPlayerFn then
+            local ok, v = pcall(isPlayerFn, "target")
+            local p, tag = Plain(ok and v)
+            isPlayer = tag == "ok" and p == true
+        end
+        if IsPlayerUnit("target") or not friendly or not isPlayer then
+            Say("Target a friendly player to pick a tank.")
+            return
+        end
+        local key = UnitKey("target")
+        if not key then
+            Say("Target name is not readable.")
+            return
+        end
+        local inGroup = false
+        local keys = GroupKeys()
+        for i = 1, #keys do
+            if keys[i] == key then
+                inGroup = true
+                break
+            end
+        end
+        if not inGroup then
+            Say(key .. " is not in your group.")
+            return
+        end
+        local db = F.ProtDB()
+        local _, picked = PP.PickedInGroup(db.tanks, keys)
+        local on = not picked[key]
+        if F.ProtSetTank(key, on) then
+            Say(key .. (on and " is a picked tank." or " is no longer a picked tank."))
+        end
+        return
+    end
     local mode = rest:match("^mode%s+(%S+)$")
     if mode then
         if mode == "st" or mode == "aoe" or mode == "ot" or mode == "offtank" then
@@ -2621,7 +2947,7 @@ function F.ProtCommand(rest)
         end
         return
     end
-    Say("unknown Prot command. Try /frf prot, on, off, lock, unlock, reset, mode st|aoe|ot, probe.")
+    Say("unknown Prot command. Try /frf prot, on, off, lock, unlock, reset, mode st|aoe|ot, tank, tanks, probe.")
 end
 
 -- ---------------------------------------------------------------- Prot tab
@@ -2783,6 +3109,46 @@ local function RefreshTab()
             SetSlider(tabUI.scales[key], db.scale[key] or 1, PP.PIECE_LABEL[key] .. " " .. tostring(pct) .. "%")
         end
     end
+    if tabUI.tankHead then
+        F.ProtSyncTanks()
+        local rows = F.ProtTankRows()
+        local n = 0
+        for i = 1, #rows do
+            if rows[i].picked then
+                n = n + 1
+            end
+        end
+        tabUI.tankHead:SetText("Tanks: " .. tostring(n) .. " picked")
+        local page = tabUI.tankPage or 0
+        local per = #tabUI.tankRows
+        local maxPage = math.max(0, math.ceil(#rows / per) - 1)
+        if page > maxPage then
+            page = maxPage
+            tabUI.tankPage = page
+        end
+        for i = 1, per do
+            local btn = tabUI.tankRows[i]
+            local row = rows[page * per + i]
+            if row then
+                btn.tankKey = row.key
+                btn:Show()
+                SetCheck(btn, row.picked)
+                if btn.name then
+                    btn.name:SetText(row.name)
+                    local L = _G.ForeverRaidFrames_Layout
+                    if L and L.ClassColor and btn.name.SetTextColor then
+                        local c = L.ClassColor(row.classFile)
+                        if c then
+                            btn.name:SetTextColor(c[1] or c.r or 1, c[2] or c.g or 1, c[3] or c.b or 1)
+                        end
+                    end
+                end
+            else
+                btn.tankKey = nil
+                btn:Hide()
+            end
+        end
+    end
     refreshing = false
 end
 F.RefreshProtTab = RefreshTab
@@ -2884,19 +3250,63 @@ function F.BuildProtTab(parent)
         local key = PP.PIECES[i]
         local col = ((i - 1) % 2)
         local row = math.floor((i - 1) / 2)
-        tabUI.scales[key] = MakeSlider(parent, "ForeverRaidFramesProtScale" .. key, 8 + col * 360, 322 + row * 36, 320,
+        tabUI.scales[key] = MakeSlider(parent, "ForeverRaidFramesProtScale" .. key, 8 + col * 360, 322 + row * 28, 320,
             PP.SCALE_MIN, PP.SCALE_MAX, 0.05, function(v)
                 F.SetProtScale(key, v)
             end)
     end
 
+    local tankHead = parent:CreateFontString(nil, "OVERLAY")
+    tankHead:SetFontObject(Font("GameFontHighlight"))
+    tankHead:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -464)
+    tankHead:SetText("Tanks: 0 picked")
+    tabUI.tankHead = tankHead
+    _G.ForeverRaidFramesProtTankHead = tankHead
+    MakeChip(parent, "ForeverRaidFramesProtTankClear", 200, 462, 100, "Clear tanks", function()
+        F.ProtClearTanks()
+    end)
+    MakeChip(parent, "ForeverRaidFramesProtTankPrev", 310, 462, 50, "Prev", function()
+        tabUI.tankPage = math.max(0, (tabUI.tankPage or 0) - 1)
+        RefreshTab()
+    end)
+    MakeChip(parent, "ForeverRaidFramesProtTankNext", 364, 462, 50, "Next", function()
+        tabUI.tankPage = (tabUI.tankPage or 0) + 1
+        RefreshTab()
+    end)
+    local tankNote = parent:CreateFontString(nil, "OVERLAY")
+    tankNote:SetFontObject(Font("GameFontDisableSmall"))
+    tankNote:SetPoint("TOPLEFT", parent, "TOPLEFT", 430, -466)
+    tankNote:SetSize(290, 16)
+    tankNote:SetText("Picked tanks are cleared when you leave the group.")
+    tabUI.tankNote = tankNote
+    _G.ForeverRaidFramesProtTankNote = tankNote
+    tabUI.tankRows = {}
+    tabUI.tankPage = 0
+    for i = 1, 4 do
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        local btn = MakeCheck(parent, "ForeverRaidFramesProtTank" .. i, 8 + col * 360, 486 + row * 16, 340, "", function(self)
+            if self.tankKey then
+                local db = F.ProtDB()
+                local _, picked = PP.PickedInGroup(db and db.tanks, GroupKeys())
+                F.ProtSetTank(self.tankKey, not picked[self.tankKey])
+            end
+        end)
+        btn.name = btn:CreateFontString(nil, "OVERLAY")
+        btn.name:SetFontObject(Font("GameFontNormal"))
+        btn.name:SetPoint("LEFT", btn, "LEFT", 20, 0)
+        btn.name:SetWidth(310)
+        btn.name:SetJustifyH("LEFT")
+        tabUI.tankRows[i] = btn
+    end
+
     local help = parent:CreateFontString(nil, "OVERLAY")
     help:SetFontObject(Font("GameFontDisableSmall"))
-    help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -510)
-    help:SetSize(720, 40)
+    help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -522)
+    help:SetSize(720, 28)
     help:SetJustifyH("LEFT")
     help:SetWordWrap(true)
-    help:SetText("Slash: /frf prot, mode st|aoe|ot, lock, unlock, probe. Visual only. Drag while unlocked, out of combat. Paladin only.")
+    help:SetText("Slash: /frf prot, mode st|aoe|ot, tank, tanks, lock, unlock, probe. Visual only. Drag while unlocked, out of combat. Paladin only.")
     tabUI.built = true
     RefreshTab()
 end

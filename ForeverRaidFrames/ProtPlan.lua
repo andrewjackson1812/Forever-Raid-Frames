@@ -270,7 +270,91 @@ function PP.NormalizeDB(t)
             t.pos[key] = nil
         end
     end
+    t.tanks = PP.CleanTankList(t.tanks)
+    if type(t.tankGroup) ~= "table" or (t.tankGroup.kind ~= "party" and t.tankGroup.kind ~= "raid")
+        or type(t.tankGroup.members) ~= "table" then
+        t.tankGroup = nil
+    end
     return t
+end
+
+-- Name-Realm when the realm is known, otherwise the plain name.
+function PP.NameKey(name, realm)
+    if type(name) ~= "string" or name == "" or name == "Unknown" then
+        return nil
+    end
+    if type(realm) == "string" and realm ~= "" then
+        return name .. "-" .. realm
+    end
+    return name
+end
+
+function PP.CleanTankList(list)
+    local out, seen = {}, {}
+    if type(list) ~= "table" then
+        return out
+    end
+    for i = 1, #list do
+        local key = list[i]
+        if type(key) == "string" and key ~= "" and key ~= "Unknown" and not seen[key] then
+            seen[key] = true
+            out[#out + 1] = key
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+function PP.TankSet(list)
+    local set = {}
+    list = PP.CleanTankList(list)
+    for i = 1, #list do
+        set[list[i]] = true
+    end
+    return set
+end
+
+-- Only names that are in the current group count.
+function PP.PickedInGroup(tanks, groupKeys)
+    local set = PP.TankSet(tanks)
+    local n = 0
+    local hit = {}
+    if type(groupKeys) ~= "table" then
+        return 0, hit
+    end
+    for i = 1, #groupKeys do
+        local key = groupKeys[i]
+        if type(key) == "string" and set[key] then
+            n = n + 1
+            hit[key] = true
+        end
+    end
+    return n, hit
+end
+
+-- Same group across /reload: same party/raid kind, and at least one saved
+-- member is still present. Leaving the group, or joining a group with no
+-- shared members, is a different group.
+function PP.SameTankGroup(saved, kind, keys)
+    if type(saved) ~= "table" or saved.kind ~= kind or type(saved.members) ~= "table" then
+        return false
+    end
+    if type(keys) ~= "table" then
+        return false
+    end
+    if #saved.members == 0 and #keys == 0 then
+        return true
+    end
+    local now = {}
+    for i = 1, #keys do
+        now[keys[i]] = true
+    end
+    for i = 1, #saved.members do
+        if now[saved.members[i]] then
+            return true
+        end
+    end
+    return false
 end
 
 function PP.DefaultPos(key)
@@ -318,7 +402,15 @@ function PP.IsHealer(role, classFile)
     return classFile == "PRIEST"
 end
 
-function PP.IsTank(role, assignment)
+-- pick, when the Prot HUD has at least one picked tank in the group, overrides
+-- role, MAINTANK and MAINASSIST. The player is always a tank.
+function PP.IsTank(role, assignment, pick)
+    if type(pick) == "table" and pick.active == true then
+        if pick.isPlayer == true then
+            return true
+        end
+        return pick.picked == true
+    end
     if role == "TANK" then
         return true
     end
@@ -598,7 +690,7 @@ end
 
 -- members: { { unit, name, classFile, role, assignment, threat, isPlayer } }
 -- threat 3 = securely tanking that unit's target.
-function PP.MobOnHealer(members)
+function PP.MobOnHealer(members, listActive)
     members = members or {}
     local healerHit, loose
     for i = 1, #members do
@@ -607,6 +699,11 @@ function PP.MobOnHealer(members)
             if PP.IsHealer(m.role, m.classFile) then
                 healerHit = m
                 break
+            elseif listActive == true then
+                -- Picked-tank list overrides role, MAINTANK and MAINASSIST.
+                if m.picked ~= true and not loose then
+                    loose = m
+                end
             elseif m.role == "DAMAGER" and not PP.IsTank(m.role, m.assignment) and not loose then
                 -- Unknown-role tanks (Main Tank flag, no TANK role) are not loose aggro.
                 loose = m
