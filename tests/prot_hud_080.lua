@@ -94,11 +94,14 @@ local function widget()
             elseif key == "CreateTexture" then
                 local t = widget()
                 t._owner = self
+                t._layer = b
                 return t
             elseif key == "CreateFontString" then
                 local t = widget()
                 t._owner = self
                 return t
+            elseif key == "GetDrawLayer" then
+                return self._layer
             elseif key == "SetColorTexture" then
                 self._color = { a, b, c, d }
             elseif key == "EnableMouse" then
@@ -123,6 +126,9 @@ local function widget()
                 return self._level
             elseif key == "SetParent" then
                 self._parent = a
+                self._parentSets = (self._parentSets or 0) + 1
+            elseif key == "SetStatusBarColor" then
+                self._barColor = { a, b, c, d }
             elseif key == "GetParent" then
                 return self._parent
             elseif key == "GetName" then
@@ -576,13 +582,14 @@ _G.__mobCombat = { nameplate1 = true }
 _G.__threat = { ["player:nameplate1"] = 3 }
 _G.__detail = { ["player:nameplate1"] = { true, 3, 100, 100, 5000 } }
 F.ProtPlateAdded("nameplate1")
-check(plate._marker and plate._marker:IsShown(), "nameplate add shows a marker")
-check(plate._marker and plate._marker.dot and plate._marker.dot._color and plate._marker.dot._color[2] > 0.8, "safe aggro marker is green")
+local mk = F.ProtMarkerFor(plate)
+check(mk and mk:IsShown(), "nameplate add shows a marker")
+check(mk and mk.dot and mk.dot._color and mk.dot._color[2] > 0.8, "safe aggro marker is green")
 
 _G.__threat["player:nameplate1"] = 2
 _G.__detail["player:nameplate1"] = { false, 2, 90, 90, 4000 }
 F.ProtRefreshPlates()
-check(plate._marker.dot._color[1] > 0.9 and plate._marker.dot._color[2] > 0.5, "status 2 marker is amber")
+check(mk.dot._color[1] > 0.9 and mk.dot._color[2] > 0.5, "status 2 marker is amber")
 
 _G.__threat["player:nameplate1"] = 0
 _G.__detail["player:nameplate1"] = { false, 0, 40, 40, 1000 }
@@ -590,15 +597,17 @@ _G.__units["nameplate1target"] = true
 _G.__names = { nameplate1target = "Aria" }
 _G.__unitClass = { nameplate1target = "PRIEST" }
 F.ProtRefreshPlates()
-check(plate._marker.dot._color[1] > 0.9 and plate._marker.dot._color[2] < 0.4, "lost aggro marker is red")
+check(mk.dot._color[1] > 0.9 and mk.dot._color[2] < 0.4, "lost aggro marker is red")
+check(mk.who and mk.who:IsShown(), "lost aggro shows who-has-it text")
 
 _G.__threatSecret = { ["player:nameplate1"] = true }
 F.ProtRefreshPlates()
-check(not plate._marker:IsShown(), "secret threat hides the nameplate marker")
+check(not mk:IsShown(), "secret threat hides the nameplate marker")
 _G.__threatSecret = nil
 
 F.ProtPlateRemoved("nameplate1")
-check(not plate._marker:IsShown(), "nameplate remove hides the marker")
+check(not mk:IsShown(), "nameplate remove hides the marker")
+check(not mk.who:IsShown(), "nameplate remove hides who-has-it text")
 
 -- Recycle: the same token now points at a different plate frame.
 local plateB = widget()
@@ -608,10 +617,10 @@ _G.__threat["player:nameplate1"] = 3
 _G.__detail["player:nameplate1"] = { true, 3, 100, 100, 5000 }
 _G.__threatSecret = nil
 F.ProtPlateAdded("nameplate1")
-check(plateB._marker and plateB._marker:IsShown(), "recycled nameplate gets its own marker")
-check(plate._marker ~= plateB._marker, "recycled token does not reuse the old plate marker")
+check(F.ProtMarkerFor(plateB) and F.ProtMarkerFor(plateB):IsShown(), "recycled nameplate gets its own marker")
+check(F.ProtMarkerFor(plate) ~= F.ProtMarkerFor(plateB), "recycled token does not reuse the old plate marker")
 F.ProtPlateRemoved("nameplate1")
-check(not plateB._marker:IsShown(), "remove hides the recycled marker")
+check(not F.ProtMarkerFor(plateB):IsShown(), "remove hides the recycled marker")
 
 -- probe fallbacks: missing APIs print, no error
 _G.__chat = {}
@@ -746,6 +755,108 @@ check(F.protState.hsStrikes == 0 and F.protState.hsUp == false, "Holy Shield dro
 
 -- UNIT_POWER_UPDATE is registered for the player only.
 check(F.protEventFrame._events.UNIT_POWER_UPDATE == "player", "UNIT_POWER_UPDATE is player-only")
+
+-- No writes onto Blizzard nameplate frames.
+local src = io.open(ADDON .. "/ProtHud.lua", "r")
+local hudSrc = src and src:read("*a") or ""
+if src then src:close() end
+check(hudSrc:find("plate%.[_%a]+%s*=") == nil, "ProtHud does not write fields on nameplate frames")
+
+-- who text is owned by the marker and HideAll hides it.
+_G.__lock = true
+F.protState.inCombat = true
+_G.__plates.nameplate1 = plate
+_G.__units.nameplate1 = true
+_G.__hostile = { nameplate1 = true }
+_G.__mobCombat = { nameplate1 = true }
+_G.__threat = { ["player:nameplate1"] = 0 }
+_G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 } }
+_G.__units.nameplate1target = true
+_G.__names = { nameplate1target = "Aria" }
+_G.__unitClass = { nameplate1target = "PRIEST" }
+_G.__threatSecret = nil
+F.ProtPlateAdded("nameplate1")
+local whoMk = F.ProtMarkerFor(plate)
+check(whoMk and whoMk.who and whoMk.who._owner == whoMk, "who text is created on the marker, not the plate")
+check(whoMk.who:IsShown(), "who text shows while the mob is lost")
+F.SetProt("enabled", false)
+check(not whoMk:IsShown() and not whoMk.who:IsShown(), "HideAll hides the marker and the who text")
+F.SetProt("enabled", true)
+F.db.prot.force = true
+F.db.prot.locked = false
+
+-- Status bars use the StatusBar value, so 100 and 50 fill the real width.
+_G.__mana, _G.__manaMax = 4000, 4000
+F.ProtEvaluate()
+check(F.protFrames.mana.bar and F.protFrames.mana.bar._value == 100, "mana bar is full at 100%")
+_G.__mana = 2000
+F.ProtEvaluate()
+check(F.protFrames.mana.bar._value == 50, "mana bar is half at 50%")
+check(F.protFrames.mana.bar.fill == nil, "mana bar does not keep a second fill texture")
+
+-- Glow sits on BORDER, behind the ARTWORK icon.
+local glow = F.protFrames.strip.icons[1].glow
+check(glow and glow._layer == "BORDER", "priority glow is on the BORDER layer")
+check(F.protFrames.strip.icons[1]._layer == "ARTWORK", "spell icon stays on ARTWORK")
+
+-- Timers advance on the tick with no new events.
+_G.__lock = true
+F.protState.inCombat = true
+F.db.prot.showOoc = false
+_G.__time = 2000
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 },
+    { name = "Holy Shield", spellId = 20925, applications = 4, expirationTime = 2010 },
+}
+F.SetProtLocked(false)
+F.ProtEvaluate()
+local hsBefore = F.protFrames.holyshield.bar._value
+_G.__time = 2005
+F.protState.dirty = false
+local tick = F.protEventFrame._scripts.OnUpdate
+check(type(tick) == "function", "ticker is running for the timer check")
+tick(F.protEventFrame, 0.25)
+local hsAfter = F.protFrames.holyshield.bar._value
+check(hsAfter < hsBefore, "Holy Shield bar advances on the tick with no events")
+
+-- Combat scale slider: one queued entry, one notice, label still refreshes.
+_G.__lock = true
+F.protState.pending = {}
+F.protState.scaleNotice = false
+_G.__chat = {}
+F.SetProtScale("mana", 1.2)
+F.SetProtScale("mana", 1.3)
+F.SetProtScale("mana", 1.4)
+local scaleQueued = 0
+for i = 1, #F.protState.pending do
+    if F.protState.pending[i].kind == "scale" and F.protState.pending[i].key == "mana" then
+        scaleQueued = scaleQueued + 1
+    end
+end
+check(scaleQueued == 1, "combat scale queues one entry per piece")
+check(math.abs(F.db.prot.scale.mana - 1.4) < 0.001, "last combat scale value wins")
+local notices = 0
+for i = 1, #_G.__chat do
+    if _G.__chat[i]:find("size changes when you leave combat", 1, true) then
+        notices = notices + 1
+    end
+end
+check(notices == 1, "combat scale notice prints once")
+
+-- Nameplate refresh does not reparent every tick.
+_G.__lock = false
+F.protState.inCombat = false
+local live = F.ProtMarkerFor(plate)
+local sets = live and live._parentSets or 0
+F.ProtRefreshPlates()
+F.ProtRefreshPlates()
+check(live and (live._parentSets or 0) == sets, "plate refresh does not call SetParent again")
+
+-- Prot tab checks are 16 px tall on a 16 px step.
+local tabParent = widget()
+F.BuildProtTab(tabParent)
+local sample = _G.ForeverRaidFramesProtCpriority
+check(sample and sample._h == 16, "Prot tab checks are 16 px tall")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")

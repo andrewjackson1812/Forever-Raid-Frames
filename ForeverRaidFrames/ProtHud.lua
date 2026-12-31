@@ -810,24 +810,24 @@ local function MakeBar(parent, w, h)
     if bar.SetMinMaxValues then
         bar:SetMinMaxValues(0, 100)
     end
-    local fill = bar:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-    fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
-    fill:SetColorTexture(0.18, 0.45, 0.85, 1)
-    bar.fill = fill
+    if bar.SetStatusBarColor then
+        bar:SetStatusBarColor(0.18, 0.45, 0.85, 1)
+    end
     return bar
 end
 
 local function SetBar(bar, pct, r, g, b)
+    if not bar then
+        return
+    end
     pct = pct or 0
     if pct < 0 then pct = 0 end
     if pct > 100 then pct = 100 end
     if bar.SetValue then
         bar:SetValue(pct)
     end
-    if bar.fill then
-        bar.fill:SetWidth(math.max(1, (bar._w or 100) * pct / 100))
-        bar.fill:SetColorTexture(r or 0.18, g or 0.45, b or 0.85, 1)
+    if bar.SetStatusBarColor then
+        bar:SetStatusBarColor(r or 0.18, g or 0.45, b or 0.85, 1)
     end
 end
 
@@ -886,8 +886,9 @@ local function BuildStrip(f)
         local icon = f:CreateTexture(nil, "ARTWORK")
         icon:SetSize(36, 36)
         f.icons[i] = icon
-        local glow = f:CreateTexture(nil, "OVERLAY")
-        glow:SetColorTexture(1, 0.82, 0.2, 0.85)
+        -- Border behind the icon so the spell art stays fully visible.
+        local glow = f:CreateTexture(nil, "BORDER")
+        glow:SetColorTexture(1, 0.82, 0.2, 1)
         glow:Hide()
         f.icons[i].glow = glow
     end
@@ -996,8 +997,8 @@ local function ApplyStripSize()
             ic:SetPoint("TOPLEFT", f, "TOPLEFT", 8 + (i - 1) * (icon + 4), -20)
             if ic.glow then
                 ic.glow:ClearAllPoints()
-                ic.glow:SetPoint("TOPLEFT", ic, "TOPLEFT", -2, 2)
-                ic.glow:SetPoint("BOTTOMRIGHT", ic, "BOTTOMRIGHT", 2, -2)
+                ic.glow:SetPoint("TOPLEFT", ic, "TOPLEFT", -3, 3)
+                ic.glow:SetPoint("BOTTOMRIGHT", ic, "BOTTOMRIGHT", 3, -3)
             end
         end
     end
@@ -1086,7 +1087,17 @@ local function HideAll()
         if mk.Hide then
             mk:Hide()
         end
+        if mk.who and mk.who.Hide then
+            mk.who:Hide()
+        end
+        if mk.pct and mk.pct.Hide then
+            mk.pct:Hide()
+        end
     end
+end
+
+function F.ProtMarkerFor(plate)
+    return markers[plate]
 end
 
 local function ShowPiece(key, on, text)
@@ -1154,7 +1165,7 @@ local function MakeMarker(plate)
     local pct = mk:CreateFontString(nil, "OVERLAY")
     pct:SetFontObject(Font("GameFontHighlightSmall"))
     mk.pct = pct
-    local who = (plate or mk):CreateFontString(nil, "OVERLAY")
+    local who = mk:CreateFontString(nil, "OVERLAY")
     who:SetFontObject(Font("GameFontHighlightSmall"))
     mk.who = who
     mk:Hide()
@@ -1287,8 +1298,10 @@ local function PaintPlate(unit)
     end
     plateUnits[unit] = plate
     local mk = MakeMarker(plate)
-    if mk.SetParent then
+    -- Parent only when the plate changed, and never in combat.
+    if mk.GetParent and mk.SetParent and mk:GetParent() ~= plate and not F.InLockdown() then
         mk:SetParent(plate)
+        S.parentSets = (S.parentSets or 0) + 1
     end
     local info = F.ProtReadPlate(unit)
     if not info.show then
@@ -1329,7 +1342,6 @@ local function PaintPlate(unit)
         mk.who:Hide()
     end
     mk:Show()
-    plate._marker = mk
 end
 
 local RefreshPlates
@@ -1706,7 +1718,8 @@ function F.ProtEvaluate()
             end
             if box.gate and box.bar then
                 box.gate:ClearAllPoints()
-                box.gate:SetPoint("BOTTOMLEFT", box.bar, "BOTTOMLEFT", (box.bar._w or 300) * (ms.gate or 40) / 100, 0)
+                local barW = (box.bar.GetWidth and box.bar:GetWidth()) or 300
+                box.gate:SetPoint("BOTTOMLEFT", box.bar, "BOTTOMLEFT", barW * (ms.gate or 40) / 100, 0)
                 box.gate:Show()
             end
         end
@@ -1751,6 +1764,8 @@ function F.ProtEvaluate()
     else
         ShowPiece("prepull", preview and not inFight, "Pre-Pull Checklist")
     end
+    S.timersActive = (S.bubbleAt ~= nil) or (auras.holyShield and type(auras.hsLeft) == "number")
+        or (auras.forbearance and type(auras.forbLeft) == "number")
 end
 
 local function SampleFight()
@@ -1799,7 +1814,7 @@ local function StartTicker()
         S.sampleAcc = S.sampleAcc + (elapsed or 0)
         if S.acc >= TICK then
             S.acc = 0
-            if S.dirty then
+            if S.dirty or S.inCombat or S.timersActive then
                 F.ProtEvaluate()
             end
         end
@@ -1979,6 +1994,7 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
     if event == "PLAYER_REGEN_ENABLED" then
         S.inCombat = false
+        S.scaleNotice = false
         ApplyPending()
         FinishFight()
         F.ProtEvaluate()
@@ -2083,8 +2099,23 @@ function F.SetProtScale(key, value)
     db.scale[key] = PP.ClampScale(value)
     F.Save()
     if F.InLockdown() then
-        S.pending[#S.pending + 1] = { kind = "scale", key = key }
-        Say("Prot HUD size changes when you leave combat.")
+        local found = false
+        for i = 1, #S.pending do
+            if S.pending[i].kind == "scale" and S.pending[i].key == key then
+                found = true
+                break
+            end
+        end
+        if not found then
+            S.pending[#S.pending + 1] = { kind = "scale", key = key }
+        end
+        if not S.scaleNotice then
+            S.scaleNotice = true
+            Say("Prot HUD size changes when you leave combat.")
+        end
+        if F.RefreshProtTab then
+            F.RefreshProtTab()
+        end
         return
     end
     PlacePiece(key)
@@ -2294,7 +2325,7 @@ local function MakeCheck(parent, name, x, y, w, label, onClick)
     local btn = CreateFrame("Button", name, parent)
     btn:EnableMouse(true)
     btn:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
-    btn:SetSize(w, 18)
+    btn:SetSize(w, 16)
     local box = btn:CreateTexture(nil, "ARTWORK")
     box:SetSize(14, 14)
     box:SetPoint("LEFT", btn, "LEFT", 0, 0)
