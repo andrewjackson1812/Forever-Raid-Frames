@@ -332,11 +332,17 @@ function PP.PickedInGroup(tanks, groupKeys)
     return n, hit
 end
 
--- Same group across /reload: same party/raid kind, and at least one saved
--- member is still present. Leaving the group, or joining a group with no
--- shared members, is a different group.
+-- Same group across /reload, including a party that converts to a raid.
+-- Party and raid count as the same group when at least one saved member is
+-- still present. Leaving the group, or a group with no shared members, is new.
 function PP.SameTankGroup(saved, kind, keys)
-    if type(saved) ~= "table" or saved.kind ~= kind or type(saved.members) ~= "table" then
+    if kind ~= "party" and kind ~= "raid" then
+        return false
+    end
+    if type(saved) ~= "table" or type(saved.members) ~= "table" then
+        return false
+    end
+    if saved.kind ~= "party" and saved.kind ~= "raid" then
         return false
     end
     if type(keys) ~= "table" then
@@ -673,6 +679,11 @@ function PP.ThreatLead(s)
     if s.unknown == true then
         color = "gray"
         text = "TANKING — lead unknown"
+        nextPct = nil
+        lead = nil
+    elseif s.coTank == true then
+        color = "green"
+        text = "CO-TANK — SAFE"
         nextPct = nil
         lead = nil
     elseif status == 0 or status == 1 or s.tanking == false then

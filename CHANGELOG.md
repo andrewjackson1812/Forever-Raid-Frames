@@ -33,6 +33,8 @@
   `/frf prot tanks`, and `/frf prot tanks clear`. The list overrides role and
   Main Tank for the Prot HUD loose-aggro alarm only. It lasts for the current
   group, survives `/reload` in that group, and clears when you leave.
+  A party that converts to a raid keeps the picks. A picked co-tank holding
+  your target shows CO-TANK — SAFE and does not count as an aggro loss.
 - Tests: tests/prot_hud_080.lua.
 
 ## 0.7.2 (Honor bar hide after a battleground)

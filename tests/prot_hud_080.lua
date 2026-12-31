@@ -1275,6 +1275,159 @@ F.ProtCommand("tanks clear")
 check(table.concat(_G.__chat, "\n"):find("cleared", 1, true), "slash /frf prot tanks clear empties the list")
 check(not F.db.prot.tanks or #F.db.prot.tanks == 0, "Clear tanks leaves the saved list empty")
 
+-- T1: party converting to a raid keeps picks when a saved member is still present.
+check(PP.SameTankGroup({ kind = "party", members = { "Bram", "Kael" } }, "raid", { "Bram", "Nia" }) == true,
+    "party to raid keeps the group when a saved member is still present")
+check(PP.SameTankGroup({ kind = "raid", members = { "Bram" } }, "party", { "Bram" }) == true,
+    "raid to party keeps the group when a saved member is still present")
+check(PP.SameTankGroup({ kind = "party", members = { "Bram" } }, "raid", { "Nia" }) == false,
+    "a converted group with no saved member is a different group")
+check(PP.SameTankGroup({ kind = "party", members = { "Bram" } }, nil, {}) == false,
+    "leaving the group is not the same group")
+
+_G.__lock = false
+F.protState.inCombat = false
+_G.__raid = false
+_G.__group = true
+_G.__units = { party1 = true, party2 = true }
+_G.__names = { party1 = "Bram", party2 = "Kael", player = "Tim" }
+_G.__players = { party1 = true, party2 = true }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtSyncTanks()
+F.db.prot.tanks = { "Bram" }
+F.ProtSyncTanks()
+_G.__group = false
+_G.__raid = true
+_G.__units = { raid1 = true, raid2 = true, raid3 = true }
+_G.__names = { raid1 = "Tim", raid2 = "Bram", raid3 = "Kael", player = "Tim" }
+_G.__same = { raid1 = "player" }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+check(F.db.prot.tanks and F.db.prot.tanks[1] == "Bram", "party converted to raid keeps picked tanks")
+_G.__raid = false
+_G.__group = false
+_G.__units = {}
+F.ProtSyncTanks()
+check(not F.db.prot.tanks or #F.db.prot.tanks == 0, "leaving after the raid conversion clears picked tanks")
+
+-- T3: a picked co-tank holding your target is safe, with the shield on the holder.
+_G.__raid = false
+_G.__group = true
+_G.__units = { party1 = true, party2 = true, target = true, targettarget = true }
+_G.__names = { party1 = "Bram", party2 = "Kael", targettarget = "Bram", player = "Tim" }
+_G.__players = { party1 = true, party2 = true, targettarget = true }
+_G.__same = { targettarget = "party1" }
+_G.__unitClass = { party1 = "WARRIOR", party2 = "MAGE", targettarget = "WARRIOR" }
+_G.__roles = { party1 = "TANK", party2 = "DAMAGER" }
+F.db.prot.force = true
+F.db.prot.tanks = { "Bram" }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+_G.__lock = true
+F.protState.inCombat = true
+_G.__threat = { ["player:target"] = 0 }
+_G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
+local sounds = 0
+local rawSound = _G.PlaySound
+_G.PlaySound = function() sounds = sounds + 1 end
+F.protState.summary = PP.SummaryNew()
+F.protState.lastAggro = false
+F.ProtEvaluate()
+local threatTitle = F.protFrames.threat and F.protFrames.threat.title and F.protFrames.threat.title:GetText() or ""
+local threatBody = F.protFrames.threat and F.protFrames.threat.body and F.protFrames.threat.body:GetText() or ""
+check(threatTitle:find("Bram holds aggro", 1, true) ~= nil, "co-tank title names the holder, got " .. tostring(threatTitle))
+check(threatTitle:find("UI-Group-MainTankIcon", 1, true) ~= nil, "co-tank title puts the shield on the holder")
+check(threatTitle:find("Kael", 1, true) == nil, "shield mark is not placed on the runner-up")
+check(threatBody == "CO-TANK — SAFE", "co-tank bar reads CO-TANK SAFE, got " .. tostring(threatBody))
+check(sounds == 0, "co-tank hold plays no aggro alert")
+check((F.protState.summary.aggroLost or 0) == 0, "co-tank hold does not count an aggro loss")
+check(F.protFrames.threat.shield and F.protFrames.threat.shield:IsShown(), "threat box shows the shield while the co-tank holds")
+_G.PlaySound = rawSound
+
+-- T4 / T5: slider pitch and page label.
+F.BuildProtTab(tabParent)
+F.RefreshProtTab()
+local scaleA = _G.ForeverRaidFramesProtScalestrip
+local scaleB = _G.ForeverRaidFramesProtScalebuffs
+check(scaleA and scaleB and scaleA._point and scaleB._point, "scale sliders are placed")
+-- strip is index 1 row 0, buffs is index 2 row 0? PIECES order matters. Check consecutive rows via y.
+local scaleYs = {}
+for _, key in ipairs({ "strip", "buffs", "holyshield", "defensives", "threat", "alert", "mana", "tot", "prepull", "summary" }) do
+    local s = _G["ForeverRaidFramesProtScale" .. key]
+    if s and s._point then
+        scaleYs[#scaleYs + 1] = -s._point[5]
+    end
+end
+table.sort(scaleYs)
+local pitchOk = true
+for i = 2, #scaleYs do
+    if scaleYs[i] ~= scaleYs[i - 1] and (scaleYs[i] - scaleYs[i - 1]) < 29 then
+        pitchOk = false
+    end
+end
+check(pitchOk, "scale slider rows are at least 29 px apart")
+check(_G.ForeverRaidFramesProtTankHead and scaleYs[#scaleYs] and scaleYs[#scaleYs] + 29 <= 478,
+    "scale sliders clear the tanks header")
+check(_G.ForeverRaidFramesProtTankPage and _G.ForeverRaidFramesProtTankPage:GetText():find("Page ", 1, true),
+    "tank pager shows Page X/Y")
+
+-- T2: picked-tank raid ticks stay under the API ceiling and scan a capped set of mobs.
+_G.__raid = true
+_G.__group = true
+_G.__units = {}
+_G.__names = { player = "Tim" }
+for i = 1, 40 do
+    _G.__units["raid" .. i] = true
+    _G.__names["raid" .. i] = "Raider" .. i
+end
+_G.__same = { raid1 = "player" }
+F.db.prot.tanks = { "Raider2" }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+_G.__lock = true
+F.protState.inCombat = true
+F.db.prot.force = true
+for i = 1, 25 do
+    local u = "nameplate" .. i
+    _G.__units[u] = true
+    _G.__plates[u] = widget()
+    _G.__hostile[u] = true
+    _G.__mobCombat[u] = true
+    F.ProtPlateAdded(u)
+end
+local rawExists2 = _G.UnitExists
+local rawAttack = _G.UnitCanAttack
+local rawSame = _G.UnitIsUnit
+local rawThreat = _G.UnitThreatSituation
+_G.__api = 0
+_G.UnitExists = function(...)
+    _G.__api = _G.__api + 1
+    return rawExists2(...)
+end
+_G.UnitCanAttack = function(...)
+    _G.__api = _G.__api + 1
+    return rawAttack(...)
+end
+_G.UnitIsUnit = function(...)
+    _G.__api = _G.__api + 1
+    return rawSame(...)
+end
+_G.UnitThreatSituation = function(...)
+    _G.__api = _G.__api + 1
+    return rawThreat(...)
+end
+local builds = F.protState.groupBuilds or 0
+local holds = F.protState.holdScans or 0
+_G.__api = 0
+for _ = 1, 20 do
+    F.ProtEvaluate()
+end
+check((F.protState.groupBuilds or 0) == builds, "combat ticks do not rebuild or sort the group")
+check((F.protState.holdScans or 0) - holds <= 80, "hold scan stays capped at 4 mobs per tick")
+check(_G.__api < 8000, "picked-tank 40-man ticks stay under the API ceiling, got " .. tostring(_G.__api))
+_G.UnitExists = rawExists2
+_G.UnitCanAttack = rawAttack
+_G.UnitIsUnit = rawSame
+_G.UnitThreatSituation = rawThreat
+_G.__raid = false
+
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
     os.exit(1)
