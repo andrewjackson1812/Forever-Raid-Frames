@@ -117,15 +117,17 @@ local function PaladinOnly()
     return false
 end
 
+local normRef
+
 function F.ProtDB()
     local db = F.db
     if type(db) ~= "table" or not PP then
         return nil
     end
-    -- Normalize once. Load and SetProt write a clean table; hot paths only read it.
-    if type(db.prot) ~= "table" or db.prot._norm ~= true then
+    -- Normalize once. The saved table stays free of bookkeeping keys.
+    if db.prot ~= normRef then
         db.prot = PP.NormalizeDB(db.prot)
-        db.prot._norm = true
+        normRef = db.prot
     end
     return db.prot
 end
@@ -847,7 +849,7 @@ local function ShieldEquipped()
             local c, cTag = Plain(className)
             local s, sTag = Plain(subName)
             if cTag == "ok" and sTag == "ok" then
-                return (c == "Armor" or c == "Armour") and (s == "Shields" or s == "Shield")
+                return c == "Armor" and (s == "Shields" or s == "Shield")
             end
         end
     end
@@ -1174,7 +1176,7 @@ end
 
 function F.ProtSyncMouse()
     local db = F.ProtDB()
-    local mouse = db and db.locked == false and not F.InLockdown()
+    local mouse = db and db.locked == false and not F.InLockdown() and not S.inCombat
     for i = 1, #PP.PIECES do
         local f = frames[PP.PIECES[i]]
         if f and f.EnableMouse then
@@ -2221,6 +2223,7 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         S.summary = PP.SummaryNew()
         S.hsStrikes = 0
         S.hsUp = false
+        F.ProtSyncMouse()
         SyncTicker()
         F.ProtEvaluate()
         return

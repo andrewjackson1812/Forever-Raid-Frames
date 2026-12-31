@@ -872,6 +872,15 @@ local tabParent = widget()
 F.BuildProtTab(tabParent)
 local sample = _G.ForeverRaidFramesProtCpriority
 check(sample and sample._h == 16, "Prot tab checks are 16 px tall")
+check(F.db.prot._norm == nil, "saved Prot settings have no _norm key")
+F.SetProtLocked(false)
+check(F.protFrames.strip._mouse == true, "unlocked strip is mouse-enabled out of combat")
+_G.__lock = false
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_DISABLED")
+check(F.protFrames.strip._mouse ~= true, "combat start turns HUD mouse off while unlocked")
+_G.__lock = false
+F.protState.inCombat = false
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
 
 -- M1: locked boxes are click-through; combat drag does not queue a move.
 F.SetProtLocked(true)
