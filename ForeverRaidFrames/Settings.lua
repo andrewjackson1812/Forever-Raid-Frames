@@ -702,6 +702,16 @@ local function Build()
         end)
         PlaceOn(win, btn, rect)
         tabButtons[t.key] = btn
+        if t.key == "prot" then
+            local classFile
+            if type(UnitClass) == "function" then
+                local _, file = UnitClass("player")
+                classFile = file
+            end
+            if classFile ~= nil and classFile ~= "PALADIN" and btn.Hide then
+                btn:Hide()
+            end
+        end
         local body = CreateFrame("Frame", "ForeverRaidFramesTabBody" .. t.key, win)
         PlaceOn(win, body, r.content)
         body:Hide()

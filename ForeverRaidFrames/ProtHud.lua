@@ -122,7 +122,11 @@ function F.ProtDB()
     if type(db) ~= "table" or not PP then
         return nil
     end
-    db.prot = PP.NormalizeDB(db.prot)
+    -- Normalize once. Load and SetProt write a clean table; hot paths only read it.
+    if type(db.prot) ~= "table" or db.prot._norm ~= true then
+        db.prot = PP.NormalizeDB(db.prot)
+        db.prot._norm = true
+    end
     return db.prot
 end
 
@@ -558,21 +562,69 @@ local function DetailedThreat(unit, mob)
     }
 end
 
-local function ScanMembers()
-    local units = F.ProtGroupUnits()
-    local members = {}
+local groupOthers = nil
+
+local function MainTankFlag(unit)
+    local fn = Api("GetPartyAssignment")
+    if not fn then
+        return nil
+    end
+    local ok, v = pcall(fn, "MAINTANK", unit)
+    if ok then
+        local p, tag = Plain(v)
+        if tag == "ok" and (p == true or p == 1) then
+            return "MAINTANK"
+        end
+    end
+    local ok2, a = pcall(fn, "MAINASSIST", unit)
+    if ok2 then
+        local p, tag = Plain(a)
+        if tag == "ok" and (p == true or p == 1) then
+            return "MAINASSIST"
+        end
+    end
+    return nil
+end
+
+local function RefreshGroup()
+    groupOthers = {}
+    local units = PP.GroupUnits(InRaid(), InParty())
     for i = 1, #units do
         local u = units[i]
-        if UnitExistsPlain(u) then
-            members[#members + 1] = {
+        if UnitExistsPlain(u) and not IsPlayerUnit(u) then
+            groupOthers[#groupOthers + 1] = {
                 unit = u,
                 name = UnitNamePlain(u),
                 classFile = UnitClassFile(u),
                 role = UnitRole(u),
-                threat = ThreatOn(u),
-                isPlayer = IsPlayerUnit(u),
+                assignment = MainTankFlag(u),
             }
         end
+    end
+    S.groupBuilds = (S.groupBuilds or 0) + 1
+end
+
+local function Others()
+    if type(groupOthers) ~= "table" then
+        RefreshGroup()
+    end
+    return groupOthers
+end
+
+local function ScanMembers()
+    local members = {}
+    local others = Others()
+    for i = 1, #others do
+        local m = others[i]
+        members[#members + 1] = {
+            unit = m.unit,
+            name = m.name,
+            classFile = m.classFile,
+            role = m.role,
+            assignment = m.assignment,
+            threat = ThreatOn(m.unit),
+            isPlayer = false,
+        }
     end
     return members
 end
@@ -590,21 +642,25 @@ local function TargetThreat()
         det = { status = st, tanking = st >= 2, scaled = (st >= 2) and 100 or 0 }
     end
     local nextPct, nextName = 0, nil
-    local units = F.ProtGroupUnits()
-    for i = 1, #units do
-        local u = units[i]
-        if UnitExistsPlain(u) and not IsPlayerUnit(u) then
-            local d = DetailedThreat(u, "target")
-            local pct = d and (d.raw or d.scaled)
-            if type(pct) == "number" and pct > nextPct then
+    local others = Others()
+    local checked, read = 0, 0
+    for i = 1, #others do
+        local m = others[i]
+        checked = checked + 1
+        local d = DetailedThreat(m.unit, "target")
+        local pct = d and not d.secret and (d.scaled or d.raw)
+        if type(pct) == "number" then
+            read = read + 1
+            if pct > nextPct then
                 nextPct = pct
-                nextName = UnitNamePlain(u)
+                nextName = m.name
             end
         end
     end
     return {
         usable = true, status = det.status, tanking = det.tanking,
         youPct = det.scaled or det.raw or 0, nextPct = nextPct, nextName = nextName,
+        unknown = checked > 0 and read == 0,
     }
 end
 
@@ -765,7 +821,37 @@ local function ShieldEquipped()
     if tag ~= "ok" then
         return nil
     end
-    return type(p) == "string" and p ~= ""
+    if type(p) ~= "string" or p == "" then
+        return false
+    end
+    local CI = _G.C_Item
+    if type(CI) == "table" and type(CI.GetItemInfoInstant) == "function" then
+        local ok2, _, _, _, equipLoc, _, classID, subID = pcall(CI.GetItemInfoInstant, p)
+        if ok2 then
+            local loc = Plain(equipLoc)
+            local classId = Plain(classID)
+            local sub = Plain(subID)
+            -- Armor class 4, Shields subclass 6. INVTYPE_SHIELD is the equip slot.
+            if loc == "INVTYPE_SHIELD" or (classId == 4 and sub == 6) then
+                return true
+            end
+            if loc ~= nil or classId ~= nil then
+                return false
+            end
+        end
+    end
+    local info = Api("GetItemInfo")
+    if info then
+        local ok3, _, _, _, _, _, className, subName = pcall(info, p)
+        if ok3 then
+            local c, cTag = Plain(className)
+            local s, sTag = Plain(subName)
+            if cTag == "ok" and sTag == "ok" then
+                return (c == "Armor" or c == "Armour") and (s == "Shields" or s == "Shield")
+            end
+        end
+    end
+    return nil
 end
 
 local function ItemCount(id)
@@ -838,8 +924,11 @@ local function MakePiece(key, w, h)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:SetSize(w, h)
-    f:EnableMouse(true)
+    f:EnableMouse(false)
     f:RegisterForDrag("LeftButton")
+    if f.SetDontSavePosition then
+        f:SetDontSavePosition(true)
+    end
     f:Hide()
     PaintBg(f, 0.06, 0.07, 0.10, 0.92)
     local title = f:CreateFontString(nil, "OVERLAY")
@@ -858,12 +947,14 @@ local function MakePiece(key, w, h)
     f._key = key
     f:SetScript("OnDragStart", function(self)
         local db = F.ProtDB()
-        if F.InLockdown() then
-            S.pending[#S.pending + 1] = { kind = "move", key = self._key }
-            Say("Prot HUD moves when you leave combat.")
+        if db and db.locked then
             return
         end
-        if db and db.locked then
+        if F.InLockdown() then
+            if not S.dragNotice then
+                S.dragNotice = true
+                Say("Prot HUD moves out of combat.")
+            end
             return
         end
         self:StartMoving()
@@ -891,6 +982,9 @@ local function BuildStrip(f)
         glow:SetColorTexture(1, 0.82, 0.2, 1)
         glow:Hide()
         f.icons[i].glow = glow
+        local tag = f:CreateFontString(nil, "OVERLAY")
+        tag:SetFontObject(Font("GameFontHighlightSmall"))
+        f.icons[i].tag = tag
     end
     f.body:Hide()
 end
@@ -1074,7 +1168,30 @@ local function Build()
     ApplyStripSize()
     S.built = true
     F.protFrames = frames
+    F.ProtSyncMouse()
     return true
+end
+
+function F.ProtSyncMouse()
+    local db = F.ProtDB()
+    local mouse = db and db.locked == false and not F.InLockdown()
+    for i = 1, #PP.PIECES do
+        local f = frames[PP.PIECES[i]]
+        if f and f.EnableMouse then
+            f:EnableMouse(mouse and true or false)
+        end
+    end
+end
+
+local function HideMarkers()
+    for _, mk in pairs(markers) do
+        if mk.Hide then
+            mk:Hide()
+        end
+        if mk.who and mk.who.Hide then
+            mk.who:Hide()
+        end
+    end
 end
 
 local function HideAll()
@@ -1196,8 +1313,12 @@ local function MobInCombat(unit)
     return tag == "ok" and p == true
 end
 
+local runnerAt = {}
+local plateCursor = 0
+
 local function RunnerUpOn(mob)
-    if runnerCache[mob] ~= nil then
+    local now = Now()
+    if runnerCache[mob] ~= nil and runnerAt[mob] and now - runnerAt[mob] < 1 then
         local v = runnerCache[mob]
         if v == false then
             return nil
@@ -1205,18 +1326,16 @@ local function RunnerUpOn(mob)
         return v
     end
     local best = nil
-    local units = F.ProtGroupUnits()
-    for i = 1, #units do
-        local u = units[i]
-        if UnitExistsPlain(u) and not IsPlayerUnit(u) then
-            local d = DetailedThreat(u, mob)
-            local pct = d and not d.secret and (d.raw or d.scaled)
-            if type(pct) == "number" and (not best or pct > best) then
-                best = pct
-            end
+    local others = Others()
+    for i = 1, #others do
+        local d = DetailedThreat(others[i].unit, mob)
+        local pct = d and not d.secret and (d.scaled or d.raw)
+        if type(pct) == "number" and (not best or pct > best) then
+            best = pct
         end
     end
     runnerCache[mob] = best or false
+    runnerAt[mob] = now
     S.runnerScans = (S.runnerScans or 0) + 1
     return best
 end
@@ -1228,9 +1347,6 @@ local function HolderOf(mob)
     end
     local name = UnitNamePlain(tok)
     local healer = PP.IsHealer(UnitRole(tok), UnitClassFile(tok))
-    if not healer then
-        healer = UnitClassFile(tok) == "PRIEST"
-    end
     return name, healer
 end
 
@@ -1267,12 +1383,22 @@ function F.ProtReadPlate(unit)
     end
     local pct = det and not det.secret and (det.scaled or det.raw) or nil
     local holder, healer = HolderOf(unit)
+    local runner = nil
+    -- Runner-up is only used for status 3, and only for the current target or
+    -- the few plates chosen for this tick. Other plates reuse the last reading.
+    if status == 3 then
+        if S.scanPlates and S.scanPlates[unit] then
+            runner = RunnerUpOn(unit)
+        elseif runnerCache[unit] ~= nil and runnerCache[unit] ~= false then
+            runner = runnerCache[unit]
+        end
+    end
     return PP.PlateThreat({
         usable = true,
         inCombat = true,
         status = status,
         pct = pct,
-        runnerUp = RunnerUpOn(unit),
+        runnerUp = runner,
         warn = db.plateWarn,
         holder = holder,
         holderHealer = healer,
@@ -1298,11 +1424,6 @@ local function PaintPlate(unit)
     end
     plateUnits[unit] = plate
     local mk = MakeMarker(plate)
-    -- Parent only when the plate changed, and never in combat.
-    if mk.GetParent and mk.SetParent and mk:GetParent() ~= plate and not F.InLockdown() then
-        mk:SetParent(plate)
-        S.parentSets = (S.parentSets or 0) + 1
-    end
     local info = F.ProtReadPlate(unit)
     if not info.show then
         mk:Hide()
@@ -1332,8 +1453,8 @@ local function PaintPlate(unit)
         mk.pct:SetText("")
         mk.pct:Hide()
     end
-    if db.plateWho and info.color == "red" then
-        mk.who:SetText(info.line or "")
+    if info.line and (info.color ~= "red" or db.plateWho) then
+        mk.who:SetText(info.line)
         mk.who:ClearAllPoints()
         mk.who:SetPoint("TOP", plate, "BOTTOM", 0, -2)
         mk.who:Show()
@@ -1354,10 +1475,38 @@ RefreshPlates = function()
     if not F.ProtActive() then
         return
     end
-    runnerCache = {}
+    local list = {}
     for unit in pairs(plateUnits) do
-        PaintPlate(unit)
+        list[#list + 1] = unit
     end
+    S.scanPlates = {}
+    local targetPlate = nil
+    for i = 1, #list do
+        if IsPlayerUnit and UnitExistsPlain("target") then
+            local same = Api("UnitIsUnit")
+            if same then
+                local ok, v = pcall(same, list[i], "target")
+                local p, tag = Plain(ok and v)
+                if tag == "ok" and p == true then
+                    targetPlate = list[i]
+                end
+            end
+        end
+    end
+    if targetPlate then
+        S.scanPlates[targetPlate] = true
+    end
+    local n = #list
+    if n > 0 then
+        for _ = 1, math.min(4, n) do
+            plateCursor = (plateCursor % n) + 1
+            S.scanPlates[list[plateCursor]] = true
+        end
+    end
+    for i = 1, n do
+        PaintPlate(list[i])
+    end
+    S.scanPlates = nil
 end
 
 function F.ProtPlateAdded(unit)
@@ -1387,23 +1536,67 @@ function F.ProtPlateRemoved(unit)
 end
 
 -- ---------------------------------------------------------------- evaluate
+local rfKnown = nil
+
+local function HasRighteousFury()
+    if rfKnown ~= nil then
+        return rfKnown
+    end
+    rfKnown = false
+    if not F.ReadPlayerBuff then
+        return false
+    end
+    for i = 1, BUFF_SCAN_MAX do
+        local st, aura = F.ReadPlayerBuff(i)
+        if st == "end" or st == "error" or st == "blocked" then
+            break
+        end
+        if st == "ok" then
+            local name = Field(aura, "name")
+            local sid = Field(aura, "spellId")
+            if sid == 25780 or name == PP.RIGHTEOUS_FURY_NAME then
+                rfKnown = true
+                break
+            end
+        end
+    end
+    return rfKnown
+end
+
 local function WantShow()
     local db = F.ProtDB()
     if not db or not PP then
         return false
     end
-    local auras = S.auras or {}
     return PP.ShowHud({
-        classFile = ClassFile(),
+        classFile = S.paladin and "PALADIN" or ClassFile(),
         enabled = db.enabled,
         force = db.force,
         protSpec = ProtSpec(),
-        righteousFury = auras.rf == true,
+        righteousFury = HasRighteousFury(),
     })
 end
 
 function F.ProtActive()
     return S.paladin == true and WantShow()
+end
+
+local function QueueOocEval()
+    if S.inCombat or S.ticker or S.evalQueued then
+        return
+    end
+    local timer = _G.C_Timer
+    if not timer or type(timer.After) ~= "function" then
+        F.ProtEvaluate()
+        return
+    end
+    S.evalQueued = true
+    pcall(timer.After, 0.25, function()
+        S.evalQueued = false
+        if not S.inCombat then
+            F.ProtEvaluate()
+        end
+    end)
 end
 
 local function WantTicker()
@@ -1486,7 +1679,11 @@ local function TotInfo(auras)
     end
     local name = UnitNamePlain("targettarget")
     local role = UnitRole("targettarget")
-    return { plain = name ~= nil, isYou = false, isTank = PP.IsTank(role, nil), name = name, seal = auras.seal }
+    return {
+        plain = name ~= nil, isYou = false,
+        isTank = PP.IsTank(role, MainTankFlag("targettarget")),
+        name = name, seal = auras.seal,
+    }
 end
 
 local function NoteHolyShield(up)
@@ -1535,15 +1732,33 @@ function F.ProtEvaluate()
                     end
                     tex:Show()
                     if tex.glow then
-                        if plan.next == ic.key or ic.tag == "NEXT #1" then
+                        if ic.tag == "OFF-GCD" then
+                            tex.glow:SetColorTexture(0.22, 0.89, 1, 1)
+                            tex.glow:Show()
+                        elseif plan.next == ic.key or ic.tag == "NEXT #1" then
+                            tex.glow:SetColorTexture(1, 0.82, 0.2, 1)
                             tex.glow:Show()
                         else
                             tex.glow:Hide()
                         end
                     end
+                    if tex.SetDesaturated then
+                        tex:SetDesaturated(ic.dim and true or false)
+                    end
+                    if tex.SetAlpha then
+                        tex:SetAlpha(ic.dim and 0.4 or 1)
+                    end
+                    if tex.tag then
+                        local label = ic.taunt or ic.tag or ""
+                        tex.tag:SetText(label)
+                        tex.tag:ClearAllPoints()
+                        tex.tag:SetPoint("BOTTOM", tex, "TOP", 0, 1)
+                        if label ~= "" then tex.tag:Show() else tex.tag:Hide() end
+                    end
                 else
                     tex:Hide()
                     if tex.glow then tex.glow:Hide() end
+                    if tex.tag then tex.tag:Hide() end
                 end
             end
             if plan.tauntWarn and db.tauntGuard then
@@ -1658,13 +1873,16 @@ function F.ProtEvaluate()
         local lead = PP.ThreatLead({
             usable = th.usable, youPct = th.youPct, nextPct = th.nextPct,
             nextName = th.nextName, status = th.status, tanking = th.tanking,
-            warn = db.plateWarn,
+            warn = db.plateWarn, unknown = th.unknown,
         })
         local box = frames.threat
         if lead.show and box then
             local line = lead.text
-            if lead.nextName then
+            if lead.color ~= "gray" and lead.nextName then
                 line = line .. "  " .. lead.nextName .. " " .. tostring(math.floor((lead.nextPct or 0) + 0.5)) .. "%"
+            end
+            if lead.color ~= "gray" and type(lead.lead) == "number" then
+                line = line .. "  Lead +" .. tostring(math.floor(lead.lead + 0.5)) .. "%"
             end
             box.title:SetText(line)
             local r, g, b = 0.18, 0.55, 0.28
@@ -1672,9 +1890,11 @@ function F.ProtEvaluate()
                 r, g, b = 0.79, 0.54, 0.10
             elseif lead.color == "red" then
                 r, g, b = 0.80, 0.18, 0.18
+            elseif lead.color == "gray" then
+                r, g, b = 0.55, 0.55, 0.58
             end
             if box.bar then
-                SetBar(box.bar, lead.youPct or 0, r, g, b)
+                SetBar(box.bar, lead.nextPct or 0, r, g, b)
             end
             ShowPiece("threat", true)
             if lead.color == "red" and not S.lastAggro then
@@ -1700,8 +1920,12 @@ function F.ProtEvaluate()
                 extra = extra .. "  BoP ready"
             end
             ShowPiece("alert", true, hit.title .. extra)
-            PlayAlert("healer")
+            if S.healerHolder ~= hit.unit then
+                S.healerHolder = hit.unit
+                PlayAlert("healer")
+            end
         else
+            S.healerHolder = nil
             ShowPiece("alert", preview, "Mob on healer")
         end
     else
@@ -1744,7 +1968,15 @@ function F.ProtEvaluate()
         ShowPiece("tot", false)
     end
 
-    if db.prepull and not inFight then
+    local inGroup = InRaid() or InParty()
+    local inInstance = false
+    local inst = Api("IsInInstance")
+    if inst then
+        local ok, inside = pcall(inst)
+        local p, tag = Plain(ok and inside)
+        inInstance = tag == "ok" and p == true
+    end
+    if db.prepull and not inFight and (inGroup or inInstance or db.showOoc) then
         local skill, cap = ReadWeaponSkill()
         local pull = PP.PrePull({
             rf = auras.rf, rfLeft = auras.rfLeft, aura = auras.aura, auraName = auras.auraName,
@@ -1852,6 +2084,7 @@ local function ApplyLock(locked)
     db.locked = locked and true or false
     S.unlocked = not db.locked
     F.Save()
+    F.ProtSyncMouse()
     if S.unlocked and IsPaladin() then
         Build()
         for i = 1, #PP.PIECES do
@@ -1900,9 +2133,9 @@ end
 -- ---------------------------------------------------------------- events
 local PLAIN_EVENTS = {
     "PLAYER_TARGET_CHANGED", "SPELL_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD",
-    "GROUP_ROSTER_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_THREAT_LIST_UPDATE",
-    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
-    "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED",
+    "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+    "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
+    "PLAYER_TALENT_UPDATE", "BAG_UPDATE_DELAYED",
 }
 
 local function RegisterAll()
@@ -1971,7 +2204,7 @@ function F.ProtStart()
 end
 
 protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
-    if not IsPaladin() then
+    if S.paladin ~= true then
         Disable()
         return
     end
@@ -1995,8 +2228,11 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if event == "PLAYER_REGEN_ENABLED" then
         S.inCombat = false
         S.scaleNotice = false
+        S.dragNotice = false
         ApplyPending()
         FinishFight()
+        HideMarkers()
+        F.ProtSyncMouse()
         F.ProtEvaluate()
         SyncTicker()
         return
@@ -2047,8 +2283,23 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if tag == "ok" and u ~= "player" then
             return
         end
+        rfKnown = nil
+        SyncTicker()
+        if not F.ProtActive() then
+            HideAll()
+            return
+        end
+    end
+    if event == "GROUP_ROSTER_UPDATE" then
+        groupOthers = nil
+    end
+    if event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
+        ResolveAll()
     end
     S.dirty = true
+    if not S.inCombat and not S.ticker then
+        QueueOocEval()
+    end
 end)
 
 -- ---------------------------------------------------------------- settings / slash
@@ -2231,6 +2482,12 @@ function F.ProtProbe()
     local skill, cap = ReadWeaponSkill()
     print("  weapon subtype=" .. tostring(EquippedWeaponSubType()) .. " skill=" .. tostring(skill) .. " cap=" .. tostring(cap))
     print("  defense=" .. tostring(ReadDefense()))
+    print("  unconfirmed spell ids:")
+    for i = 1, #PP.UNCONFIRMED_IDS do
+        local row = PP.UNCONFIRMED_IDS[i]
+        local known = IsKnown(row.id)
+        print("    " .. row.name .. " " .. tostring(row.id) .. " known=" .. tostring(known))
+    end
     local un = Api("UnitName")
     if un then
         local ok, name = pcall(un, "targettarget")
@@ -2481,6 +2738,16 @@ end
 F.RefreshProtTab = RefreshTab
 
 function F.BuildProtTab(parent)
+    if not IsPaladin() then
+        if not tabUI.only then
+            local line = parent:CreateFontString(nil, "OVERLAY")
+            line:SetFontObject(Font("GameFontHighlight"))
+            line:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -16)
+            line:SetText("Paladin only.")
+            tabUI.only = line
+        end
+        return
+    end
     if tabUI.built then
         RefreshTab()
         return

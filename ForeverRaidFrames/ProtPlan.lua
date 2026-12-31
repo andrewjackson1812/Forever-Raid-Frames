@@ -16,7 +16,6 @@ PP.GCD_MAX = 1.51
 PP.HOLY_SHIELD_DURATION = 10
 PP.HOLY_SHIELD_CHARGES = 4
 PP.HOLY_STRIKE_GOAL = 2
-PP.FORBEARANCE_DURATION = 50
 PP.BUBBLE_TAUNT = 6
 PP.RF_PREPULL = 300
 PP.SEAL_WARN = 5
@@ -28,8 +27,17 @@ PP.ICON_MIN, PP.ICON_MAX, PP.ICON_DEFAULT = 28, 64, 40
 PP.DOT_MIN, PP.DOT_MAX, PP.DOT_DEFAULT = 10, 28, 16
 PP.WARN_MIN, PP.WARN_MAX, PP.WARN_DEFAULT = 50, 99, 85
 PP.MANA_GATE_DEFAULT = 40
+-- Unconfirmed Forever IDs. Aura checks also match by name; /frf prot probe prints these.
+PP.UNCONFIRMED_IDS = {
+    { name = "Iron Creed", id = 1311033 },
+    { name = "Swift Judgement", id = 1310994 },
+    { name = "Holy Shield rank 4", id = 1239570 },
+    { name = "Seal of Fury rank 2", id = 1311656 },
+    { name = "Seal of Fury rank 4", id = 20419 },
+    { name = "Seal of Fury rank 5", id = 20421 },
+    { name = "Seal of Fury rank 6", id = 20422 },
+}
 PP.MANA_LOW_DEFAULT = 20
-PP.SAMPLE = 0.25
 
 PP.MODES = { st = true, aoe = true, ot = true }
 PP.MODE_LABEL = { st = "MT (ST)", aoe = "AoE", ot = "Off-Tank" }
@@ -110,16 +118,6 @@ PP.IRON_CREED_NAME = "Iron Creed"
 PP.HOLY_SHIELD_NAME = "Holy Shield"
 PP.RIGHTEOUS_FURY_NAME = "Righteous Fury"
 
-PP.CONSUMABLES = {
-    { key = "titans", name = "Flask of the Titans", ids = { 13510 } },
-    { key = "phalanx", name = "Elixir of the Phalanx", ids = { 0 } },
-    { key = "mongoose", name = "Elixir of the Mongoose", ids = { 13452 } },
-    { key = "wellfed", name = "Well Fed", ids = { 0 } },
-    { key = "chili", name = "Dragonbreath Chili", ids = { 12217 } },
-    { key = "rum", name = "Rumsey Rum Black Label", ids = { 21151 } },
-}
-
-PP.STONESHIELD_IDS = { 13455 }
 PP.STONESHIELD_NAME = "Greater Stoneshield Potion"
 
 PP.CREATURE_DEMON = 3
@@ -293,7 +291,7 @@ function PP.IsTank(role, assignment)
     if role == "TANK" then
         return true
     end
-    return assignment == "MAINTANK"
+    return assignment == "MAINTANK" or assignment == "MAINASSIST"
 end
 
 function PP.ClassifyCreature(name, id)
@@ -484,7 +482,7 @@ function PP.HolyShieldState(s)
         strikes = PP.HOLY_STRIKE_GOAL
     end
     return {
-        show = s.up == true and (usable or type(left) == "number" or s.up == true),
+        show = s.up == true,
         charges = usable and charges or nil,
         chargesText = usable and (tostring(charges) .. "/" .. PP.HOLY_SHIELD_CHARGES) or nil,
         left = (type(left) == "number") and left or nil,
@@ -505,7 +503,7 @@ function PP.DefensiveState(s)
         { key = "divineshield", name = "Divine Shield", lockedByForb = true },
         { key = "divineprotection", name = "Divine Protection", lockedByForb = true },
         { key = "swiftjudgement", name = "Swift Judgement", lockedByForb = false, tag = "BACKUP TAUNT" },
-        { key = "bop", name = "Blessing of Protection", lockedByForb = false },
+        { key = "bop", name = "Blessing of Protection", lockedByForb = false, tag = "on others" },
         { key = "layonhands", name = "Lay on Hands", lockedByForb = false, tag = "No Forbearance" },
     }
     local out = {}
@@ -520,6 +518,8 @@ function PP.DefensiveState(s)
             else
                 stat = "Forbearance"
             end
+        elseif r.key == "bop" and forb then
+            stat = "on others"
         elseif ready == true then
             stat = r.tag or "READY"
         elseif ready == false then
@@ -547,10 +547,15 @@ function PP.ThreatLead(s)
     local status = s.status
     local color = "green"
     local text = "TANKING — SAFE LEAD"
-    if status == 0 or status == 1 or s.tanking == false then
+    if s.unknown == true then
+        color = "gray"
+        text = "TANKING — lead unknown"
+        nextPct = nil
+        lead = nil
+    elseif status == 0 or status == 1 or s.tanking == false then
         color = "red"
         text = "AGGRO LOST"
-    elseif status == 2 or nextPct >= warn then
+    elseif status == 2 or (type(nextPct) == "number" and nextPct >= warn) then
         color = "amber"
         text = "LEAD SLIPPING"
     end
@@ -571,7 +576,8 @@ function PP.MobOnHealer(members)
             if PP.IsHealer(m.role, m.classFile) then
                 healerHit = m
                 break
-            elseif not PP.IsTank(m.role, m.assignment) and not loose then
+            elseif m.role == "DAMAGER" and not PP.IsTank(m.role, m.assignment) and not loose then
+                -- Unknown-role tanks (Main Tank flag, no TANK role) are not loose aggro.
                 loose = m
             end
         end

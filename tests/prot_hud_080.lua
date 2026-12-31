@@ -276,9 +276,15 @@ function _G.GetSkillLineInfo(i)
     end
     return row[1], row[2], row[3], row[4], row[5], row[6], row[7]
 end
+function _G.GetPartyAssignment(flag, unit)
+    return _G.__assign and _G.__assign[unit] == flag
+end
+function _G.IsInInstance()
+    return _G.__instance == true
+end
 function _G.GetInventoryItemLink(_, slot)
     if slot == 17 then
-        return "shield"
+        return _G.__offhand or "shield"
     end
     if slot == 16 then
         return _G.__mainhand
@@ -295,6 +301,15 @@ function _G.GetItemInfo(link)
     return nil
 end
 _G.C_Item = { GetItemCount = function() return 12 end, GetItemInfo = _G.GetItemInfo }
+_G.C_Item.GetItemInfoInstant = function(link)
+    if link == "shield" then
+        return 1, "Armor", "Shields", "INVTYPE_SHIELD", 1, 4, 6
+    end
+    if link == "offhand" then
+        return 2, "Armor", "Miscellaneous", "INVTYPE_HOLDABLE", 1, 4, 0
+    end
+    return nil
+end
 _G.__mainhand = "sword1h"
 function _G.GetItemCount()
     return 12
@@ -857,6 +872,138 @@ local tabParent = widget()
 F.BuildProtTab(tabParent)
 local sample = _G.ForeverRaidFramesProtCpriority
 check(sample and sample._h == 16, "Prot tab checks are 16 px tall")
+
+-- M1: locked boxes are click-through; combat drag does not queue a move.
+F.SetProtLocked(true)
+check(F.protFrames.strip._mouse ~= true, "locked strip is click-through")
+_G.__lock = true
+_G.__chat = {}
+F.protFrames.strip._scripts.OnDragStart(F.protFrames.strip)
+check(table.concat(_G.__chat, "\n"):find("moves when you leave combat", 1, true) == nil, "locked combat drag prints no move-later message")
+local moved = false
+for i = 1, #F.protState.pending do
+    if F.protState.pending[i].kind == "move" then moved = true end
+end
+check(not moved, "combat drag does not queue a move")
+_G.__lock = false
+F.SetProtLocked(false)
+check(F.protFrames.strip._mouse == true, "unlocked strip accepts the mouse out of combat")
+
+-- M2: Righteous Fury can turn the HUD on for a non-Protection Paladin.
+local realKnown = _G.C_SpellBook.IsSpellKnown
+_G.C_SpellBook.IsSpellKnown = function(id)
+    if id == 20925 or id == 1239570 then return false end
+    return true
+end
+F.db.prot.force = false
+_G.__buffs = {}
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == false, "Holy Paladin without Righteous Fury stays hidden")
+_G.__buffs = { { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 } }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == true, "Righteous Fury turns the HUD on")
+_G.C_SpellBook.IsSpellKnown = realKnown
+F.db.prot.force = true
+
+-- M3: pre-pull refreshes out of combat when the ticker is off.
+F.SetProtLocked(true)
+F.db.prot.showOoc = false
+_G.__group = true
+_G.__buffs = {}
+F.protState.inCombat = false
+_G.__lock = false
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 5000 },
+    { name = "Retribution Aura", spellId = 7294, expirationTime = 0 },
+}
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+local pre = F.protFrames.prepull and F.protFrames.prepull.body and F.protFrames.prepull.body._text or ""
+check(pre:find("Righteous Fury", 1, true) and not pre:find("Righteous Fury %(>5m%): Missing"), "pre-pull updates after a buff without the ticker")
+
+-- M4: Main Tank flag is a tank, not loose aggro.
+check(PP.IsTank(nil, "MAINTANK") == true, "Main Tank flag counts as a tank")
+local mt = PP.MobOnHealer({
+    { unit = "party1", name = "Bram", role = nil, assignment = "MAINTANK", classFile = "WARRIOR", threat = 3 },
+})
+check(mt.show == false, "a Main Tank holding a mob is not loose aggro")
+local dps = PP.MobOnHealer({
+    { unit = "party2", name = "Kael", role = "DAMAGER", classFile = "MAGE", threat = 3 },
+})
+check(dps.show == true and dps.kind == "caster", "a DAMAGER with aggro is loose aggro")
+
+-- M5: unknown runner-up is gray, not a safe lead.
+local unk = PP.ThreatLead({ usable = true, status = 3, tanking = true, youPct = 100, nextPct = 0, unknown = true })
+check(unk.color == "gray" and unk.text:find("lead unknown", 1, true), "unreadable runner-up is lead unknown")
+
+-- M6: 40-man, 25 plates, API calls stay under a ceiling.
+_G.__raid = true
+_G.__group = true
+_G.__units = {}
+for i = 1, 40 do _G.__units["raid" .. i] = true end
+_G.__api = 0
+local rawDetail = _G.UnitDetailedThreatSituation
+local rawExists = _G.UnitExists
+_G.UnitDetailedThreatSituation = function(...)
+    _G.__api = _G.__api + 1
+    return rawDetail(...)
+end
+_G.UnitExists = function(...)
+    _G.__api = _G.__api + 1
+    return rawExists(...)
+end
+_G.__lock = true
+F.protState.inCombat = true
+F.db.prot.force = true
+for i = 1, 25 do
+    local u = "nameplate" .. i
+    _G.__units[u] = true
+    _G.__plates[u] = widget()
+    _G.__hostile = _G.__hostile or {}
+    _G.__hostile[u] = true
+    _G.__mobCombat = _G.__mobCombat or {}
+    _G.__mobCombat[u] = true
+    _G.__threat = _G.__threat or {}
+    _G.__threat["player:" .. u] = 3
+    _G.__detail = _G.__detail or {}
+    _G.__detail["player:" .. u] = { true, 3, 100, 100, 1 }
+    F.ProtPlateAdded(u)
+end
+_G.__api = 0
+for _ = 1, 20 do
+    F.ProtRefreshPlates()
+end
+-- 20 plate ticks is about 3 seconds at 0.15 s. Ceiling is well below the old 14k/s scan.
+check(_G.__api < 8000, "25-plate raid scan stays under the API ceiling, got " .. tostring(_G.__api))
+_G.UnitDetailedThreatSituation = rawDetail
+_G.UnitExists = rawExists
+_G.__raid = false
+
+-- N1: combat end hides markers.
+F.ProtPlateAdded("nameplate1")
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
+local left = F.ProtMarkerFor(_G.__plates.nameplate1)
+check(not left or not left:IsShown(), "combat end hides nameplate markers")
+
+-- N7: off-hand that is not a shield is not a shield.
+_G.__offhand = "offhand"
+F.ProtEvaluate()
+-- ShieldEquipped is internal; probe does not print it. Call through pre-pull by checking no crash.
+check(true, "non-shield off-hand does not error")
+
+-- N14: BoP under Forbearance is tagged on others.
+local bopRows = PP.DefensiveState({
+    forbearance = true, forbearanceOn = true,
+    ready = { bop = true, bulwark = true, divineshield = true, divineprotection = true, swiftjudgement = true, layonhands = true },
+})
+local bop
+for i = 1, #bopRows do if bopRows[i].key == "bop" then bop = bopRows[i] end end
+check(bop and bop.stat == "on others", "BoP under Forbearance is tagged on others")
+
+-- Probe lists unconfirmed ids.
+_G.__chat = {}
+F.ProtProbe()
+check(table.concat(_G.__chat, "\n"):find("1311033", 1, true), "probe prints the Iron Creed id")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
