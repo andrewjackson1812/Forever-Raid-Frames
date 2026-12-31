@@ -20,7 +20,8 @@ Updated Dec 31, 2026. Times are 24-hour EST.
 - Nameplate markers read `UnitDetailedThreatSituation` / `UnitThreatSituation` through pcall and `F.Plain`. Secret or empty readings hide the marker. No nameplate CVars.
 - `/frf prot probe` prints the APIs that still need Tim's in-game check: Holy Shield charges and aura fields, threat in party and raid, weapon skill, Defense, targettarget plainness, and nameplate threat.
 - Tests: `lua5.1 tests/prot_hud_080.lua`.
-- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors on 25 addon files and `tests/prot_hud_080.lua` (Lua 5.1, undefined WoW globals ignored, `string.trim` declared); `prot_hud_080` 75 checks, 0 failures; full `tests/` suite 20 files, 0 failures.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors on `ProtHud.lua`, `ProtPlan.lua`, and `tests/prot_hud_080.lua` with no ignored globals; addon-wide luacheck 0 warnings with undefined WoW globals ignored; `prot_hud_080` 103 checks, 0 failures; full `tests/` suite 20 files, 0 failures.
+- Review fixes on the same 0.8.0 branch: `_G` API reads, chip font strings, dirty-flag ticks, player-only power events, no combat SetSize, queued lock, permanent-aura timers, equipped weapon skill, recycled nameplates, Paladin-only unlock, scale-safe places, AoE Consecration first, and mockup HUD pieces with real sliders.
 - In-game check: Protection Paladin, `/frf prot probe` in a party and in a raid, Off-Tank mode with Seal of Fury, nameplate dots with enemy nameplates on, drag and scale out of combat, confirm a Mage sees no Prot frames.
 
 ## 0.7.2 (Honor bar hide after a battleground)

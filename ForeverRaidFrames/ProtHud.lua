@@ -5,41 +5,54 @@
 --  * Paladin only. Other classes build nothing, register nothing, and pay no cost.
 --  * Off, or not shown, means zero events and no OnUpdate.
 --  * Every HUD piece is a standalone frame on UIParent. Nameplate markers are our
---    own frames; we may parent them to a nameplate, and we never write nameplate
---    CVars or protected plate settings.
+--    own frames parented to the nameplate; we never write nameplate CVars.
 --  * Drag and scale only while unlocked and out of combat. A change asked for in
 --    combat waits for PLAYER_REGEN_ENABLED.
 --  * Every unit, aura, threat and skill read is in pcall and goes through F.Plain.
+--  * WoW APIs are read through _G at call time.
 --  * No COMBAT_LOG_EVENT_UNFILTERED.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
 local PP = _G.ForeverRaidFrames_ProtPlan
+local CreateFrame = _G.CreateFrame
+local UIParent = _G.UIParent
 
 local TICK = 0.2
 local PLATE_TICK = 0.15
 local SAMPLE = 0.25
 local BUFF_SCAN_MAX = 40
 local SOUND_GAP = 2.0
+local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 
 local protEv = CreateFrame("Frame", "ForeverRaidFramesProtEvents")
 F.protEventFrame = protEv
 
 local frames = {}
-local plates = {} -- unit -> marker frame
-local plateUnits = {} -- unit -> true
+local markers = setmetatable({}, { __mode = "k" }) -- nameplate frame -> marker
+local plateUnits = {} -- unit token -> nameplate frame
 local resolved = {}
+local runnerCache = {}
 local S = {
     built = false, eventsOn = false, inCombat = false, unlocked = false,
-    pending = {}, acc = 0, plateAcc = 0, sampleAcc = 0,
+    pending = {}, acc = 0, plateAcc = 0, sampleAcc = 0, dirty = false,
     summary = nil, fightStart = nil, bubbleAt = nil, hsStrikes = 0, hsUp = false,
-    lastAggro = false, soundAt = {}, evals = 0, paladin = false,
+    lastAggro = false, soundAt = {}, evals = 0, paladin = false, ticker = false,
+    sizeCalls = 0,
 }
 F.protState = S
 
 local function Plain(v)
     return F.Plain(v)
+end
+
+local function Api(name)
+    local fn = _G[name]
+    if type(fn) == "function" then
+        return fn
+    end
+    return nil
 end
 
 local function Field(t, k)
@@ -60,10 +73,11 @@ local function Field(t, k)
 end
 
 local function Now()
-    if type(GetTime) ~= "function" then
+    local getTime = Api("GetTime")
+    if not getTime then
         return 0
     end
-    local t = GetTime()
+    local t = getTime()
     local p, tag = Plain(t)
     if tag == "ok" and type(p) == "number" then
         return p
@@ -76,10 +90,11 @@ local function Say(msg)
 end
 
 local function ClassFile()
-    if type(UnitClass) ~= "function" then
+    local unitClass = Api("UnitClass")
+    if not unitClass then
         return nil
     end
-    local ok, _, file = pcall(UnitClass, "player")
+    local ok, _, file = pcall(unitClass, "player")
     if not ok then
         return nil
     end
@@ -88,6 +103,18 @@ local function ClassFile()
         return p
     end
     return nil
+end
+
+local function IsPaladin()
+    return ClassFile() == "PALADIN"
+end
+
+local function PaladinOnly()
+    if IsPaladin() then
+        return true
+    end
+    Say("Prot HUD is Paladin only.")
+    return false
 end
 
 function F.ProtDB()
@@ -119,6 +146,30 @@ local function IsKnown(id)
     return p == true
 end
 
+local function SpellTexture(id, name)
+    local Sapi = _G.C_Spell
+    if type(Sapi) == "table" and type(Sapi.GetSpellTexture) == "function" then
+        local ok, tex = pcall(Sapi.GetSpellTexture, id or name)
+        if ok then
+            local p, tag = Plain(tex)
+            if tag == "ok" and p ~= nil then
+                return p
+            end
+        end
+    end
+    local getTex = Api("GetSpellTexture")
+    if getTex then
+        local ok, tex = pcall(getTex, id or name)
+        if ok then
+            local p, tag = Plain(tex)
+            if tag == "ok" then
+                return p
+            end
+        end
+    end
+    return nil
+end
+
 local function ResolveKey(key)
     local def = PP.SPELLS[key]
     if not def then
@@ -126,10 +177,10 @@ local function ResolveKey(key)
     end
     for i = 1, #def.ids do
         if IsKnown(def.ids[i]) == true then
-            return { known = true, id = def.ids[i], name = def.name }
+            return { known = true, id = def.ids[i], name = def.name, icon = SpellTexture(def.ids[i], def.name) }
         end
     end
-    return { known = false, id = def.ids[1], name = def.name }
+    return { known = false, id = def.ids[1], name = def.name, icon = SpellTexture(def.ids[1], def.name) }
 end
 
 local function ResolveAll()
@@ -143,37 +194,45 @@ end
 local function CooldownReady(id)
     local Sapi = _G.C_Spell
     if id == nil or type(Sapi) ~= "table" or type(Sapi.GetSpellCooldown) ~= "function" then
-        return nil
+        return nil, nil
     end
     local ok, info = pcall(Sapi.GetSpellCooldown, id)
     if not ok or info == nil then
-        return nil
+        return nil, nil
     end
     local duration = Field(info, "duration")
+    local start = Field(info, "startTime")
     if type(duration) == "number" then
-        return duration <= PP.GCD_MAX
+        local left
+        if type(start) == "number" and duration > PP.GCD_MAX then
+            left = start + duration - Now()
+        end
+        return duration <= PP.GCD_MAX, left
     end
     local active = Field(info, "isActive")
     local onGCD = Field(info, "isOnGCD")
     if active == false or onGCD == true then
-        return true
+        return true, nil
     end
     if active == true then
-        return false
+        return false, nil
     end
-    return nil
+    return nil, nil
 end
 
 local function ScanPlayerAuras()
     local found = {
-        rf = false, rfLeft = nil, aura = false, auraName = nil,
-        seal = nil, sealLeft = nil, holyShield = false, hsCharges = nil, hsLeft = nil,
+        rf = false, rfLeft = nil, rfTimed = false,
+        aura = false, auraName = nil,
+        seal = nil, sealLeft = nil, sealTimed = false,
+        holyShield = false, hsCharges = nil, hsLeft = nil,
         iron = false, forbearance = false, forbLeft = nil, divineShield = false,
         flask = false, mongoose = false, wellfed = false, chili = false, rum = false,
-        readable = true, durationOk = not S.inCombat,
+        readable = true, durationOk = true,
     }
     if not F.ReadPlayerBuff then
         found.readable = false
+        found.durationOk = false
         return found
     end
     local now = Now()
@@ -193,11 +252,26 @@ local function ScanPlayerAuras()
             local sid = Field(aura, "spellId")
             local apps = Field(aura, "applications")
             local exp = Field(aura, "expirationTime")
-            local left
-            if type(exp) == "number" and exp > 0 and now > 0 then
+            local rawExp
+            local okExp, gotExp = pcall(function()
+                return aura.expirationTime
+            end)
+            if okExp then
+                rawExp = gotExp
+            end
+            local _, expTag = Plain(rawExp)
+            -- Permanent auras use expirationTime 0. Only nil or secret is unreadable.
+            local left, timed
+            if expTag == "secret" or exp == nil then
+                timed = false
+            elseif type(exp) == "number" and exp == 0 then
+                timed = true
+                left = nil
+            elseif type(exp) == "number" and now > 0 then
+                timed = true
                 left = exp - now
             else
-                found.durationOk = false
+                timed = false
             end
             local function isId(key)
                 local def = PP.SPELLS[key]
@@ -211,11 +285,20 @@ local function ScanPlayerAuras()
                 return type(name) == "string" and def and name == def.name
             end
             if isId("righteousfury") then
-                found.rf, found.rfLeft = true, left
+                found.rf, found.rfLeft, found.rfTimed = true, left, timed
+                if not timed then
+                    found.durationOk = false
+                end
             elseif isId("fury") then
-                found.seal, found.sealLeft = "fury", left
+                found.seal, found.sealLeft, found.sealTimed = "fury", left, timed
+                if not timed then
+                    found.durationOk = false
+                end
             elseif isId("righteousness") then
-                found.seal, found.sealLeft = "righteousness", left
+                found.seal, found.sealLeft, found.sealTimed = "righteousness", left, timed
+                if not timed then
+                    found.durationOk = false
+                end
             elseif type(name) == "string" then
                 for a = 1, #PP.AURA_NAMES do
                     if name == PP.AURA_NAMES[a] then
@@ -224,7 +307,7 @@ local function ScanPlayerAuras()
                 end
                 for c = 1, #PP.SEAL_NAMES do
                     if name == PP.SEAL_NAMES[c] and not found.seal then
-                        found.seal, found.sealLeft = "other", left
+                        found.seal, found.sealLeft, found.sealTimed = "other", left, timed
                     end
                 end
                 if name == "Flask of the Titans" or name == "Elixir of the Phalanx" then
@@ -266,22 +349,25 @@ local function ScanPlayerAuras()
                 local exp = Field(aura, "expirationTime")
                 if sid == PP.FORBEARANCE_ID or name == PP.FORBEARANCE_NAME then
                     found.forbearance = true
-                    if type(exp) == "number" and now > 0 then
+                    if type(exp) == "number" and exp > 0 and now > 0 then
                         found.forbLeft = exp - now
                     end
                 end
             end
         end
     end
+    -- Per-buff timers: RF and Seal stay usable when their own expiration is plain,
+    -- even if some other aura in the scan was permanent.
+    found.durationOk = (not found.rf or found.rfTimed) and (found.seal == nil or found.sealTimed)
     return found
 end
 
--- Debuff reader: reuse the buff path's secret rules with GetDebuffDataByIndex.
 function F.ReadPlayerDebuff(index)
-    if not C_UnitAuras or not C_UnitAuras.GetDebuffDataByIndex then
+    local UA = _G.C_UnitAuras
+    if not UA or not UA.GetDebuffDataByIndex then
         return "end"
     end
-    local ok, aura = pcall(C_UnitAuras.GetDebuffDataByIndex, "player", index)
+    local ok, aura = pcall(UA.GetDebuffDataByIndex, "player", index)
     if not ok then
         return "error"
     end
@@ -296,11 +382,13 @@ function F.ReadPlayerDebuff(index)
 end
 
 local function ManaPct()
-    if type(UnitPower) ~= "function" or type(UnitPowerMax) ~= "function" then
+    local unitPower = Api("UnitPower")
+    local unitPowerMax = Api("UnitPowerMax")
+    if not unitPower or not unitPowerMax then
         return nil, nil, nil
     end
-    local ok, cur = pcall(UnitPower, "player", 0)
-    local ok2, maxv = pcall(UnitPowerMax, "player", 0)
+    local ok, cur = pcall(unitPower, "player", 0)
+    local ok2, maxv = pcall(unitPowerMax, "player", 0)
     if not ok or not ok2 then
         return nil, nil, nil
     end
@@ -313,10 +401,11 @@ local function ManaPct()
 end
 
 local function InRaid()
-    if type(IsInRaid) ~= "function" then
+    local fn = Api("IsInRaid")
+    if not fn then
         return false
     end
-    local ok, v = pcall(IsInRaid)
+    local ok, v = pcall(fn)
     if not ok then
         return false
     end
@@ -328,10 +417,11 @@ local function InParty()
     if InRaid() then
         return false
     end
-    if type(IsInGroup) ~= "function" then
+    local fn = Api("IsInGroup")
+    if not fn then
         return false
     end
-    local ok, v = pcall(IsInGroup)
+    local ok, v = pcall(fn)
     if not ok then
         return false
     end
@@ -344,8 +434,9 @@ function F.ProtGroupUnits()
 end
 
 local function UnitRole(unit)
-    if type(UnitGroupRolesAssigned) == "function" then
-        local ok, role = pcall(UnitGroupRolesAssigned, unit)
+    local fn = Api("UnitGroupRolesAssigned")
+    if fn then
+        local ok, role = pcall(fn, unit)
         if ok then
             local p, tag = Plain(role)
             if tag == "ok" and type(p) == "string" and p ~= "" and p ~= "NONE" then
@@ -357,10 +448,11 @@ local function UnitRole(unit)
 end
 
 local function UnitClassFile(unit)
-    if type(UnitClass) ~= "function" then
+    local fn = Api("UnitClass")
+    if not fn then
         return nil
     end
-    local ok, _, file = pcall(UnitClass, unit)
+    local ok, _, file = pcall(fn, unit)
     if not ok then
         return nil
     end
@@ -372,10 +464,11 @@ local function UnitClassFile(unit)
 end
 
 local function UnitNamePlain(unit)
-    if type(UnitName) ~= "function" then
+    local fn = Api("UnitName")
+    if not fn then
         return nil
     end
-    local ok, name = pcall(UnitName, unit)
+    local ok, name = pcall(fn, unit)
     if not ok then
         return nil
     end
@@ -387,10 +480,11 @@ local function UnitNamePlain(unit)
 end
 
 local function UnitExistsPlain(unit)
-    if type(UnitExists) ~= "function" then
+    local fn = Api("UnitExists")
+    if not fn then
         return unit == "player"
     end
-    local ok, v = pcall(UnitExists, unit)
+    local ok, v = pcall(fn, unit)
     if not ok then
         return false
     end
@@ -402,10 +496,11 @@ local function IsPlayerUnit(unit)
     if unit == "player" then
         return true
     end
-    if type(UnitIsUnit) ~= "function" then
+    local fn = Api("UnitIsUnit")
+    if not fn then
         return false
     end
-    local ok, v = pcall(UnitIsUnit, unit, "player")
+    local ok, v = pcall(fn, unit, "player")
     if not ok then
         return false
     end
@@ -418,13 +513,14 @@ function F.ProtIsHealer(unit)
 end
 
 local function ThreatOn(unit, mob)
+    local fn = Api("UnitThreatSituation")
     local status
-    if type(UnitThreatSituation) == "function" then
+    if fn then
         local ok, v
         if mob then
-            ok, v = pcall(UnitThreatSituation, unit, mob)
+            ok, v = pcall(fn, unit, mob)
         else
-            ok, v = pcall(UnitThreatSituation, unit)
+            ok, v = pcall(fn, unit)
         end
         if ok then
             local p, tag = Plain(v)
@@ -439,10 +535,11 @@ local function ThreatOn(unit, mob)
 end
 
 local function DetailedThreat(unit, mob)
-    if type(UnitDetailedThreatSituation) ~= "function" or not mob then
+    local fn = Api("UnitDetailedThreatSituation")
+    if not fn or not mob then
         return nil
     end
-    local ok, tanking, status, scaled, raw, value = pcall(UnitDetailedThreatSituation, unit, mob)
+    local ok, tanking, status, scaled, raw = pcall(fn, unit, mob)
     if not ok then
         return nil
     end
@@ -458,7 +555,6 @@ local function DetailedThreat(unit, mob)
         status = (sTag == "ok" and type(s) == "number") and s or nil,
         scaled = (scTag == "ok" and type(sc) == "number") and sc or nil,
         raw = (rTag == "ok" and type(r) == "number") and r or nil,
-        value = value,
     }
 end
 
@@ -468,13 +564,12 @@ local function ScanMembers()
     for i = 1, #units do
         local u = units[i]
         if UnitExistsPlain(u) then
-            local threat = ThreatOn(u)
             members[#members + 1] = {
                 unit = u,
                 name = UnitNamePlain(u),
                 classFile = UnitClassFile(u),
                 role = UnitRole(u),
-                threat = threat,
+                threat = ThreatOn(u),
                 isPlayer = IsPlayerUnit(u),
             }
         end
@@ -531,10 +626,11 @@ local function ProtSpec()
 end
 
 local function ReadDefense()
-    if type(UnitDefense) ~= "function" then
+    local fn = Api("UnitDefense")
+    if not fn then
         return nil
     end
-    local ok, base, mod = pcall(UnitDefense, "player")
+    local ok, base, mod = pcall(fn, "player")
     if not ok then
         return nil
     end
@@ -549,13 +645,78 @@ local function ReadDefense()
     return b
 end
 
+-- Skill line names for an equipped weapon subtype. One-Handed and Two-Handed
+-- are separate lines; a bare "Swords" subtype matches either Swords line.
+local function SkillNamesFor(subType)
+    if type(subType) ~= "string" or subType == "" then
+        return nil
+    end
+    if subType == "One-Handed Swords" then
+        return { "One-Handed Swords", "Swords" }
+    end
+    if subType == "Two-Handed Swords" then
+        return { "Two-Handed Swords", "Swords" }
+    end
+    if subType == "One-Handed Maces" then
+        return { "One-Handed Maces", "Maces" }
+    end
+    if subType == "Two-Handed Maces" then
+        return { "Two-Handed Maces", "Maces" }
+    end
+    if subType == "One-Handed Axes" then
+        return { "One-Handed Axes", "Axes" }
+    end
+    if subType == "Two-Handed Axes" then
+        return { "Two-Handed Axes", "Axes" }
+    end
+    return { subType }
+end
+
+local function EquippedWeaponSubType()
+    local linkFn = Api("GetInventoryItemLink")
+    if not linkFn then
+        return nil
+    end
+    local ok, link = pcall(linkFn, "player", 16)
+    if not ok then
+        return nil
+    end
+    local p, tag = Plain(link)
+    if tag ~= "ok" or type(p) ~= "string" or p == "" then
+        return nil
+    end
+    local CI = _G.C_Item
+    if type(CI) == "table" and type(CI.GetItemInfo) == "function" then
+        local ok2, _, _, _, _, _, _, sub = pcall(CI.GetItemInfo, p)
+        if ok2 then
+            local s, sTag = Plain(sub)
+            if sTag == "ok" and type(s) == "string" and s ~= "" then
+                return s
+            end
+        end
+    end
+    local info = Api("GetItemInfo")
+    if info then
+        local ok3, _, _, _, _, _, _, sub = pcall(info, p)
+        if ok3 then
+            local s, sTag = Plain(sub)
+            if sTag == "ok" and type(s) == "string" and s ~= "" then
+                return s
+            end
+        end
+    end
+    return nil
+end
+
 local function ReadWeaponSkill()
-    -- Try C_SkillInfo, then GetSkillLineInfo. Hide quietly if neither answers.
-    -- C_SkillInfo line ids are not confirmed on Forever 1.60.1; the indexed
-    -- GetSkillLineInfo list is the fallback the probe also prints.
+    local want = SkillNamesFor(EquippedWeaponSubType())
+    if not want then
+        return nil, nil
+    end
     local n = 0
-    if type(GetNumSkillLines) == "function" then
-        local ok, v = pcall(GetNumSkillLines)
+    local num = Api("GetNumSkillLines")
+    if num then
+        local ok, v = pcall(num)
         if ok then
             local p, tag = Plain(v)
             if tag == "ok" and type(p) == "number" then
@@ -563,36 +724,40 @@ local function ReadWeaponSkill()
             end
         end
     end
-    local best, cap
+    local getLine = Api("GetSkillLineInfo")
+    if not getLine then
+        return nil, nil
+    end
+    local found = {}
     for i = 1, n do
-        if type(GetSkillLineInfo) == "function" then
-            local ok, name, isHeader, _, rank, _, _, maxRank = pcall(GetSkillLineInfo, i)
-            if ok then
-                local nm, nTag = Plain(name)
-                local hd, hTag = Plain(isHeader)
-                local rk, rTag = Plain(rank)
-                local mx, mTag = Plain(maxRank)
-                if nTag == "ok" and hTag == "ok" and hd ~= true and rTag == "ok" and type(rk) == "number"
-                    and type(nm) == "string" then
-                    if nm:find("Swords", 1, true) or nm:find("Maces", 1, true) or nm:find("Axes", 1, true)
-                        or nm == "Daggers" or nm == "Polearms" or nm == "Staves" or nm == "Fist Weapons" then
-                        if not best or rk < best then
-                            best = rk
-                            cap = (mTag == "ok" and type(mx) == "number") and mx or 300
-                        end
-                    end
-                end
+        local ok, name, isHeader, _, rank, _, _, maxRank = pcall(getLine, i)
+        if ok then
+            local nm, nTag = Plain(name)
+            local hd, hTag = Plain(isHeader)
+            local rk, rTag = Plain(rank)
+            local mx, mTag = Plain(maxRank)
+            if nTag == "ok" and hTag == "ok" and hd ~= true and rTag == "ok" and type(rk) == "number"
+                and type(nm) == "string" then
+                found[nm] = { rk, (mTag == "ok" and type(mx) == "number") and mx or 300 }
             end
         end
     end
-    return best, cap
+    -- Prefer the exact One-Handed / Two-Handed line, then the shared fallback.
+    for w = 1, #want do
+        local hit = found[want[w]]
+        if hit then
+            return hit[1], hit[2]
+        end
+    end
+    return nil, nil
 end
 
 local function ShieldEquipped()
-    if type(GetInventoryItemLink) ~= "function" then
+    local fn = Api("GetInventoryItemLink")
+    if not fn then
         return nil
     end
-    local ok, link = pcall(GetInventoryItemLink, "player", 17)
+    local ok, link = pcall(fn, "player", 17)
     if not ok then
         return nil
     end
@@ -608,7 +773,7 @@ local function ItemCount(id)
         return nil
     end
     local CI = _G.C_Item
-    local fn = (type(CI) == "table" and CI.GetItemCount) or _G.GetItemCount
+    local fn = (type(CI) == "table" and CI.GetItemCount) or Api("GetItemCount")
     if type(fn) ~= "function" then
         return nil
     end
@@ -624,12 +789,46 @@ local function ItemCount(id)
 end
 
 -- ---------------------------------------------------------------- frames
+local function Font(name)
+    return _G[name]
+end
+
 local function PaintBg(frame, r, g, b, a)
     if not frame.bg then
         frame.bg = frame:CreateTexture(nil, "BACKGROUND")
         frame.bg:SetAllPoints()
     end
     frame.bg:SetColorTexture(r, g, b, a or 0.92)
+end
+
+local function MakeBar(parent, w, h)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetSize(w, h)
+    if bar.SetStatusBarTexture then
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    end
+    if bar.SetMinMaxValues then
+        bar:SetMinMaxValues(0, 100)
+    end
+    local fill = bar:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    fill:SetColorTexture(0.18, 0.45, 0.85, 1)
+    bar.fill = fill
+    return bar
+end
+
+local function SetBar(bar, pct, r, g, b)
+    pct = pct or 0
+    if pct < 0 then pct = 0 end
+    if pct > 100 then pct = 100 end
+    if bar.SetValue then
+        bar:SetValue(pct)
+    end
+    if bar.fill then
+        bar.fill:SetWidth(math.max(1, (bar._w or 100) * pct / 100))
+        bar.fill:SetColorTexture(r or 0.18, g or 0.45, b or 0.85, 1)
+    end
 end
 
 local function MakePiece(key, w, h)
@@ -644,12 +843,12 @@ local function MakePiece(key, w, h)
     f:Hide()
     PaintBg(f, 0.06, 0.07, 0.10, 0.92)
     local title = f:CreateFontString(nil, "OVERLAY")
-    title:SetFontObject(GameFontHighlightSmall)
+    title:SetFontObject(Font("GameFontHighlightSmall"))
     title:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -4)
     title:SetText(PP.PIECE_LABEL[key] or key)
     f.title = title
     local body = f:CreateFontString(nil, "OVERLAY")
-    body:SetFontObject(GameFontHighlightSmall)
+    body:SetFontObject(Font("GameFontHighlightSmall"))
     body:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -18)
     body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 4)
     body:SetJustifyH("LEFT")
@@ -681,12 +880,74 @@ local function MakePiece(key, w, h)
     return f
 end
 
+local function BuildStrip(f)
+    f.icons = {}
+    for i = 1, 5 do
+        local icon = f:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(36, 36)
+        f.icons[i] = icon
+        local glow = f:CreateTexture(nil, "OVERLAY")
+        glow:SetColorTexture(1, 0.82, 0.2, 0.85)
+        glow:Hide()
+        f.icons[i].glow = glow
+    end
+    f.body:Hide()
+end
+
+local function BuildHoly(f)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(28, 28)
+    f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -18)
+    f.pips = {}
+    for i = 1, 4 do
+        local pip = f:CreateTexture(nil, "ARTWORK")
+        pip:SetSize(18, 7)
+        f.pips[i] = pip
+    end
+    f.bar = MakeBar(f, 120, 8)
+    f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 8)
+end
+
+local function BuildDefs(f)
+    f.slots = {}
+    for i = 1, 6 do
+        local slot = CreateFrame("Frame", nil, f)
+        slot:SetSize(62, 36)
+        local icon = slot:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(22, 22)
+        icon:SetPoint("LEFT", slot, "LEFT", 2, 0)
+        slot.icon = icon
+        local text = slot:CreateFontString(nil, "OVERLAY")
+        text:SetFontObject(Font("GameFontHighlightSmall"))
+        text:SetPoint("LEFT", icon, "RIGHT", 3, 0)
+        slot.text = text
+        local lock = slot:CreateTexture(nil, "OVERLAY")
+        lock:SetAllPoints(icon)
+        lock:SetColorTexture(0.55, 0.25, 0.75, 0.55)
+        lock:Hide()
+        slot.lock = lock
+        f.slots[i] = slot
+    end
+    f.body:Hide()
+end
+
 local function ScreenSize()
-    local W = UIParent and Plain(UIParent:GetWidth())
-    local H = UIParent and Plain(UIParent:GetHeight())
+    local ui = _G.UIParent
+    local W = ui and Plain(ui:GetWidth())
+    local H = ui and Plain(ui:GetHeight())
     W = (type(W) == "number" and W > 0) and W or 1024
     H = (type(H) == "number" and H > 0) and H or 768
     return W, H
+end
+
+local function FrameScale(f)
+    if f and f.GetScale then
+        local s, tag = Plain(f:GetScale())
+        if tag == "ok" and type(s) == "number" and s > 0 then
+            return s
+        end
+    end
+    return 1
 end
 
 function F.ProtSavePlace(key)
@@ -705,11 +966,41 @@ function F.ProtSavePlace(key)
     if lTag ~= "ok" or tTag ~= "ok" or type(left) ~= "number" or type(top) ~= "number" then
         return
     end
+    -- GetLeft is in the frame's own scale. Convert to screen pixels before saving.
+    local sc = FrameScale(f)
     db.pos[key] = {
-        fx = math.max(0, math.min(1, left / W)),
-        fy = math.max(0, math.min(1, top / H)),
+        fx = math.max(0, math.min(1, (left * sc) / W)),
+        fy = math.max(0, math.min(1, (top * sc) / H)),
     }
     F.Save()
+end
+
+local function ApplyStripSize()
+    local db = F.ProtDB()
+    local f = frames.strip
+    if not db or not f then
+        return
+    end
+    if F.InLockdown() then
+        S.pending[#S.pending + 1] = { kind = "icon" }
+        return
+    end
+    local icon = db.iconSize or PP.ICON_DEFAULT
+    f:SetSize(icon * 6 + 16, icon + 28)
+    S.sizeCalls = (S.sizeCalls or 0) + 1
+    if f.icons then
+        for i = 1, 5 do
+            local ic = f.icons[i]
+            ic:SetSize(icon, icon)
+            ic:ClearAllPoints()
+            ic:SetPoint("TOPLEFT", f, "TOPLEFT", 8 + (i - 1) * (icon + 4), -20)
+            if ic.glow then
+                ic.glow:ClearAllPoints()
+                ic.glow:SetPoint("TOPLEFT", ic, "TOPLEFT", -2, 2)
+                ic.glow:SetPoint("BOTTOMRIGHT", ic, "BOTTOMRIGHT", 2, -2)
+            end
+        end
+    end
 end
 
 local function PlacePiece(key)
@@ -734,18 +1025,22 @@ local function PlacePiece(key)
     if f.SetScale then
         f:SetScale(scale)
     end
+    local sc = FrameScale(f)
     f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", fx * W, fy * H)
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (fx * W) / sc, (fy * H) / sc)
 end
 
 local SIZES = {
-    strip = { 280, 78 }, buffs = { 320, 36 }, holyshield = { 140, 78 },
-    defensives = { 420, 52 }, threat = { 360, 48 }, alert = { 420, 48 },
-    mana = { 320, 32 }, tot = { 220, 36 }, prepull = { 240, 200 },
+    strip = { 280, 78 }, buffs = { 320, 36 }, holyshield = { 150, 78 },
+    defensives = { 420, 56 }, threat = { 360, 52 }, alert = { 420, 48 },
+    mana = { 320, 36 }, tot = { 220, 36 }, prepull = { 240, 200 },
     summary = { 520, 32 },
 }
 
 local function Build()
+    if not IsPaladin() then
+        return false
+    end
     if S.built then
         return true
     end
@@ -756,9 +1051,26 @@ local function Build()
     for i = 1, #PP.PIECES do
         local key = PP.PIECES[i]
         local sz = SIZES[key]
-        MakePiece(key, sz[1], sz[2])
+        local f = MakePiece(key, sz[1], sz[2])
+        if key == "strip" then
+            BuildStrip(f)
+        elseif key == "holyshield" then
+            BuildHoly(f)
+        elseif key == "defensives" then
+            BuildDefs(f)
+        elseif key == "mana" then
+            f.bar = MakeBar(f, 300, 12)
+            f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 6)
+            f.gate = f:CreateTexture(nil, "OVERLAY")
+            f.gate:SetSize(2, 12)
+            f.gate:SetColorTexture(1, 0.62, 0.26, 1)
+        elseif key == "threat" then
+            f.bar = MakeBar(f, 340, 12)
+            f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 6)
+        end
         PlacePiece(key)
     end
+    ApplyStripSize()
     S.built = true
     F.protFrames = frames
     return true
@@ -770,11 +1082,10 @@ local function HideAll()
             f:Hide()
         end
     end
-    for unit, mk in pairs(plates) do
+    for _, mk in pairs(markers) do
         if mk.Hide then
             mk:Hide()
         end
-        plates[unit] = mk
     end
 end
 
@@ -804,8 +1115,9 @@ local function PlayAlert(kind)
     end
     S.soundAt[kind] = t
     local kit = (_G.SOUNDKIT and _G.SOUNDKIT.RAID_WARNING) or 8959
-    if PlaySound then
-        pcall(PlaySound, kit)
+    local play = Api("PlaySound")
+    if play then
+        pcall(play, kit)
     end
 end
 
@@ -824,26 +1136,29 @@ local function PlateFrame(unit)
     return nil
 end
 
-local function EnsureMarker(unit)
-    if plates[unit] then
-        return plates[unit]
+local function MakeMarker(plate)
+    local mk = markers[plate]
+    if mk then
+        return mk
     end
-    local parent = PlateFrame(unit) or UIParent
-    local mk = CreateFrame("Frame", "ForeverRaidFramesProtPlate_" .. unit, parent)
+    mk = CreateFrame("Frame", nil, plate or UIParent)
     mk:SetSize(16, 16)
     mk:EnableMouse(false)
     local dot = mk:CreateTexture(nil, "OVERLAY")
     dot:SetAllPoints()
     dot:SetColorTexture(0.24, 0.86, 0.42, 1)
+    if dot.SetMask then
+        pcall(dot.SetMask, dot, MASK)
+    end
     mk.dot = dot
     local pct = mk:CreateFontString(nil, "OVERLAY")
-    pct:SetFontObject(GameFontHighlightSmall)
+    pct:SetFontObject(Font("GameFontHighlightSmall"))
     mk.pct = pct
-    local who = mk:CreateFontString(nil, "OVERLAY")
-    who:SetFontObject(GameFontHighlightSmall)
+    local who = (plate or mk):CreateFontString(nil, "OVERLAY")
+    who:SetFontObject(Font("GameFontHighlightSmall"))
     mk.who = who
     mk:Hide()
-    plates[unit] = mk
+    markers[plate] = mk
     return mk
 end
 
@@ -858,10 +1173,11 @@ local function ColorDot(tex, color)
 end
 
 local function MobInCombat(unit)
-    if type(UnitAffectingCombat) ~= "function" then
+    local fn = Api("UnitAffectingCombat")
+    if not fn then
         return false
     end
-    local ok, v = pcall(UnitAffectingCombat, unit)
+    local ok, v = pcall(fn, unit)
     if not ok then
         return false
     end
@@ -870,6 +1186,13 @@ local function MobInCombat(unit)
 end
 
 local function RunnerUpOn(mob)
+    if runnerCache[mob] ~= nil then
+        local v = runnerCache[mob]
+        if v == false then
+            return nil
+        end
+        return v
+    end
     local best = nil
     local units = F.ProtGroupUnits()
     for i = 1, #units do
@@ -882,6 +1205,8 @@ local function RunnerUpOn(mob)
             end
         end
     end
+    runnerCache[mob] = best or false
+    S.runnerScans = (S.runnerScans or 0) + 1
     return best
 end
 
@@ -892,7 +1217,6 @@ local function HolderOf(mob)
     end
     local name = UnitNamePlain(tok)
     local healer = PP.IsHealer(UnitRole(tok), UnitClassFile(tok))
-    -- nameplate target may not have a role; class Priest still counts.
     if not healer then
         healer = UnitClassFile(tok) == "PRIEST"
     end
@@ -908,8 +1232,9 @@ function F.ProtReadPlate(unit)
         return { show = false }
     end
     local hostile = false
-    if type(UnitCanAttack) == "function" then
-        local ok, v = pcall(UnitCanAttack, "player", unit)
+    local canAttack = Api("UnitCanAttack")
+    if canAttack then
+        local ok, v = pcall(canAttack, "player", unit)
         if ok then
             local p, tag = Plain(v)
             hostile = tag == "ok" and p == true
@@ -918,16 +1243,22 @@ function F.ProtReadPlate(unit)
     if not hostile then
         return { show = false }
     end
+    if not MobInCombat(unit) then
+        return { show = false }
+    end
     local det = DetailedThreat("player", unit)
     local status = det and not det.secret and det.status
     if status == nil then
         status = ThreatOn("player", unit)
     end
+    if status == nil then
+        return { show = false }
+    end
     local pct = det and not det.secret and (det.scaled or det.raw) or nil
     local holder, healer = HolderOf(unit)
     return PP.PlateThreat({
-        usable = status ~= nil,
-        inCombat = MobInCombat(unit),
+        usable = true,
+        inCombat = true,
         status = status,
         pct = pct,
         runnerUp = RunnerUpOn(unit),
@@ -940,29 +1271,46 @@ end
 
 local function PaintPlate(unit)
     local db = F.ProtDB()
-    local mk = EnsureMarker(unit)
+    local plate = PlateFrame(unit)
+    if not plate then
+        local old = plateUnits[unit]
+        if old and markers[old] then
+            markers[old]:Hide()
+        end
+        plateUnits[unit] = nil
+        return
+    end
+    -- Recycled nameplateN: drop the marker that belonged to the previous plate.
+    local prev = plateUnits[unit]
+    if prev and prev ~= plate and markers[prev] then
+        markers[prev]:Hide()
+    end
+    plateUnits[unit] = plate
+    local mk = MakeMarker(plate)
+    if mk.SetParent then
+        mk:SetParent(plate)
+    end
     local info = F.ProtReadPlate(unit)
     if not info.show then
         mk:Hide()
+        if mk.who then
+            mk.who:Hide()
+        end
         return
     end
     local size = db.plateSize or PP.DOT_DEFAULT
     mk:SetSize(size, size)
     ColorDot(mk.dot, info.color)
-    local plate = PlateFrame(unit)
     mk:ClearAllPoints()
-    if plate then
-        if PP.PlateSide(db.plateSide) == "left" then
-            mk:SetPoint("RIGHT", plate, "LEFT", -4, 0)
-            mk.pct:ClearAllPoints()
-            mk.pct:SetPoint("RIGHT", mk, "LEFT", -4, 0)
-        else
-            mk:SetPoint("LEFT", plate, "RIGHT", 4, 0)
-            mk.pct:ClearAllPoints()
-            mk.pct:SetPoint("LEFT", mk, "RIGHT", 4, 0)
-        end
+    local side = PP.PlateSide(db.plateSide)
+    if side == "left" then
+        mk:SetPoint("RIGHT", plate, "LEFT", -4, 0)
+        mk.pct:ClearAllPoints()
+        mk.pct:SetPoint("LEFT", plate, "RIGHT", 4, 0)
     else
-        mk:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
+        mk:SetPoint("LEFT", plate, "RIGHT", 4, 0)
+        mk.pct:ClearAllPoints()
+        mk.pct:SetPoint("RIGHT", plate, "LEFT", -4, 0)
     end
     if db.platePct and info.pctText then
         mk.pct:SetText(info.pctText)
@@ -974,19 +1322,27 @@ local function PaintPlate(unit)
     if db.plateWho and info.color == "red" then
         mk.who:SetText(info.line or "")
         mk.who:ClearAllPoints()
-        mk.who:SetPoint("TOP", mk, "BOTTOM", 0, -2)
+        mk.who:SetPoint("TOP", plate, "BOTTOM", 0, -2)
         mk.who:Show()
     else
         mk.who:SetText("")
         mk.who:Hide()
     end
     mk:Show()
+    plate._marker = mk
 end
 
-local function RefreshPlates()
+local RefreshPlates
+
+function F.ProtRefreshPlates()
+    RefreshPlates()
+end
+
+RefreshPlates = function()
     if not F.ProtActive() then
         return
     end
+    runnerCache = {}
     for unit in pairs(plateUnits) do
         PaintPlate(unit)
     end
@@ -997,7 +1353,7 @@ function F.ProtPlateAdded(unit)
     if tag ~= "ok" or type(u) ~= "string" then
         return
     end
-    plateUnits[u] = true
+    plateUnits[u] = PlateFrame(u) or true
     if F.ProtActive() then
         PaintPlate(u)
     end
@@ -1008,10 +1364,13 @@ function F.ProtPlateRemoved(unit)
     if tag ~= "ok" or type(u) ~= "string" then
         return
     end
+    local plate = plateUnits[u]
     plateUnits[u] = nil
-    local mk = plates[u]
-    if mk then
-        mk:Hide()
+    if plate and plate ~= true and markers[plate] then
+        markers[plate]:Hide()
+        if markers[plate].who then
+            markers[plate].who:Hide()
+        end
     end
 end
 
@@ -1035,20 +1394,32 @@ function F.ProtActive()
     return S.paladin == true and WantShow()
 end
 
+local function WantTicker()
+    if not F.ProtActive() then
+        return false
+    end
+    local db = F.ProtDB()
+    if not db then
+        return false
+    end
+    return S.inCombat or db.showOoc == true or db.locked == false or S.unlocked == true
+end
+
 local function ReadyMap()
-    local known, ready = {}, {}
+    local known, ready, left = {}, {}, {}
     for key, res in pairs(resolved) do
         if res and res.known then
             known[key] = true
-            local st = CooldownReady(res.id)
+            local st, remain = CooldownReady(res.id)
             if st == false then
                 ready[key] = false
             elseif st == true then
                 ready[key] = true
             end
+            left[key] = remain
         end
     end
-    return known, ready
+    return known, ready, left
 end
 
 local function TargetInfo()
@@ -1056,9 +1427,10 @@ local function TargetInfo()
         return false, nil, nil
     end
     local hp
-    if type(UnitHealth) == "function" and type(UnitHealthMax) == "function" then
-        local ok, v = pcall(UnitHealth, "target")
-        local ok2, m = pcall(UnitHealthMax, "target")
+    local uh, uhm = Api("UnitHealth"), Api("UnitHealthMax")
+    if uh and uhm then
+        local ok, v = pcall(uh, "target")
+        local ok2, m = pcall(uhm, "target")
         if ok and ok2 then
             local p, tag = Plain(v)
             local q, tag2 = Plain(m)
@@ -1068,8 +1440,9 @@ local function TargetInfo()
         end
     end
     local creature
-    if type(UnitCreatureType) == "function" then
-        local ok, name, id = pcall(UnitCreatureType, "target")
+    local ct = Api("UnitCreatureType")
+    if ct then
+        local ok, name, id = pcall(ct, "target")
         if ok then
             local n, nTag = Plain(name)
             local i, iTag = Plain(id)
@@ -1082,13 +1455,13 @@ local function TargetInfo()
 end
 
 local function TotInfo(auras)
-    if type(UnitIsUnit) ~= "function" then
+    if not Api("UnitIsUnit") then
         return { plain = false }
     end
     if not UnitExistsPlain("target") or not UnitExistsPlain("targettarget") then
         return { plain = true }
     end
-    local ok, same = pcall(UnitIsUnit, "targettarget", "player")
+    local ok, same = pcall(Api("UnitIsUnit"), "targettarget", "player")
     if not ok then
         return { plain = false }
     end
@@ -1101,8 +1474,16 @@ local function TotInfo(auras)
     end
     local name = UnitNamePlain("targettarget")
     local role = UnitRole("targettarget")
-    local tank = PP.IsTank(role, nil)
-    return { plain = name ~= nil, isYou = false, isTank = tank, name = name, seal = auras.seal }
+    return { plain = name ~= nil, isYou = false, isTank = PP.IsTank(role, nil), name = name, seal = auras.seal }
+end
+
+local function NoteHolyShield(up)
+    if up and not S.hsUp then
+        S.hsStrikes = 0
+    elseif (not up) and S.hsUp then
+        S.hsStrikes = 0
+    end
+    S.hsUp = up and true or false
 end
 
 function F.ProtEvaluate()
@@ -1111,16 +1492,17 @@ function F.ProtEvaluate()
         return
     end
     S.evals = S.evals + 1
+    S.dirty = false
     local db = F.ProtDB()
     local auras = ScanPlayerAuras()
     S.auras = auras
-    local known, ready = ReadyMap()
+    NoteHolyShield(auras.holyShield)
+    local known, ready, left = ReadyMap()
     local manaPct = ManaPct()
     local hasTarget, hp, creature = TargetInfo()
     local preview = db.showOoc or S.unlocked
     local inFight = S.inCombat
 
-    -- Priority strip
     if db.priority and (inFight or preview) then
         local plan = PP.Priority({
             mode = db.mode, manaPct = manaPct or 100, manaGate = db.manaGate,
@@ -1128,33 +1510,40 @@ function F.ProtEvaluate()
             seal = auras.seal, sealLeft = auras.sealLeft, known = known, ready = ready,
             holyShieldUp = auras.holyShield,
         })
-        local bits = { PP.MODE_LABEL[db.mode] or db.mode }
-        for i = 1, #plan.icons do
-            local ic = plan.icons[i]
-            local label = (PP.SPELLS[ic.key] and PP.SPELLS[ic.key].name) or ic.key
-            if ic.tag then
-                label = ic.tag .. " " .. label
+        local strip = frames.strip
+        if strip and strip.icons then
+            strip.title:SetText(PP.MODE_LABEL[db.mode] or db.mode)
+            for i = 1, 5 do
+                local ic = plan.icons[i]
+                local tex = strip.icons[i]
+                if ic then
+                    local res = resolved[ic.key]
+                    if res and res.icon then
+                        tex:SetTexture(res.icon)
+                    end
+                    tex:Show()
+                    if tex.glow then
+                        if plan.next == ic.key or ic.tag == "NEXT #1" then
+                            tex.glow:Show()
+                        else
+                            tex.glow:Hide()
+                        end
+                    end
+                else
+                    tex:Hide()
+                    if tex.glow then tex.glow:Hide() end
+                end
             end
-            if ic.taunt then
-                label = label .. " " .. ic.taunt
+            if plan.tauntWarn and db.tauntGuard then
+                strip.title:SetText("SWAP TO SEAL OF RIGHTEOUSNESS")
             end
-            if ic.dim then
-                label = label .. " (hold)"
-            end
-            bits[#bits + 1] = label
         end
-        if plan.tauntWarn and db.tauntGuard then
-            bits[#bits + 1] = "SWAP TO SEAL OF RIGHTEOUSNESS"
-        end
-        ShowPiece("strip", true, table.concat(bits, "  ·  "))
-        if frames.strip then
-            frames.strip:SetSize((db.iconSize or 40) * 6, 78)
-        end
+        ShowPiece("strip", true)
     else
         ShowPiece("strip", preview, "Priority strip")
     end
 
-    if db.buffs and (inFight or preview or not inFight) then
+    if db.buffs and (inFight or preview or db.showOoc) then
         local chips = PP.BuffGuard({
             mode = db.mode, rf = auras.rf, rfLeft = auras.rfLeft, durationOk = auras.durationOk,
             inCombat = inFight, aura = auras.aura, auraName = auras.auraName,
@@ -1175,18 +1564,36 @@ function F.ProtEvaluate()
             up = auras.holyShield, charges = auras.hsCharges, left = auras.hsLeft,
             strikes = S.hsStrikes, ready = ready.holyshield,
         })
-        if hs.show or preview then
-            local line = "Holy Shield"
-            if hs.left then
-                line = line .. "  " .. string.format("%.1fs", hs.left)
+        local box = frames.holyshield
+        if box and (hs.show or preview) then
+            local res = resolved.holyshield
+            if box.icon and res and res.icon then
+                box.icon:SetTexture(res.icon)
             end
-            if hs.chargesText then
-                line = line .. "  Charges " .. hs.chargesText
+            local charges = hs.charges or 0
+            if box.pips then
+                for i = 1, 4 do
+                    box.pips[i]:ClearAllPoints()
+                    box.pips[i]:SetPoint("TOPLEFT", box, "TOPLEFT", 40 + (i - 1) * 22, -22)
+                    if i <= charges then
+                        box.pips[i]:SetColorTexture(0.30, 0.79, 0.94, 1)
+                    else
+                        box.pips[i]:SetColorTexture(0.15, 0.19, 0.26, 1)
+                    end
+                    box.pips[i]:Show()
+                end
             end
-            line = line .. "  HS Window " .. tostring(hs.strikes) .. "/" .. tostring(hs.goal)
-            ShowPiece("holyshield", true, line)
+            if box.bar then
+                local pct = 0
+                if type(hs.left) == "number" then
+                    pct = math.max(0, math.min(100, hs.left / PP.HOLY_SHIELD_DURATION * 100))
+                end
+                SetBar(box.bar, pct, 0.28, 0.58, 0.94)
+            end
+            box.title:SetText("Holy Shield  " .. tostring(hs.strikes) .. "/" .. tostring(hs.goal))
+            ShowPiece("holyshield", true)
         else
-            ShowPiece("holyshield", preview, "Holy Shield")
+            ShowPiece("holyshield", false)
         end
     else
         ShowPiece("holyshield", false)
@@ -1197,11 +1604,39 @@ function F.ProtEvaluate()
             forbearance = auras.forbearance, forbearanceLeft = auras.forbLeft,
             forbearanceOn = db.forbearance, ready = ready,
         })
-        local bits = {}
-        for i = 1, #rows do
-            bits[#bits + 1] = rows[i].name .. " " .. rows[i].stat
+        local box = frames.defensives
+        if box and box.slots then
+            for i = 1, 6 do
+                local row = rows[i]
+                local slot = box.slots[i]
+                slot:ClearAllPoints()
+                slot:SetPoint("TOPLEFT", box, "TOPLEFT", 6 + (i - 1) * 68, -16)
+                local res = row and resolved[row.key]
+                if slot.icon and res and res.icon then
+                    slot.icon:SetTexture(res.icon)
+                end
+                local label = ""
+                if row then
+                    if row.locked then
+                        label = "Forb"
+                    elseif type(left[row.key]) == "number" and left[row.key] > 0 then
+                        label = tostring(math.floor(left[row.key] + 0.5))
+                    elseif row.ready then
+                        label = "OK"
+                    else
+                        label = row.stat or ""
+                    end
+                end
+                slot.text:SetText(label)
+                if row and row.locked then
+                    slot.lock:Show()
+                else
+                    slot.lock:Hide()
+                end
+                slot:Show()
+            end
         end
-        ShowPiece("defensives", true, table.concat(bits, "  ·  "))
+        ShowPiece("defensives", true)
     else
         ShowPiece("defensives", false)
     end
@@ -1213,19 +1648,30 @@ function F.ProtEvaluate()
             nextName = th.nextName, status = th.status, tanking = th.tanking,
             warn = db.plateWarn,
         })
-        if lead.show then
-            local line = lead.text .. "  You " .. tostring(math.floor((lead.youPct or 0) + 0.5)) .. "%"
+        local box = frames.threat
+        if lead.show and box then
+            local line = lead.text
             if lead.nextName then
-                line = line .. "  Next: " .. lead.nextName .. " " .. tostring(math.floor((lead.nextPct or 0) + 0.5)) .. "%"
+                line = line .. "  " .. lead.nextName .. " " .. tostring(math.floor((lead.nextPct or 0) + 0.5)) .. "%"
             end
-            ShowPiece("threat", true, line)
+            box.title:SetText(line)
+            local r, g, b = 0.18, 0.55, 0.28
+            if lead.color == "amber" then
+                r, g, b = 0.79, 0.54, 0.10
+            elseif lead.color == "red" then
+                r, g, b = 0.80, 0.18, 0.18
+            end
+            if box.bar then
+                SetBar(box.bar, lead.youPct or 0, r, g, b)
+            end
+            ShowPiece("threat", true)
             if lead.color == "red" and not S.lastAggro then
                 PP.SummaryNoteAggro(S.summary)
                 PlayAlert("aggro")
             end
             S.lastAggro = lead.color == "red"
         else
-            ShowPiece("threat", preview, "Threat lead (waiting for a plain reading)")
+            ShowPiece("threat", preview, "Threat lead")
         end
     else
         ShowPiece("threat", false)
@@ -1252,7 +1698,19 @@ function F.ProtEvaluate()
 
     if db.mana and (inFight or preview) then
         local ms = PP.ManaState({ pct = manaPct or 100, gate = db.manaGate, low = db.manaLow })
-        ShowPiece("mana", true, ms.text .. (ms.note ~= "" and ("  " .. ms.note) or ""))
+        local box = frames.mana
+        if box then
+            box.title:SetText(ms.text .. (ms.note ~= "" and ("  " .. ms.note) or ""))
+            if box.bar then
+                SetBar(box.bar, ms.pct, 0.18, 0.42, 0.85)
+            end
+            if box.gate and box.bar then
+                box.gate:ClearAllPoints()
+                box.gate:SetPoint("BOTTOMLEFT", box.bar, "BOTTOMLEFT", (box.bar._w or 300) * (ms.gate or 40) / 100, 0)
+                box.gate:Show()
+            end
+        end
+        ShowPiece("mana", true)
     else
         ShowPiece("mana", false)
     end
@@ -1293,8 +1751,6 @@ function F.ProtEvaluate()
     else
         ShowPiece("prepull", preview and not inFight, "Pre-Pull Checklist")
     end
-
-    RefreshPlates()
 end
 
 local function SampleFight()
@@ -1323,8 +1779,9 @@ local function FinishFight()
     print("Forever Raid Frames: " .. text)
     if S.built then
         ShowPiece("summary", true, text)
-        if C_Timer and C_Timer.After then
-            pcall(C_Timer.After, 8, function()
+        local timer = _G.C_Timer
+        if timer and timer.After then
+            pcall(timer.After, 8, function()
                 if frames.summary then
                     frames.summary:Hide()
                 end
@@ -1333,54 +1790,62 @@ local function FinishFight()
     end
 end
 
-local function OnTick(_, elapsed)
-    S.acc = S.acc + (elapsed or 0)
-    S.plateAcc = S.plateAcc + (elapsed or 0)
-    S.sampleAcc = S.sampleAcc + (elapsed or 0)
-    if S.acc >= TICK then
-        S.acc = 0
-        F.ProtEvaluate()
-    end
-    if S.plateAcc >= PLATE_TICK then
-        S.plateAcc = 0
-        RefreshPlates()
-    end
-    if S.sampleAcc >= SAMPLE then
-        S.sampleAcc = 0
-        SampleFight()
-    end
-end
-
--- ---------------------------------------------------------------- events
-local PLAIN_EVENTS = {
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED",
-    "SPELL_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",
-    "UNIT_THREAT_SITUATION_UPDATE", "UNIT_THREAT_LIST_UPDATE",
-    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
-    "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "UNIT_POWER_UPDATE",
-}
-
-local function RegisterAll()
-    for i = 1, #PLAIN_EVENTS do
-        pcall(protEv.RegisterEvent, protEv, PLAIN_EVENTS[i])
-    end
-    if type(protEv.RegisterUnitEvent) == "function" then
-        pcall(protEv.RegisterUnitEvent, protEv, "UNIT_AURA", "player")
-        pcall(protEv.RegisterUnitEvent, protEv, "UNIT_SPELLCAST_SUCCEEDED", "player")
-    else
-        protEv:RegisterEvent("UNIT_AURA")
-        protEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
-    end
-    S.eventsOn = true
-end
-
 local function StartTicker()
     S.acc, S.plateAcc, S.sampleAcc = 0, 0, 0
-    protEv:SetScript("OnUpdate", OnTick)
+    S.ticker = true
+    protEv:SetScript("OnUpdate", function(_, elapsed)
+        S.acc = S.acc + (elapsed or 0)
+        S.plateAcc = S.plateAcc + (elapsed or 0)
+        S.sampleAcc = S.sampleAcc + (elapsed or 0)
+        if S.acc >= TICK then
+            S.acc = 0
+            if S.dirty then
+                F.ProtEvaluate()
+            end
+        end
+        if S.plateAcc >= PLATE_TICK then
+            S.plateAcc = 0
+            RefreshPlates()
+        end
+        if S.sampleAcc >= SAMPLE then
+            S.sampleAcc = 0
+            SampleFight()
+        end
+    end)
 end
 
 local function StopTicker()
+    S.ticker = false
     protEv:SetScript("OnUpdate", nil)
+end
+
+local function SyncTicker()
+    if WantTicker() then
+        if not S.ticker then
+            StartTicker()
+        end
+    else
+        StopTicker()
+    end
+end
+
+local function ApplyLock(locked)
+    local db = F.ProtDB()
+    if not db then
+        return
+    end
+    db.locked = locked and true or false
+    S.unlocked = not db.locked
+    F.Save()
+    if S.unlocked and IsPaladin() then
+        Build()
+        for i = 1, #PP.PIECES do
+            ShowPiece(PP.PIECES[i], true, PP.PIECE_LABEL[PP.PIECES[i]] .. " — drag to move")
+        end
+    else
+        F.ProtEvaluate()
+    end
+    SyncTicker()
 end
 
 local function ApplyPending()
@@ -1389,6 +1854,7 @@ local function ApplyPending()
     end
     local q = S.pending
     S.pending = {}
+    local lockWant
     for i = 1, #q do
         local c = q[i]
         if c.kind == "build" then
@@ -1399,21 +1865,54 @@ local function ApplyPending()
             F.ProtSavePlace(c.key)
         elseif c.kind == "reset" then
             F.ProtResetPositions(true)
-        elseif c.kind == "icon" and frames.strip then
-            local db = F.ProtDB()
-            frames.strip:SetSize((db.iconSize or 40) * 6, 78)
+        elseif c.kind == "icon" then
+            ApplyStripSize()
+        elseif c.kind == "lock" then
+            lockWant = c.locked
         end
     end
-    for i = 1, #PP.PIECES do
-        PlacePiece(PP.PIECES[i])
+    if lockWant ~= nil then
+        ApplyLock(lockWant)
     end
+    if S.built then
+        for i = 1, #PP.PIECES do
+            PlacePiece(PP.PIECES[i])
+        end
+        ApplyStripSize()
+    end
+end
+
+-- ---------------------------------------------------------------- events
+local PLAIN_EVENTS = {
+    "PLAYER_TARGET_CHANGED", "SPELL_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD",
+    "GROUP_ROSTER_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_THREAT_LIST_UPDATE",
+    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+    "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED",
+}
+
+local function RegisterAll()
+    protEv:RegisterEvent("PLAYER_REGEN_DISABLED")
+    protEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+    for i = 1, #PLAIN_EVENTS do
+        pcall(protEv.RegisterEvent, protEv, PLAIN_EVENTS[i])
+    end
+    if type(protEv.RegisterUnitEvent) == "function" then
+        pcall(protEv.RegisterUnitEvent, protEv, "UNIT_AURA", "player")
+        pcall(protEv.RegisterUnitEvent, protEv, "UNIT_SPELLCAST_SUCCEEDED", "player")
+        pcall(protEv.RegisterUnitEvent, protEv, "UNIT_POWER_UPDATE", "player")
+    else
+        protEv:RegisterEvent("UNIT_AURA")
+        protEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+        protEv:RegisterEvent("UNIT_POWER_UPDATE")
+    end
+    S.eventsOn = true
 end
 
 local function Enable()
     if not F.started then
         return
     end
-    S.paladin = ClassFile() == "PALADIN"
+    S.paladin = IsPaladin()
     if not S.paladin then
         protEv:UnregisterAllEvents()
         StopTicker()
@@ -1424,20 +1923,17 @@ local function Enable()
     protEv:UnregisterAllEvents()
     RegisterAll()
     ResolveAll()
+    local db = F.ProtDB()
+    S.unlocked = db and db.locked == false
     S.inCombat = F.InLockdown()
     if S.inCombat then
         S.pending[#S.pending + 1] = { kind = "build" }
-        StartTicker()
     else
         Build()
         ApplyPending()
         F.ProtEvaluate()
-        if S.inCombat or (F.ProtDB() and (F.ProtDB().showOoc or not F.ProtDB().locked)) then
-            StartTicker()
-        else
-            StartTicker()
-        end
     end
+    SyncTicker()
 end
 
 local function Disable()
@@ -1449,7 +1945,7 @@ local function Disable()
 end
 
 function F.ProtStart()
-    S.paladin = ClassFile() == "PALADIN"
+    S.paladin = IsPaladin()
     if not S.paladin then
         return
     end
@@ -1460,7 +1956,7 @@ function F.ProtStart()
 end
 
 protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
-    if ClassFile() ~= "PALADIN" then
+    if not IsPaladin() then
         Disable()
         return
     end
@@ -1476,7 +1972,8 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         S.fightStart = Now()
         S.summary = PP.SummaryNew()
         S.hsStrikes = 0
-        StartTicker()
+        S.hsUp = false
+        SyncTicker()
         F.ProtEvaluate()
         return
     end
@@ -1485,6 +1982,7 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         ApplyPending()
         FinishFight()
         F.ProtEvaluate()
+        SyncTicker()
         return
     end
     if event == "NAME_PLATE_UNIT_ADDED" then
@@ -1495,12 +1993,20 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         F.ProtPlateRemoved(arg1)
         return
     end
+    if event == "UNIT_POWER_UPDATE" then
+        local u, tag = Plain(arg1)
+        if tag == "ok" and u ~= "player" then
+            return
+        end
+        S.dirty = true
+        return
+    end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         local sid, tag = Plain(arg3)
         if tag == "ok" and type(sid) == "number" then
             local hs = PP.SPELLS.holystrike
             for i = 1, #hs.ids do
-                if hs.ids[i] == sid and S.auras and S.auras.holyShield then
+                if hs.ids[i] == sid and S.hsUp then
                     S.hsStrikes = math.min(PP.HOLY_STRIKE_GOAL, (S.hsStrikes or 0) + 1)
                 end
             end
@@ -1516,11 +2022,8 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
                     S.bubbleAt = Now()
                 end
             end
-            if PP.SPELLS.holyshield.ids[1] == sid or sid == 20925 or sid == 20927 or sid == 20928 or sid == 1239570 then
-                S.hsStrikes = 0
-            end
         end
-        F.ProtEvaluate()
+        S.dirty = true
         return
     end
     if event == "UNIT_AURA" then
@@ -1528,14 +2031,15 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if tag == "ok" and u ~= "player" then
             return
         end
-        F.ProtEvaluate()
-        return
     end
-    F.ProtEvaluate()
+    S.dirty = true
 end)
 
 -- ---------------------------------------------------------------- settings / slash
 function F.SetProt(key, value)
+    if not PaladinOnly() then
+        return
+    end
     local db = F.ProtDB()
     if not db then
         return
@@ -1551,10 +2055,14 @@ function F.SetProt(key, value)
             Enable()
         end
     elseif F.ProtActive() then
+        if key == "iconSize" then
+            ApplyStripSize()
+        end
         if not F.InLockdown() then
             ApplyPending()
         end
-        F.ProtEvaluate()
+        S.dirty = true
+        SyncTicker()
     end
     if F.RefreshSettings then
         F.RefreshSettings()
@@ -1565,6 +2073,9 @@ function F.SetProt(key, value)
 end
 
 function F.SetProtScale(key, value)
+    if not PaladinOnly() then
+        return
+    end
     local db = F.ProtDB()
     if not db or not db.scale then
         return
@@ -1583,6 +2094,9 @@ function F.SetProtScale(key, value)
 end
 
 function F.ProtResetPositions(fromQueue)
+    if not fromQueue and not PaladinOnly() then
+        return
+    end
     local db = F.ProtDB()
     if not db then
         return
@@ -1602,28 +2116,19 @@ function F.ProtResetPositions(fromQueue)
 end
 
 function F.SetProtLocked(locked)
+    if not PaladinOnly() then
+        return
+    end
     local db = F.ProtDB()
     if not db then
         return
     end
     if F.InLockdown() then
-        S.pending[#S.pending + 1] = { kind = "lock", locked = locked }
-        db.locked = locked and true or false
-        F.Save()
+        S.pending[#S.pending + 1] = { kind = "lock", locked = locked and true or false }
         Say(locked and "Prot HUD locks when you leave combat." or "Prot HUD unlocks when you leave combat.")
         return
     end
-    db.locked = locked and true or false
-    S.unlocked = not db.locked
-    F.Save()
-    if S.unlocked then
-        Build()
-        for i = 1, #PP.PIECES do
-            ShowPiece(PP.PIECES[i], true, PP.PIECE_LABEL[PP.PIECES[i]] .. " — drag to move")
-        end
-    else
-        F.ProtEvaluate()
-    end
+    ApplyLock(locked)
 end
 
 local function ProbeLine(label, ...)
@@ -1644,10 +2149,14 @@ local function ProbeLine(label, ...)
 end
 
 function F.ProtProbe()
+    if not PaladinOnly() then
+        return
+    end
     print("Forever Raid Frames Prot probe:")
     local auras = ScanPlayerAuras()
     print("  Holy Shield up=" .. tostring(auras.holyShield) .. " charges=" .. tostring(auras.hsCharges)
-        .. " left=" .. tostring(auras.hsLeft) .. " readable=" .. tostring(auras.readable))
+        .. " left=" .. tostring(auras.hsLeft) .. " readable=" .. tostring(auras.readable)
+        .. " durationOk=" .. tostring(auras.durationOk))
     if F.ReadPlayerBuff then
         for i = 1, 8 do
             local st, aura = F.ReadPlayerBuff(i)
@@ -1663,16 +2172,18 @@ function F.ProtProbe()
         end
     end
     local function threatDump(unit, mob)
-        if type(UnitThreatSituation) == "function" then
-            local ok, v = pcall(UnitThreatSituation, unit, mob)
+        local ts = Api("UnitThreatSituation")
+        if ts then
+            local ok, v = pcall(ts, unit, mob)
             ProbeLine("UnitThreatSituation " .. unit .. (mob and (" " .. mob) or ""), ok and v or "error")
         else
             print("  UnitThreatSituation missing")
         end
-        if type(UnitDetailedThreatSituation) == "function" and mob then
-            local ok, a, b, c, d, e = pcall(UnitDetailedThreatSituation, unit, mob)
+        local td = Api("UnitDetailedThreatSituation")
+        if td and mob then
+            local ok, a, b, c, d = pcall(td, unit, mob)
             if ok then
-                ProbeLine("UnitDetailedThreatSituation " .. unit .. " " .. mob, a, b, c, d, e)
+                ProbeLine("UnitDetailedThreatSituation " .. unit .. " " .. mob, a, b, c, d)
             else
                 print("  UnitDetailedThreatSituation error")
             end
@@ -1687,14 +2198,16 @@ function F.ProtProbe()
         end
     end
     local skill, cap = ReadWeaponSkill()
-    print("  weapon skill=" .. tostring(skill) .. " cap=" .. tostring(cap))
+    print("  weapon subtype=" .. tostring(EquippedWeaponSubType()) .. " skill=" .. tostring(skill) .. " cap=" .. tostring(cap))
     print("  defense=" .. tostring(ReadDefense()))
-    if type(UnitName) == "function" then
-        local ok, name = pcall(UnitName, "targettarget")
+    local un = Api("UnitName")
+    if un then
+        local ok, name = pcall(un, "targettarget")
         ProbeLine("targettarget name", ok and name or "error")
     end
-    if type(UnitIsUnit) == "function" then
-        local ok, same = pcall(UnitIsUnit, "targettarget", "player")
+    local uu = Api("UnitIsUnit")
+    if uu then
+        local ok, same = pcall(uu, "targettarget", "player")
         ProbeLine("targettarget is player", ok and same or "error")
     end
     print("  nameplates:")
@@ -1718,6 +2231,9 @@ function F.ProtCommand(rest)
         if F.OpenOptionsTab then
             F.OpenOptionsTab("prot")
         end
+        return
+    end
+    if not PaladinOnly() then
         return
     end
     if rest == "on" or rest == "off" or rest == "toggle" then
@@ -1772,6 +2288,7 @@ end
 
 -- ---------------------------------------------------------------- Prot tab
 local tabUI = {}
+local refreshing = false
 
 local function MakeCheck(parent, name, x, y, w, label, onClick)
     local btn = CreateFrame("Button", name, parent)
@@ -1783,11 +2300,11 @@ local function MakeCheck(parent, name, x, y, w, label, onClick)
     box:SetPoint("LEFT", btn, "LEFT", 0, 0)
     box:SetColorTexture(0.18, 0.20, 0.24, 1)
     local check = btn:CreateFontString(nil, "OVERLAY")
-    check:SetFontObject(GameFontHighlight)
+    check:SetFontObject(Font("GameFontHighlight"))
     check:SetPoint("CENTER", box, "CENTER", 0, 0)
     btn.check = check
     local fs = btn:CreateFontString(nil, "OVERLAY")
-    fs:SetFontObject(GameFontNormal)
+    fs:SetFontObject(Font("GameFontNormal"))
     fs:SetPoint("LEFT", box, "RIGHT", 6, 0)
     fs:SetWidth(w - 22)
     fs:SetJustifyH("LEFT")
@@ -1813,12 +2330,71 @@ local function MakeChip(parent, name, x, y, w, label, onClick)
     bg:SetColorTexture(0.10, 0.12, 0.15, 1)
     btn.bg = bg
     local fs = btn:CreateFontString(nil, "OVERLAY")
-    fs:SetFontObject(GameFontHighlightSmall)
+    fs:SetFontObject(Font("GameFontHighlightSmall"))
     fs:SetPoint("CENTER")
     fs:SetText(label)
     btn.label = fs
+    if btn.SetFontString then
+        btn:SetFontString(fs)
+    end
     btn:SetScript("OnClick", onClick)
     return btn
+end
+
+local function MakeSlider(parent, name, x, y, w, lo, hi, step, onChange)
+    local s = CreateFrame("Slider", name, parent)
+    s:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+    s:SetSize(w, 16)
+    s:EnableMouse(true)
+    if s.SetOrientation then
+        s:SetOrientation("HORIZONTAL")
+    end
+    if s.SetMinMaxValues then
+        s:SetMinMaxValues(lo, hi)
+    end
+    if s.SetValueStep then
+        s:SetValueStep(step)
+    end
+    if s.SetObeyStepOnDrag then
+        s:SetObeyStepOnDrag(true)
+    end
+    local track = s:CreateTexture(nil, "BACKGROUND")
+    track:SetPoint("LEFT", s, "LEFT", 0, 0)
+    track:SetPoint("RIGHT", s, "RIGHT", 0, 0)
+    track:SetHeight(6)
+    track:SetColorTexture(0.22, 0.22, 0.26, 1)
+    local thumb = s:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(10, 16)
+    thumb:SetColorTexture(0.94, 0.86, 0.58, 1)
+    if s.SetThumbTexture then
+        s:SetThumbTexture(thumb)
+    end
+    local label = parent:CreateFontString(nil, "OVERLAY")
+    label:SetFontObject(Font("GameFontHighlightSmall"))
+    label:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 0, 1)
+    s.label = label
+    s:SetScript("OnValueChanged", function(_, value)
+        if refreshing then
+            return
+        end
+        local v = Plain(value)
+        if type(v) == "number" then
+            onChange(v)
+        end
+    end)
+    return s
+end
+
+local function SetSlider(s, value, text)
+    if not s then
+        return
+    end
+    if s.label then
+        s.label:SetText(text or "")
+    end
+    if s.SetValue and type(value) == "number" then
+        s:SetValue(value)
+    end
 end
 
 local function RefreshTab()
@@ -1826,6 +2402,7 @@ local function RefreshTab()
     if not db or not tabUI.on then
         return
     end
+    refreshing = true
     SetCheck(tabUI.on, db.enabled ~= false)
     SetCheck(tabUI.force, db.force)
     SetCheck(tabUI.priority, db.priority)
@@ -1847,38 +2424,28 @@ local function RefreshTab()
     SetCheck(tabUI.plate, db.plateDot)
     SetCheck(tabUI.platePct, db.platePct)
     SetCheck(tabUI.plateWho, db.plateWho)
-    if tabUI.mode then
-        tabUI.mode:SetText("Mode: " .. (PP.MODE_LABEL[db.mode] or db.mode))
+    if tabUI.mode and tabUI.mode.label then
+        tabUI.mode.label:SetText("Mode: " .. (PP.MODE_LABEL[db.mode] or db.mode))
     end
-    if tabUI.lock then
-        tabUI.lock:SetText(db.locked and "Unlock HUD" or "Lock HUD")
+    if tabUI.lock and tabUI.lock.label then
+        tabUI.lock.label:SetText(db.locked and "Unlock HUD" or "Lock HUD")
     end
-    if tabUI.gate then
-        tabUI.gate:SetText("Consecration gate " .. tostring(db.manaGate) .. "%")
+    if tabUI.side and tabUI.side.label then
+        tabUI.side.label:SetText(db.plateSide == "left" and "Side: left" or "Side: right")
     end
-    if tabUI.low then
-        tabUI.low:SetText("Low mana " .. tostring(db.manaLow) .. "%")
-    end
-    if tabUI.icon then
-        tabUI.icon:SetText("Icon size " .. tostring(db.iconSize))
-    end
-    if tabUI.dot then
-        tabUI.dot:SetText("Dot size " .. tostring(db.plateSize))
-    end
-    if tabUI.side then
-        tabUI.side:SetText(db.plateSide == "left" and "Side: left" or "Side: right")
-    end
-    if tabUI.warn then
-        tabUI.warn:SetText("Warn at " .. tostring(db.plateWarn) .. "%")
-    end
+    SetSlider(tabUI.gate, db.manaGate, "Consecration gate " .. tostring(db.manaGate) .. "%")
+    SetSlider(tabUI.low, db.manaLow, "Low mana " .. tostring(db.manaLow) .. "%")
+    SetSlider(tabUI.icon, db.iconSize, "Icon size " .. tostring(db.iconSize))
+    SetSlider(tabUI.dot, db.plateSize, "Dot size " .. tostring(db.plateSize))
+    SetSlider(tabUI.warn, db.plateWarn, "Warn at " .. tostring(db.plateWarn) .. "%")
     if tabUI.scales then
         for i = 1, #PP.PIECES do
             local key = PP.PIECES[i]
-            if tabUI.scales[key] then
-                tabUI.scales[key]:SetText(PP.PIECE_LABEL[key] .. " " .. tostring(math.floor((db.scale[key] or 1) * 100)) .. "%")
-            end
+            local pct = math.floor((db.scale[key] or 1) * 100 + 0.5)
+            SetSlider(tabUI.scales[key], db.scale[key] or 1, PP.PIECE_LABEL[key] .. " " .. tostring(pct) .. "%")
         end
     end
+    refreshing = false
 end
 F.RefreshProtTab = RefreshTab
 
@@ -1887,160 +2454,101 @@ function F.BuildProtTab(parent)
         RefreshTab()
         return
     end
-    tabUI.on = MakeCheck(parent, "ForeverRaidFramesProtOn", 8, 6, 420,
+    tabUI.on = MakeCheck(parent, "ForeverRaidFramesProtOn", 8, 4, 420,
         "Enable Prot Paladin Helper HUD (Off = 0 events)", function()
             local db = F.ProtDB()
             F.SetProt("enabled", not (db and db.enabled ~= false))
         end)
-    tabUI.force = MakeCheck(parent, "ForeverRaidFramesProtForce", 430, 6, 290,
+    tabUI.force = MakeCheck(parent, "ForeverRaidFramesProtForce", 430, 4, 290,
         "Always show on this Paladin", function()
             local db = F.ProtDB()
             F.SetProt("force", not (db and db.force))
         end)
-    tabUI.lock = MakeChip(parent, "ForeverRaidFramesProtLock", 8, 28, 110, "Unlock HUD", function()
+    tabUI.lock = MakeChip(parent, "ForeverRaidFramesProtLock", 8, 24, 110, "Unlock HUD", function()
         local db = F.ProtDB()
         F.SetProtLocked(not (db and db.locked))
         RefreshTab()
     end)
-    tabUI.ooc = MakeCheck(parent, "ForeverRaidFramesProtOoc", 128, 28, 200, "Show out of combat", function()
+    tabUI.ooc = MakeCheck(parent, "ForeverRaidFramesProtOoc", 128, 24, 200, "Show out of combat", function()
         local db = F.ProtDB()
         F.SetProt("showOoc", not (db and db.showOoc))
     end)
-    tabUI.mode = MakeChip(parent, "ForeverRaidFramesProtMode", 340, 28, 120, "Mode: MT (ST)", function()
+    tabUI.mode = MakeChip(parent, "ForeverRaidFramesProtMode", 340, 24, 120, "Mode: MT (ST)", function()
         local db = F.ProtDB()
         local nextMode = (db.mode == "st" and "aoe") or (db.mode == "aoe" and "ot") or "st"
         F.SetProt("mode", nextMode)
     end)
-    MakeChip(parent, "ForeverRaidFramesProtReset", 470, 28, 130, "Reset Positions", function()
+    MakeChip(parent, "ForeverRaidFramesProtReset", 470, 24, 130, "Reset Positions", function()
         F.ProtResetPositions()
     end)
 
-    tabUI.priority = MakeCheck(parent, "ForeverRaidFramesProtPrio", 8, 54, 350, "Show priority strip", function()
-        local db = F.ProtDB(); F.SetProt("priority", not db.priority)
-    end)
-    tabUI.taunt = MakeCheck(parent, "ForeverRaidFramesProtTaunt", 8, 72, 350, "Off-Tank taunt guard", function()
-        local db = F.ProtDB(); F.SetProt("tauntGuard", not db.tauntGuard)
-    end)
-    tabUI.tot = MakeCheck(parent, "ForeverRaidFramesProtTot", 8, 90, 350, "Target-of-target and bubble-taunt", function()
-        local db = F.ProtDB(); F.SetProt("tot", not db.tot)
-    end)
-    tabUI.hs = MakeCheck(parent, "ForeverRaidFramesProtHs", 8, 108, 350, "Holy Shield charges and 2x Holy Strike", function()
-        local db = F.ProtDB(); F.SetProt("holyShield", not db.holyShield)
-    end)
-    tabUI.threat = MakeCheck(parent, "ForeverRaidFramesProtThreat", 8, 126, 350, "Threat lead bar", function()
-        local db = F.ProtDB(); F.SetProt("threat", not db.threat)
-    end)
-    tabUI.healer = MakeCheck(parent, "ForeverRaidFramesProtHealer", 8, 144, 350, "Mob on healer alert", function()
-        local db = F.ProtDB(); F.SetProt("healerAlert", not db.healerAlert)
-    end)
-    tabUI.sound = MakeCheck(parent, "ForeverRaidFramesProtSound", 8, 162, 350, "Alert sound", function()
-        local db = F.ProtDB(); F.SetProt("sound", not db.sound)
-    end)
-    tabUI.rf = MakeCheck(parent, "ForeverRaidFramesProtRf", 8, 180, 350, "Warn on missing Righteous Fury", function()
-        local db = F.ProtDB(); F.SetProt("rfWarn", not db.rfWarn)
-    end)
-    tabUI.aura = MakeCheck(parent, "ForeverRaidFramesProtAura", 8, 198, 350, "Warn on missing Aura and Seal", function()
-        local db = F.ProtDB(); F.SetProt("auraWarn", not db.auraWarn)
-    end)
-    tabUI.def = MakeCheck(parent, "ForeverRaidFramesProtDef", 8, 216, 350, "Defensive cooldown row", function()
-        local db = F.ProtDB(); F.SetProt("defensives", not db.defensives)
-    end)
-    tabUI.forb = MakeCheck(parent, "ForeverRaidFramesProtForb", 8, 234, 350, "Forbearance lock overlay", function()
-        local db = F.ProtDB(); F.SetProt("forbearance", not db.forbearance)
-    end)
-
-    tabUI.pre = MakeCheck(parent, "ForeverRaidFramesProtPre", 370, 54, 350, "Pre-pull checklist", function()
-        local db = F.ProtDB(); F.SetProt("prepull", not db.prepull)
-    end)
-    tabUI.weap = MakeCheck(parent, "ForeverRaidFramesProtWeap", 370, 72, 350, "Weapon skill warning", function()
-        local db = F.ProtDB(); F.SetProt("weaponWarn", not db.weaponWarn)
-    end)
-    tabUI.defn = MakeCheck(parent, "ForeverRaidFramesProtDefn", 370, 90, 350, "Defense cap progress", function()
-        local db = F.ProtDB(); F.SetProt("defenseWarn", not db.defenseWarn)
-    end)
-    tabUI.sum = MakeCheck(parent, "ForeverRaidFramesProtSum", 370, 108, 350, "Post-fight summary (fights over 20s)", function()
-        local db = F.ProtDB(); F.SetProt("summary", not db.summary)
-    end)
-    tabUI.plate = MakeCheck(parent, "ForeverRaidFramesProtPlate", 370, 126, 350, "Show threat on enemy nameplates", function()
-        local db = F.ProtDB(); F.SetProt("plateDot", not db.plateDot)
-    end)
-    tabUI.platePct = MakeCheck(parent, "ForeverRaidFramesProtPlatePct", 370, 144, 350, "Show threat % text", function()
-        local db = F.ProtDB(); F.SetProt("platePct", not db.platePct)
-    end)
-    tabUI.plateWho = MakeCheck(parent, "ForeverRaidFramesProtPlateWho", 370, 162, 350, "Show who has it when lost", function()
-        local db = F.ProtDB(); F.SetProt("plateWho", not db.plateWho)
-    end)
-
-    tabUI.gate = MakeChip(parent, "ForeverRaidFramesProtGate", 370, 184, 160, "Consecration gate 40%", function()
-        local db = F.ProtDB()
-        local n = (db.manaGate or 40) + 5
-        if n > 70 then n = 20 end
-        F.SetProt("manaGate", n)
-    end)
-    tabUI.low = MakeChip(parent, "ForeverRaidFramesProtLow", 540, 184, 140, "Low mana 20%", function()
-        local db = F.ProtDB()
-        local n = (db.manaLow or 20) + 5
-        if n > 40 then n = 10 end
-        F.SetProt("manaLow", n)
-    end)
-    tabUI.icon = MakeChip(parent, "ForeverRaidFramesProtIcon", 370, 208, 120, "Icon size 40", function()
-        local db = F.ProtDB()
-        local n = (db.iconSize or 40) + 4
-        if n > PP.ICON_MAX then n = PP.ICON_MIN end
-        F.SetProt("iconSize", n)
-        if F.InLockdown() then
-            S.pending[#S.pending + 1] = { kind = "icon" }
-        elseif frames.strip then
-            frames.strip:SetSize(n * 6, 78)
-        end
-    end)
-    tabUI.dot = MakeChip(parent, "ForeverRaidFramesProtDot", 500, 208, 110, "Dot size 16", function()
-        local db = F.ProtDB()
-        local n = (db.plateSize or 16) + 2
-        if n > PP.DOT_MAX then n = PP.DOT_MIN end
-        F.SetProt("plateSize", n)
-    end)
-    tabUI.side = MakeChip(parent, "ForeverRaidFramesProtSide", 370, 232, 110, "Side: right", function()
+    local checks = {
+        { "priority", "Show priority strip", function() local db = F.ProtDB(); F.SetProt("priority", not db.priority) end },
+        { "taunt", "Off-Tank taunt guard", function() local db = F.ProtDB(); F.SetProt("tauntGuard", not db.tauntGuard) end },
+        { "tot", "Target-of-target and bubble-taunt", function() local db = F.ProtDB(); F.SetProt("tot", not db.tot) end },
+        { "hs", "Holy Shield charges and 2x Holy Strike", function() local db = F.ProtDB(); F.SetProt("holyShield", not db.holyShield) end },
+        { "threat", "Threat lead bar", function() local db = F.ProtDB(); F.SetProt("threat", not db.threat) end },
+        { "healer", "Mob on healer alert", function() local db = F.ProtDB(); F.SetProt("healerAlert", not db.healerAlert) end },
+        { "sound", "Alert sound", function() local db = F.ProtDB(); F.SetProt("sound", not db.sound) end },
+        { "rf", "Warn on missing Righteous Fury", function() local db = F.ProtDB(); F.SetProt("rfWarn", not db.rfWarn) end },
+        { "aura", "Warn on missing Aura and Seal", function() local db = F.ProtDB(); F.SetProt("auraWarn", not db.auraWarn) end },
+        { "def", "Defensive cooldown row", function() local db = F.ProtDB(); F.SetProt("defensives", not db.defensives) end },
+        { "forb", "Forbearance lock overlay", function() local db = F.ProtDB(); F.SetProt("forbearance", not db.forbearance) end },
+    }
+    for i = 1, #checks do
+        tabUI[checks[i][1]] = MakeCheck(parent, "ForeverRaidFramesProtC" .. checks[i][1], 8, 48 + (i - 1) * 16, 350, checks[i][2], checks[i][3])
+    end
+    local right = {
+        { "pre", "Pre-pull checklist", function() local db = F.ProtDB(); F.SetProt("prepull", not db.prepull) end },
+        { "weap", "Weapon skill warning", function() local db = F.ProtDB(); F.SetProt("weaponWarn", not db.weaponWarn) end },
+        { "defn", "Defense cap progress", function() local db = F.ProtDB(); F.SetProt("defenseWarn", not db.defenseWarn) end },
+        { "sum", "Post-fight summary (fights over 20s)", function() local db = F.ProtDB(); F.SetProt("summary", not db.summary) end },
+        { "plate", "Show threat on enemy nameplates", function() local db = F.ProtDB(); F.SetProt("plateDot", not db.plateDot) end },
+        { "platePct", "Show threat % text", function() local db = F.ProtDB(); F.SetProt("platePct", not db.platePct) end },
+        { "plateWho", "Show who has it when lost", function() local db = F.ProtDB(); F.SetProt("plateWho", not db.plateWho) end },
+    }
+    for i = 1, #right do
+        tabUI[right[i][1]] = MakeCheck(parent, "ForeverRaidFramesProtR" .. right[i][1], 370, 48 + (i - 1) * 16, 350, right[i][2], right[i][3])
+    end
+    tabUI.side = MakeChip(parent, "ForeverRaidFramesProtSide", 370, 164, 110, "Side: right", function()
         local db = F.ProtDB()
         F.SetProt("plateSide", db.plateSide == "left" and "right" or "left")
     end)
-    tabUI.warn = MakeChip(parent, "ForeverRaidFramesProtWarn", 490, 232, 120, "Warn at 85%", function()
-        local db = F.ProtDB()
-        local n = (db.plateWarn or 85) + 5
-        if n > PP.WARN_MAX then n = PP.WARN_MIN end
-        F.SetProt("plateWarn", n)
+
+    tabUI.gate = MakeSlider(parent, "ForeverRaidFramesProtGate", 8, 250, 220, 20, 70, 1, function(v)
+        F.SetProt("manaGate", v)
+    end)
+    tabUI.low = MakeSlider(parent, "ForeverRaidFramesProtLow", 250, 250, 200, 10, 40, 1, function(v)
+        F.SetProt("manaLow", v)
+    end)
+    tabUI.icon = MakeSlider(parent, "ForeverRaidFramesProtIcon", 470, 250, 120, PP.ICON_MIN, PP.ICON_MAX, 1, function(v)
+        F.SetProt("iconSize", v)
+    end)
+    tabUI.dot = MakeSlider(parent, "ForeverRaidFramesProtDot", 8, 286, 160, PP.DOT_MIN, PP.DOT_MAX, 1, function(v)
+        F.SetProt("plateSize", v)
+    end)
+    tabUI.warn = MakeSlider(parent, "ForeverRaidFramesProtWarn", 190, 286, 180, PP.WARN_MIN, PP.WARN_MAX, 1, function(v)
+        F.SetProt("plateWarn", v)
     end)
 
     tabUI.scales = {}
     for i = 1, #PP.PIECES do
         local key = PP.PIECES[i]
-        local col = (i <= 5) and 0 or 1
-        local row = (i <= 5) and (i - 1) or (i - 6)
-        local x = 8 + col * 360
-        local y = 258 + row * 22
-        tabUI.scales[key] = MakeChip(parent, "ForeverRaidFramesProtScale" .. key, x, y, 200,
-            PP.PIECE_LABEL[key] .. " 100%", function()
-                local db = F.ProtDB()
-                local cur = db.scale[key] or 1
-                local nxt = cur + 0.1
-                if nxt > PP.SCALE_MAX + 0.01 then
-                    nxt = PP.SCALE_MIN
-                end
-                F.SetProtScale(key, nxt)
+        local col = ((i - 1) % 2)
+        local row = math.floor((i - 1) / 2)
+        tabUI.scales[key] = MakeSlider(parent, "ForeverRaidFramesProtScale" .. key, 8 + col * 360, 322 + row * 36, 320,
+            PP.SCALE_MIN, PP.SCALE_MAX, 0.05, function(v)
+                F.SetProtScale(key, v)
             end)
-        MakeChip(parent, "ForeverRaidFramesProtScaleDn" .. key, x + 204, y, 28, "-", function()
-            local db = F.ProtDB()
-            F.SetProtScale(key, (db.scale[key] or 1) - 0.1)
-        end)
     end
 
     local help = parent:CreateFontString(nil, "OVERLAY")
-    help:SetFontObject(GameFontDisableSmall)
-    help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -500)
-    help:SetSize(720, 48)
+    help:SetFontObject(Font("GameFontDisableSmall"))
+    help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -510)
+    help:SetSize(720, 40)
     help:SetJustifyH("LEFT")
     help:SetWordWrap(true)
-    help:SetText("Slash: /frf prot · /frf prot mode st|aoe|ot · /frf prot lock|unlock · /frf prot probe. Visual only, never auto-casts. Drag while unlocked, out of combat. Works solo, in a party, and in a raid. Paladin only.")
+    help:SetText("Slash: /frf prot, mode st|aoe|ot, lock, unlock, probe. Visual only. Drag while unlocked, out of combat. Paladin only.")
     tabUI.built = true
     RefreshTab()
 end

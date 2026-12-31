@@ -23,6 +23,9 @@
 - `/frf prot probe` prints Holy Shield aura data, threat API returns in the
   current group, weapon skill, Defense, target-of-target plainness, and
   nameplate threat values.
+- Review fixes: player-only power events, dirty-flag ticks, scale-safe places,
+  equipped-weapon skill, recycled nameplates, Paladin-only unlock, and HUD
+  pieces that follow the approved mockups.
 - Tests: tests/prot_hud_080.lua.
 
 ## 0.7.2 (Honor bar hide after a battleground)

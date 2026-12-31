@@ -367,12 +367,16 @@ function PP.Priority(s)
     end
 
     local pick
-    if not sealOk or sealLow then
+    if not sealOk then
+        -- A missing Seal stays above every mode, including AoE.
+        pick = want
+    elseif mode == "aoe" and Ready(s, "consecration") then
+        -- AoE: Consecration is #1 while the Seal is up (research priority).
+        pick = "consecration"
+    elseif sealLow then
         pick = want
     elseif Ready(s, "holyshield") and not s.holyShieldUp then
         pick = "holyshield"
-    elseif mode == "aoe" and Ready(s, "consecration") then
-        pick = "consecration"
     elseif Ready(s, "holystrike") then
         pick = "holystrike"
     elseif mode ~= "aoe" and Ready(s, "consecration") and mana >= gate then
@@ -394,15 +398,17 @@ function PP.Priority(s)
     if pick == "judgement" then
         -- Judgement is off the GCD; keep it as the cyan press and pick the next GCD.
         pick = nil
-        if not sealOk or sealLow then
+        if not sealOk then
+            pick = want
+        elseif mode == "aoe" and Ready(s, "consecration") then
+            pick = "consecration"
+        elseif sealLow then
             pick = want
         elseif Ready(s, "holyshield") and not s.holyShieldUp then
             pick = "holyshield"
-        elseif mode == "aoe" and Ready(s, "consecration") then
-            pick = "consecration"
         elseif Ready(s, "holystrike") then
             pick = "holystrike"
-        elseif Ready(s, "consecration") and (mode == "aoe" or mana >= gate) then
+        elseif Ready(s, "consecration") and mana >= gate then
             pick = "consecration"
         end
     end

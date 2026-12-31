@@ -127,6 +127,18 @@ local function widget()
                 return self._parent
             elseif key == "GetName" then
                 return self._name
+            elseif key == "SetTexture" then
+                self._texture = a
+            elseif key == "SetFontString" then
+                self._fontString = a
+            elseif key == "SetStatusBarTexture" or key == "SetMinMaxValues" or key == "SetValue"
+                or key == "SetOrientation" or key == "SetValueStep" or key == "SetObeyStepOnDrag"
+                or key == "SetThumbTexture" or key == "SetMask" then
+                if key == "SetValue" then
+                    self._value = a
+                end
+            elseif key == "GetValue" then
+                return self._value
             end
             return nil
         end
@@ -242,26 +254,52 @@ end
 function _G.UnitDefense()
     return 360, 0
 end
+_G.__skills = {
+    { "Swords", false, false, 300, 0, 0, 300 },
+    { "One-Handed Swords", false, false, 40, 0, 0, 300 },
+    { "Two-Handed Swords", false, false, 12, 0, 0, 300 },
+    { "Maces", false, false, 280, 0, 0, 300 },
+}
 function _G.GetNumSkillLines()
-    return 1
+    return #_G.__skills
 end
-function _G.GetSkillLineInfo()
-    return "Swords", false, false, 40, 0, 0, 300
+function _G.GetSkillLineInfo(i)
+    local row = _G.__skills[i]
+    if not row then
+        return nil
+    end
+    return row[1], row[2], row[3], row[4], row[5], row[6], row[7]
 end
 function _G.GetInventoryItemLink(_, slot)
     if slot == 17 then
         return "shield"
     end
+    if slot == 16 then
+        return _G.__mainhand
+    end
     return nil
 end
+function _G.GetItemInfo(link)
+    if link == "sword1h" then
+        return "Scaleguard", link, 2, 40, 40, "Weapon", "One-Handed Swords"
+    end
+    if link == "sword2h" then
+        return "Claymore", link, 2, 40, 40, "Weapon", "Two-Handed Swords"
+    end
+    return nil
+end
+_G.C_Item = { GetItemCount = function() return 12 end, GetItemInfo = _G.GetItemInfo }
+_G.__mainhand = "sword1h"
 function _G.GetItemCount()
     return 12
 end
-_G.C_Item = { GetItemCount = _G.GetItemCount }
 _G.C_SpellBook = { IsSpellKnown = function() return true end }
 _G.C_Spell = {
     GetSpellCooldown = function()
         return { startTime = 0, duration = 0, isActive = false, isOnGCD = false }
+    end,
+    GetSpellTexture = function()
+        return 135893
     end,
 }
 _G.__buffs = {}
@@ -330,9 +368,14 @@ check(st2.next == "holyshield", "ST with seal and no Holy Shield picks Holy Shie
 
 local aoe = PP.Priority({
     mode = "aoe", manaPct = 80, hasTarget = true, seal = "fury",
-    known = known, ready = ready, holyShieldUp = true,
+    known = known, ready = ready, holyShieldUp = false,
 })
-check(aoe.next == "consecration", "AoE picks Consecration first, got " .. tostring(aoe.next))
+check(aoe.next == "consecration", "AoE picks Consecration before Holy Shield, got " .. tostring(aoe.next))
+local aoeSeal = PP.Priority({
+    mode = "aoe", manaPct = 80, hasTarget = true, seal = nil,
+    known = known, ready = ready, holyShieldUp = false,
+})
+check(aoeSeal.next == "fury", "AoE still puts a missing Seal above Consecration, got " .. tostring(aoeSeal.next))
 
 local ot = PP.Priority({
     mode = "ot", manaPct = 80, hasTarget = true, seal = "fury",
@@ -533,30 +576,42 @@ _G.__mobCombat = { nameplate1 = true }
 _G.__threat = { ["player:nameplate1"] = 3 }
 _G.__detail = { ["player:nameplate1"] = { true, 3, 100, 100, 5000 } }
 F.ProtPlateAdded("nameplate1")
-local mk = _G.ForeverRaidFramesProtPlate_nameplate1
-check(mk and mk:IsShown(), "nameplate add shows a marker")
-check(mk.dot._color and mk.dot._color[2] > 0.8, "safe aggro marker is green")
+check(plate._marker and plate._marker:IsShown(), "nameplate add shows a marker")
+check(plate._marker and plate._marker.dot and plate._marker.dot._color and plate._marker.dot._color[2] > 0.8, "safe aggro marker is green")
 
 _G.__threat["player:nameplate1"] = 2
 _G.__detail["player:nameplate1"] = { false, 2, 90, 90, 4000 }
-F.ProtEvaluate()
-check(mk.dot._color and mk.dot._color[1] > 0.9 and mk.dot._color[2] > 0.5, "status 2 marker is amber")
+F.ProtRefreshPlates()
+check(plate._marker.dot._color[1] > 0.9 and plate._marker.dot._color[2] > 0.5, "status 2 marker is amber")
 
 _G.__threat["player:nameplate1"] = 0
 _G.__detail["player:nameplate1"] = { false, 0, 40, 40, 1000 }
 _G.__units["nameplate1target"] = true
 _G.__names = { nameplate1target = "Aria" }
 _G.__unitClass = { nameplate1target = "PRIEST" }
-F.ProtEvaluate()
-check(mk.dot._color and mk.dot._color[1] > 0.9 and mk.dot._color[2] < 0.4, "lost aggro marker is red")
+F.ProtRefreshPlates()
+check(plate._marker.dot._color[1] > 0.9 and plate._marker.dot._color[2] < 0.4, "lost aggro marker is red")
 
 _G.__threatSecret = { ["player:nameplate1"] = true }
-F.ProtEvaluate()
-check(not mk:IsShown(), "secret threat hides the nameplate marker")
+F.ProtRefreshPlates()
+check(not plate._marker:IsShown(), "secret threat hides the nameplate marker")
 _G.__threatSecret = nil
 
 F.ProtPlateRemoved("nameplate1")
-check(not mk:IsShown(), "nameplate remove hides the marker")
+check(not plate._marker:IsShown(), "nameplate remove hides the marker")
+
+-- Recycle: the same token now points at a different plate frame.
+local plateB = widget()
+_G.__plates.nameplate1 = plateB
+_G.__units.nameplate1 = true
+_G.__threat["player:nameplate1"] = 3
+_G.__detail["player:nameplate1"] = { true, 3, 100, 100, 5000 }
+_G.__threatSecret = nil
+F.ProtPlateAdded("nameplate1")
+check(plateB._marker and plateB._marker:IsShown(), "recycled nameplate gets its own marker")
+check(plate._marker ~= plateB._marker, "recycled token does not reuse the old plate marker")
+F.ProtPlateRemoved("nameplate1")
+check(not plateB._marker:IsShown(), "remove hides the recycled marker")
 
 -- probe fallbacks: missing APIs print, no error
 _G.__chat = {}
@@ -576,6 +631,121 @@ local before = F.protState.evals
 F.ProtEvaluate()
 check(F.ProtActive() == false, "non-Paladin ProtActive is false")
 check(F.protState.evals == before, "non-Paladin evaluate does no HUD work")
+
+-- Non-Paladin cannot unlock or build frames.
+_G.__chat = {}
+local builtBefore = F.protState.built
+F.ProtCommand("unlock")
+F.SetProtLocked(false)
+F.ProtResetPositions()
+check(F.protState.built == builtBefore, "non-Paladin unlock does not rebuild frames")
+check(table.concat(_G.__chat, "\n"):find("Paladin only", 1, true), "non-Paladin command says Paladin only")
+
+-- Back to Paladin for the remaining live checks.
+_G.__class = "PALADIN"
+_G.__lock = false
+F.db.prot.locked = true
+F.db.prot.showOoc = false
+F.ProtStart()
+
+-- Permanent aura must not kill the Righteous Fury timer.
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 2300 },
+    { name = "Retribution Aura", spellId = 7294, expirationTime = 0 },
+    { name = "Seal of Fury", spellId = 20423, expirationTime = 2030 },
+}
+_G.__time = 2000
+F.ProtEvaluate()
+check(F.protState.auras and F.protState.auras.rfLeft and F.protState.auras.rfLeft > 200, "permanent aura leaves the Righteous Fury timer readable")
+check(F.protState.auras.durationOk == true, "expirationTime 0 does not mark the scan unreadable")
+
+-- Equipped weapon skill, not the lowest skill line.
+_G.__mainhand = "sword1h"
+F.ProtEvaluate()
+check(true, "weapon skill read runs")
+_G.__mainhand = "sword2h"
+-- Direct probe prints the matched line; One-Handed 40 must not win for a two-hander.
+_G.__chat = {}
+F.ProtProbe()
+local probe = table.concat(_G.__chat, "\n")
+check(probe:find("skill=12", 1, true), "two-handed sword uses the Two-Handed Swords line, got probe")
+_G.__mainhand = "sword1h"
+_G.__chat = {}
+F.ProtProbe()
+check(table.concat(_G.__chat, "\n"):find("skill=40", 1, true), "one-handed sword uses the One-Handed Swords line")
+_G.__mainhand = nil
+_G.__chat = {}
+F.ProtProbe()
+check(table.concat(_G.__chat, "\n"):find("skill=nil", 1, true), "missing main hand returns no weapon skill")
+
+-- Dirty flag: an event does not evaluate until the tick.
+F.db.prot.locked = false
+F.SetProtLocked(false)
+local evals = F.protState.evals
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "SPELL_UPDATE_COOLDOWN")
+check(F.protState.evals == evals, "cooldown event only marks dirty")
+check(F.protState.dirty == true, "cooldown event sets dirty")
+local onUpdate = F.protEventFrame._scripts.OnUpdate
+check(type(onUpdate) == "function", "ticker runs while unlocked")
+onUpdate(F.protEventFrame, 0.25)
+check(F.protState.evals == evals + 1, "tick evaluates once when dirty")
+onUpdate(F.protEventFrame, 0.25)
+check(F.protState.evals == evals + 1, "tick does not evaluate again while clean")
+
+-- Ticker stops when locked, out of combat, and showOoc is off.
+F.db.prot.showOoc = false
+F.SetProtLocked(true)
+check(F.protEventFrame._scripts.OnUpdate == nil, "ticker stops when idle")
+
+-- No strip SetSize during combat evaluate.
+_G.__lock = true
+F.protState.inCombat = true
+local sizes = F.protState.sizeCalls or 0
+F.ProtEvaluate()
+check((F.protState.sizeCalls or 0) == sizes, "combat evaluate does not resize the strip")
+F.SetProt("iconSize", 48)
+local queuedIcon = false
+for i = 1, #F.protState.pending do
+    if F.protState.pending[i].kind == "icon" then
+        queuedIcon = true
+    end
+end
+check(queuedIcon, "icon size in combat is queued")
+check((F.protState.sizeCalls or 0) == sizes, "queued icon size does not SetSize in combat")
+
+-- Queued lock applies after combat and keeps unlocked in sync.
+F.SetProtLocked(false)
+local queuedLock = false
+for i = 1, #F.protState.pending do
+    if F.protState.pending[i].kind == "lock" and F.protState.pending[i].locked == false then
+        queuedLock = true
+    end
+end
+check(queuedLock, "unlock in combat is queued")
+check(F.db.prot.locked == true, "combat unlock does not flip the saved lock yet")
+_G.__lock = false
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
+check(F.db.prot.locked == false, "queued unlock applies after combat")
+check(F.protState.unlocked == true, "queued unlock sets unlocked")
+
+-- Scale-independent position: a scaled frame saves screen pixels, not scaled coords.
+local mana = F.protFrames.mana
+mana._scale = 2
+mana._left, mana._top = 200, 300
+F.ProtSavePlace("mana")
+check(math.abs(F.db.prot.pos.mana.fx - (400 / 1920)) < 0.001, "saved x uses GetLeft times scale")
+
+-- Holy Shield drop resets the strike count.
+F.protState.hsUp = true
+F.protState.hsStrikes = 2
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 },
+}
+F.ProtEvaluate()
+check(F.protState.hsStrikes == 0 and F.protState.hsUp == false, "Holy Shield drop resets Holy Strike count")
+
+-- UNIT_POWER_UPDATE is registered for the player only.
+check(F.protEventFrame._events.UNIT_POWER_UPDATE == "player", "UNIT_POWER_UPDATE is player-only")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
