@@ -588,6 +588,20 @@ local function MainTankFlag(unit)
     return nil
 end
 
+local function NameOpen(name)
+    return type(name) ~= "string" or name == "" or name == "Unknown"
+end
+
+local function ResolveMemberName(m)
+    if not m or not NameOpen(m.name) then
+        return
+    end
+    local n = UnitNamePlain(m.unit)
+    if type(n) == "string" and n ~= "" then
+        m.name = n
+    end
+end
+
 local function RefreshGroup()
     groupOthers = {}
     local units = PP.GroupUnits(InRaid(), InParty())
@@ -609,6 +623,9 @@ end
 local function Others()
     if type(groupOthers) ~= "table" then
         RefreshGroup()
+    end
+    for i = 1, #groupOthers do
+        ResolveMemberName(groupOthers[i])
     end
     return groupOthers
 end
@@ -1083,14 +1100,19 @@ local function ApplyStripSize()
         return
     end
     local icon = db.iconSize or PP.ICON_DEFAULT
-    f:SetSize(icon * 6 + 16, icon + 28)
+    local lay = PP.StripLayout(icon)
+    f:SetSize(lay.width, lay.height)
     S.sizeCalls = (S.sizeCalls or 0) + 1
     if f.icons then
         for i = 1, 5 do
             local ic = f.icons[i]
             ic:SetSize(icon, icon)
             ic:ClearAllPoints()
-            ic:SetPoint("TOPLEFT", f, "TOPLEFT", 8 + (i - 1) * (icon + 4), -20)
+            ic:SetPoint("TOPLEFT", f, "TOPLEFT", PP.STRIP_PAD + (i - 1) * lay.step, lay.iconY)
+            if ic.tag then
+                ic.tag:ClearAllPoints()
+                ic.tag:SetPoint("BOTTOM", ic, "TOP", 0, PP.STRIP_LABEL_GAP)
+            end
             if ic.glow then
                 ic.glow:ClearAllPoints()
                 ic.glow:SetPoint("TOPLEFT", ic, "TOPLEFT", -3, 3)
@@ -1128,7 +1150,7 @@ local function PlacePiece(key)
 end
 
 local SIZES = {
-    strip = { 280, 78 }, buffs = { 320, 36 }, holyshield = { 150, 78 },
+    strip = { 280, 88 }, buffs = { 320, 36 }, holyshield = { 150, 78 },
     defensives = { 420, 56 }, threat = { 360, 52 }, alert = { 420, 48 },
     mana = { 320, 36 }, tot = { 220, 36 }, prepull = { 240, 200 },
     summary = { 520, 32 },
@@ -1483,15 +1505,14 @@ RefreshPlates = function()
     end
     S.scanPlates = {}
     local targetPlate = nil
-    for i = 1, #list do
-        if IsPlayerUnit and UnitExistsPlain("target") then
-            local same = Api("UnitIsUnit")
-            if same then
-                local ok, v = pcall(same, list[i], "target")
-                local p, tag = Plain(ok and v)
-                if tag == "ok" and p == true then
-                    targetPlate = list[i]
-                end
+    local hasTarget = UnitExistsPlain("target")
+    local same = hasTarget and Api("UnitIsUnit")
+    if same then
+        for i = 1, #list do
+            local ok, v = pcall(same, list[i], "target")
+            local p, tag = Plain(ok and v)
+            if tag == "ok" and p == true then
+                targetPlate = list[i]
             end
         end
     end
@@ -1529,6 +1550,8 @@ function F.ProtPlateRemoved(unit)
     end
     local plate = plateUnits[u]
     plateUnits[u] = nil
+    runnerCache[u] = nil
+    runnerAt[u] = nil
     if plate and plate ~= true and markers[plate] then
         markers[plate]:Hide()
         if markers[plate].who then
@@ -1539,30 +1562,49 @@ end
 
 -- ---------------------------------------------------------------- evaluate
 local rfKnown = nil
+local rfLast = nil
 
 local function HasRighteousFury()
     if rfKnown ~= nil then
         return rfKnown
     end
-    rfKnown = false
     if not F.ReadPlayerBuff then
-        return false
+        rfKnown = rfLast == true
+        return rfKnown
     end
+    local found = false
+    local unreadable = false
     for i = 1, BUFF_SCAN_MAX do
         local st, aura = F.ReadPlayerBuff(i)
-        if st == "end" or st == "error" or st == "blocked" then
+        if st == "end" then
+            break
+        end
+        if st == "secret" or st == "error" or st == "blocked" then
+            unreadable = true
             break
         end
         if st == "ok" then
             local name = Field(aura, "name")
             local sid = Field(aura, "spellId")
             if sid == 25780 or name == PP.RIGHTEOUS_FURY_NAME then
-                rfKnown = true
+                found = true
                 break
             end
         end
     end
-    return rfKnown
+    if found then
+        rfKnown = true
+        rfLast = true
+        return true
+    end
+    if unreadable then
+        -- Secret or blocked aura reads must not drop a known Righteous Fury mid-fight.
+        rfKnown = rfLast == true
+        return rfKnown
+    end
+    rfKnown = false
+    rfLast = false
+    return false
 end
 
 local function WantShow()
@@ -1754,7 +1796,7 @@ function F.ProtEvaluate()
                         local label = ic.taunt or ic.tag or ""
                         tex.tag:SetText(label)
                         tex.tag:ClearAllPoints()
-                        tex.tag:SetPoint("BOTTOM", tex, "TOP", 0, 1)
+                        tex.tag:SetPoint("BOTTOM", tex, "TOP", 0, PP.STRIP_LABEL_GAP)
                         if label ~= "" then tex.tag:Show() else tex.tag:Hide() end
                     end
                 else
@@ -2137,7 +2179,7 @@ local PLAIN_EVENTS = {
     "PLAYER_TARGET_CHANGED", "SPELL_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD",
     "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
     "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
-    "PLAYER_TALENT_UPDATE", "BAG_UPDATE_DELAYED",
+    "PLAYER_TALENT_UPDATE", "BAG_UPDATE_DELAYED", "UNIT_NAME_UPDATE",
 }
 
 local function RegisterAll()
@@ -2295,6 +2337,11 @@ protEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
     if event == "GROUP_ROSTER_UPDATE" then
         groupOthers = nil
+    end
+    if event == "UNIT_NAME_UPDATE" and type(groupOthers) == "table" then
+        for i = 1, #groupOthers do
+            ResolveMemberName(groupOthers[i])
+        end
     end
     if event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
         ResolveAll()

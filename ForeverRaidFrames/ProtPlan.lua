@@ -118,8 +118,6 @@ PP.IRON_CREED_NAME = "Iron Creed"
 PP.HOLY_SHIELD_NAME = "Holy Shield"
 PP.RIGHTEOUS_FURY_NAME = "Righteous Fury"
 
-PP.STONESHIELD_NAME = "Greater Stoneshield Potion"
-
 PP.CREATURE_DEMON = 3
 PP.CREATURE_UNDEAD = 6
 
@@ -149,6 +147,39 @@ end
 function PP.ClampIcon(v)
     v = PP.Clamp(v, PP.ICON_MIN, PP.ICON_MAX, PP.ICON_DEFAULT)
     return math.floor(v + 0.5)
+end
+
+-- Priority strip geometry. Title sits at the top; spell labels sit between the
+-- title and the icons. Distances are pixels down from the top of the strip.
+-- GameFontHighlightSmall is 12 px. OFF-GCD and NEXT #1 need about 52 px so they
+-- do not touch at the smallest icon size.
+PP.STRIP_TITLE_TOP = 4
+PP.STRIP_TITLE_H = 12
+PP.STRIP_ICON_TOP = 32
+PP.STRIP_LABEL_H = 12
+PP.STRIP_LABEL_GAP = 1
+PP.STRIP_LABEL_MIN = 52
+PP.STRIP_PAD = 8
+PP.STRIP_EXTRA_H = 48
+
+function PP.StripLayout(icon)
+    icon = PP.ClampIcon(icon)
+    local step = math.max(icon + 4, PP.STRIP_LABEL_MIN)
+    local titleBottom = PP.STRIP_TITLE_TOP + PP.STRIP_TITLE_H
+    local labelBottom = PP.STRIP_ICON_TOP - PP.STRIP_LABEL_GAP
+    local labelTop = labelBottom - PP.STRIP_LABEL_H
+    return {
+        icon = icon,
+        step = step,
+        width = PP.STRIP_PAD + (4 * step) + icon + PP.STRIP_PAD,
+        height = icon + PP.STRIP_EXTRA_H,
+        iconY = -PP.STRIP_ICON_TOP,
+        titleBottom = titleBottom,
+        labelTop = labelTop,
+        labelBottom = labelBottom,
+        titleGap = labelTop - titleBottom,
+        labelGap = step - PP.STRIP_LABEL_MIN,
+    }
 end
 
 function PP.ClampDot(v)

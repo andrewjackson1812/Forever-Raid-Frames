@@ -1014,6 +1014,116 @@ _G.__chat = {}
 F.ProtProbe()
 check(table.concat(_G.__chat, "\n"):find("1311033", 1, true), "probe prints the Iron Creed id")
 
+-- R1: strip labels sit between the title and the icons at every slider size.
+for icon = PP.ICON_MIN, PP.ICON_MAX do
+    local lay = PP.StripLayout(icon)
+    check(lay.height == icon + 48, "strip is 20 px taller at icon " .. icon)
+    check(lay.iconY == -32, "icons sit at y -32 at icon " .. icon)
+    check(lay.labelTop >= lay.titleBottom, "labels stay below the strip title at icon " .. icon)
+    check(lay.labelBottom <= -lay.iconY, "labels stay above the icons at icon " .. icon)
+    check(lay.step >= PP.STRIP_LABEL_MIN, "OFF-GCD and NEXT #1 have room at icon " .. icon)
+    check(lay.titleGap >= 2, "title and labels keep a gap at icon " .. icon)
+end
+_G.__lock = false
+F.protState.inCombat = false
+F.db.prot.force = true
+F.SetProt("iconSize", 28)
+check(F.protFrames.strip._h == 76, "live strip height is icon + 48 at size 28")
+check(F.protFrames.strip.icons[1]._point[5] == -32, "live strip icons sit at y -32")
+check(F.protFrames.strip.icons[1].tag._point[5] == 1, "live labels sit just above the icons")
+F.SetProt("iconSize", 64)
+check(F.protFrames.strip._h == 112, "live strip height is icon + 48 at size 64")
+check(F.protFrames.strip.icons[1]._point[5] == -32, "large icons still sit at y -32")
+F.SetProt("iconSize", PP.ICON_DEFAULT)
+
+-- R2: a secret Righteous Fury read keeps the last known value.
+local realKnownRf = _G.C_SpellBook.IsSpellKnown
+_G.C_SpellBook.IsSpellKnown = function(id)
+    if id == 20925 or id == 1239570 then return false end
+    return true
+end
+F.db.prot.force = false
+_G.__buffs = { { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 } }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == true, "readable Righteous Fury turns the HUD on")
+_G.__buffs = { Secret("rf") }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == true, "secret Righteous Fury keeps the HUD on")
+_G.__buffs = {}
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_AURA", "player")
+check(F.ProtActive() == false, "a readable empty buff list turns Righteous Fury off")
+_G.C_SpellBook.IsSpellKnown = realKnownRf
+F.db.prot.force = true
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 },
+}
+
+-- R4: plate remove clears cached runner-up so a recycled token cannot show Slipping.
+_G.__lock = true
+F.protState.inCombat = true
+_G.__group = true
+_G.__raid = false
+_G.__units.party1 = true
+_G.__names = { party1 = "Aria" }
+_G.__time = 5000
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+local plateR = widget()
+_G.__plates.nameplate9 = plateR
+_G.__units.nameplate9 = true
+_G.__hostile = _G.__hostile or {}
+_G.__hostile.nameplate9 = true
+_G.__mobCombat = _G.__mobCombat or {}
+_G.__mobCombat.nameplate9 = true
+_G.__threat = _G.__threat or {}
+_G.__threat["player:nameplate9"] = 3
+_G.__detail = _G.__detail or {}
+_G.__detail["player:nameplate9"] = { true, 3, 100, 100, 5000 }
+_G.__detail["party1:nameplate9"] = { true, 3, 92, 92, 4000 }
+_G.__units.target = true
+_G.__same = { nameplate9 = "target" }
+F.ProtPlateAdded("nameplate9")
+F.ProtRefreshPlates()
+local mkR = F.ProtMarkerFor(plateR)
+check(mkR and mkR.who and mkR.who:GetText() == "Slipping", "high runner-up marks the plate Slipping")
+F.ProtPlateRemoved("nameplate9")
+_G.__detail["party1:nameplate9"] = nil
+local plateR2 = widget()
+_G.__plates.nameplate9 = plateR2
+F.ProtPlateAdded("nameplate9")
+F.ProtRefreshPlates()
+local mkR2 = F.ProtMarkerFor(plateR2)
+check(mkR2 and mkR2.who and mkR2.who:GetText() == "You have it", "recycled plate does not keep stale Slipping")
+F.ProtPlateRemoved("nameplate9")
+_G.__same = nil
+_G.__units.target = nil
+
+-- R5: a cached Unknown name is re-resolved when it is displayed.
+_G.__lock = true
+F.protState.inCombat = true
+_G.__group = true
+_G.__units.party1 = true
+_G.__units.target = true
+_G.__names = { party1 = "Unknown" }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtEvaluate()
+_G.__names.party1 = "Aria"
+_G.__detail["player:target"] = { true, 3, 100, 100, 5000 }
+_G.__detail["party1:target"] = { true, 2, 80, 80, 3000 }
+_G.__threat["player:target"] = 3
+F.ProtEvaluate()
+local threatText = F.protFrames.threat and F.protFrames.threat.title and F.protFrames.threat.title:GetText() or ""
+check(threatText:find("Aria", 1, true) ~= nil, "Unknown group name re-resolves to Aria, got " .. tostring(threatText))
+check(threatText:find("Unknown", 1, true) == nil, "resolved threat line does not keep Unknown")
+check(F.protEventFrame._events.UNIT_NAME_UPDATE == true, "Prot HUD listens for UNIT_NAME_UPDATE")
+_G.__names.party1 = "Unknown"
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtEvaluate()
+_G.__names.party1 = "Bram"
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "UNIT_NAME_UPDATE", "party1")
+F.ProtEvaluate()
+threatText = F.protFrames.threat and F.protFrames.threat.title and F.protFrames.threat.title:GetText() or ""
+check(threatText:find("Bram", 1, true) ~= nil, "UNIT_NAME_UPDATE re-resolves a cached Unknown name, got " .. tostring(threatText))
+
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
     os.exit(1)

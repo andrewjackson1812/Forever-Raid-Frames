@@ -704,9 +704,15 @@ local function Build()
         tabButtons[t.key] = btn
         if t.key == "prot" then
             local classFile
-            if type(UnitClass) == "function" then
-                local _, file = UnitClass("player")
-                classFile = file
+            local unitClass = _G.UnitClass
+            if type(unitClass) == "function" then
+                local ok, _, file = pcall(unitClass, "player")
+                if ok and F.Plain then
+                    local p, tag = F.Plain(file)
+                    if tag == "ok" and type(p) == "string" then
+                        classFile = p
+                    end
+                end
             end
             if classFile ~= nil and classFile ~= "PALADIN" and btn.Hide then
                 btn:Hide()

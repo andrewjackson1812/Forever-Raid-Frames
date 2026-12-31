@@ -26,6 +26,9 @@
 - Review fixes: player-only power events, dirty-flag ticks, scale-safe places,
   equipped-weapon skill, recycled nameplates, Paladin-only unlock, and HUD
   pieces that follow the approved mockups.
+- Re-review fixes: priority-strip labels sit between the title and the icons,
+  a secret Righteous Fury read keeps the last known value, nameplate remove
+  clears cached threat, and Unknown group names re-resolve.
 - Tests: tests/prot_hud_080.lua.
 
 ## 0.7.2 (Honor bar hide after a battleground)
