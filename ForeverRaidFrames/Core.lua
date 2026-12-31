@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.7.2 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.8.0 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.7.2"
+F.VERSION = "0.8.0"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -655,6 +655,11 @@ local function ApplyDefaults(db)
     if RP and RP.NormalizeDB then
         db.ret = RP.NormalizeDB(db.ret)
     end
+    -- 0.8.0: Protection Paladin HUD table, db.prot. Saved data version stays 9.
+    local PP = _G.ForeverRaidFrames_ProtPlan
+    if PP and PP.NormalizeDB then
+        db.prot = PP.NormalizeDB(db.prot)
+    end
     -- 0.5.0: Pinned only (hide the full raid, keep the pinned frames). Added
     -- off by default; every older key is kept as it was.
     if db.pinnedOnly ~= true then
@@ -820,7 +825,8 @@ local function ApplyDefaults(db)
             db.optionsTab = "home"
         end
     elseif db.optionsTab ~= "home" and db.optionsTab ~= "cooldowns" and db.optionsTab ~= "boss"
-        and db.optionsTab ~= "debuffs" and db.optionsTab ~= "range" and db.optionsTab ~= "raid" then
+        and db.optionsTab ~= "debuffs" and db.optionsTab ~= "range" and db.optionsTab ~= "raid"
+        and db.optionsTab ~= "prot" then
         db.optionsTab = "home"
     end
     db.version = DB_VERSION
@@ -1251,6 +1257,13 @@ local function HandleSlash(msg)
         end
         return
     end
+    -- 0.8.0: Protection Paladin HUD (ProtHud.lua).
+    if cmd == "prot" or string.sub(cmd, 1, 5) == "prot " then
+        if F.ProtCommand then
+            F.ProtCommand((string.gsub(string.sub(cmd, 5), "^%s+", "")))
+        end
+        return
+    end
     if cmd == "options" or cmd == "settings" or cmd == "config" then
         if F.ToggleSettings then
             F.ToggleSettings()
@@ -1486,6 +1499,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- off (the default) registers nothing.
         if F.RetStart then
             F.RetStart()
+        end
+        -- 0.8.0: Prot HUD. Non-Paladins return at once and register nothing.
+        if F.ProtStart then
+            F.ProtStart()
         end
         -- 0.6.0: the boss cast flash has its own switch and event frame; off
         -- (the default) registers nothing. It runs with the frames off too.

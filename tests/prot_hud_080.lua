@@ -1,0 +1,584 @@
+-- ForeverRaidFrames 0.8.0: Protection Paladin HUD.
+-- Run: lua5.1 tests/prot_hud_080.lua
+
+local ROOT = arg[0]:match("^(.*)/tests/prot_hud_080%.lua$") or "."
+local ADDON = ROOT .. "/ForeverRaidFrames"
+
+local fails, checks = 0, 0
+local function check(cond, msg)
+    checks = checks + 1
+    if not cond then
+        fails = fails + 1
+        io.stderr:write("FAIL: " .. msg .. "\n")
+    end
+end
+
+local secrets = {}
+local secret_mt = {
+    __eq = function() error("secret compare", 2) end,
+    __concat = function() error("secret concat", 2) end,
+    __tostring = function() error("secret tostring", 2) end,
+}
+local function Secret(label)
+    local s = setmetatable({}, secret_mt)
+    secrets[s] = label or "secret"
+    return s
+end
+
+local function widget()
+    local w = {
+        _shown = false, _scripts = {}, _events = {}, _text = "",
+        _w = 100, _h = 40, _mouse = false, _movable = false,
+        _clamped = false, _cx = 400, _cy = 300, _alpha = 1, _scale = 1,
+        _level = 1, _strata = "MEDIUM",
+    }
+    local mt = {}
+    function mt.__index(_, key)
+        if type(key) ~= "string" or not key:match("^[A-Z]") then
+            return nil
+        end
+        return function(self, a, b, c, d, e)
+            if key == "SetScript" then
+                self._scripts[a] = b
+            elseif key == "GetScript" then
+                return self._scripts[a]
+            elseif key == "RegisterEvent" then
+                self._events[a] = true
+            elseif key == "RegisterUnitEvent" then
+                self._events[a] = b or true
+            elseif key == "UnregisterAllEvents" then
+                self._events = {}
+            elseif key == "UnregisterEvent" then
+                self._events[a] = nil
+            elseif key == "IsEventRegistered" then
+                return self._events[a] ~= nil
+            elseif key == "Show" then
+                self._shown = true
+            elseif key == "Hide" then
+                self._shown = false
+            elseif key == "IsShown" or key == "IsVisible" then
+                return self._shown == true
+            elseif key == "SetText" then
+                self._text = a
+            elseif key == "GetText" then
+                return self._text
+            elseif key == "SetSize" then
+                self._w, self._h = a, b
+            elseif key == "SetWidth" then
+                self._w = a
+            elseif key == "SetHeight" then
+                self._h = a
+            elseif key == "GetWidth" then
+                return self._w
+            elseif key == "GetHeight" then
+                return self._h
+            elseif key == "SetScale" then
+                self._scale = a
+            elseif key == "GetScale" then
+                return self._scale
+            elseif key == "SetPoint" then
+                self._point = { a, b, c, d, e }
+                if a == "TOPLEFT" and type(d) == "number" and type(e) == "number" then
+                    self._left, self._top = d, e
+                end
+            elseif key == "ClearAllPoints" then
+                self._point = nil
+            elseif key == "GetLeft" then
+                return self._left or 100
+            elseif key == "GetTop" then
+                return self._top or 400
+            elseif key == "GetRight" then
+                return (self._left or 100) + (self._w or 100)
+            elseif key == "GetBottom" then
+                return (self._top or 400) - (self._h or 40)
+            elseif key == "CreateTexture" then
+                local t = widget()
+                t._owner = self
+                return t
+            elseif key == "CreateFontString" then
+                local t = widget()
+                t._owner = self
+                return t
+            elseif key == "SetColorTexture" then
+                self._color = { a, b, c, d }
+            elseif key == "EnableMouse" then
+                self._mouse = a and true or false
+            elseif key == "SetMovable" then
+                self._movable = a and true or false
+            elseif key == "SetClampedToScreen" then
+                self._clamped = a and true or false
+            elseif key == "RegisterForDrag" then
+                self._drag = a
+            elseif key == "StartMoving" then
+                self._moving = true
+            elseif key == "StopMovingOrSizing" then
+                self._moving = false
+            elseif key == "SetFrameStrata" then
+                self._strata = a
+            elseif key == "GetFrameStrata" then
+                return self._strata
+            elseif key == "SetFrameLevel" then
+                self._level = a
+            elseif key == "GetFrameLevel" then
+                return self._level
+            elseif key == "SetParent" then
+                self._parent = a
+            elseif key == "GetParent" then
+                return self._parent
+            elseif key == "GetName" then
+                return self._name
+            end
+            return nil
+        end
+    end
+    setmetatable(w, mt)
+    return w
+end
+
+function _G.CreateFrame(_, name, parent)
+    local f = widget()
+    f._name = name
+    f._parent = parent
+    if type(name) == "string" then
+        _G[name] = f
+    end
+    return f
+end
+
+_G.UIParent = _G.CreateFrame("Frame", "UIParent")
+_G.UIParent._w, _G.UIParent._h = 1920, 1080
+_G.UISpecialFrames = {}
+_G.SlashCmdList = {}
+_G.__chat = {}
+function _G.print(msg)
+    _G.__chat[#_G.__chat + 1] = tostring(msg)
+end
+_G.__class = "PALADIN"
+function _G.UnitClass(unit)
+    if unit == "player" or unit == nil then
+        return "Paladin", _G.__class
+    end
+    local c = _G.__unitClass and _G.__unitClass[unit]
+    return c or "Mage", c or "MAGE"
+end
+function _G.IsInGroup()
+    return _G.__group == true or _G.__raid == true
+end
+function _G.IsInRaid()
+    return _G.__raid == true
+end
+function _G.InCombatLockdown()
+    return _G.__lock == true
+end
+function _G.GetTime()
+    return _G.__time or 1000
+end
+function _G.time()
+    return 1000
+end
+function _G.issecretvalue(v)
+    return secrets[v] ~= nil
+end
+function _G.UnitExists(unit)
+    if unit == "player" then
+        return true
+    end
+    return _G.__units and _G.__units[unit] == true
+end
+function _G.UnitName(unit)
+    if _G.__secretName and _G.__secretName[unit] then
+        return Secret(unit)
+    end
+    return (_G.__names and _G.__names[unit]) or unit
+end
+function _G.UnitIsUnit(a, b)
+    if _G.__secretSame then
+        return Secret("same")
+    end
+    return a == b or (_G.__same and _G.__same[a] == b)
+end
+function _G.UnitGroupRolesAssigned(unit)
+    return (_G.__roles and _G.__roles[unit]) or "NONE"
+end
+function _G.UnitCanAttack(_, unit)
+    return _G.__hostile and _G.__hostile[unit] == true
+end
+function _G.UnitAffectingCombat(unit)
+    if unit == "player" then
+        return _G.__lock == true
+    end
+    return _G.__mobCombat and _G.__mobCombat[unit] == true
+end
+function _G.UnitThreatSituation(unit, mob)
+    local key = unit .. ":" .. tostring(mob or "")
+    if _G.__threatSecret and _G.__threatSecret[key] then
+        return Secret("threat")
+    end
+    return _G.__threat and _G.__threat[key]
+end
+function _G.UnitDetailedThreatSituation(unit, mob)
+    local key = unit .. ":" .. tostring(mob or "")
+    if _G.__threatSecret and _G.__threatSecret[key] then
+        return Secret("t"), Secret("s"), Secret("sc"), Secret("r"), Secret("v")
+    end
+    local d = _G.__detail and _G.__detail[key]
+    if not d then
+        return nil
+    end
+    return d[1], d[2], d[3], d[4], d[5]
+end
+function _G.UnitPower()
+    return _G.__mana or 2000
+end
+function _G.UnitPowerMax()
+    return _G.__manaMax or 4000
+end
+function _G.UnitHealth()
+    return 800
+end
+function _G.UnitHealthMax()
+    return 1000
+end
+function _G.UnitDefense()
+    return 360, 0
+end
+function _G.GetNumSkillLines()
+    return 1
+end
+function _G.GetSkillLineInfo()
+    return "Swords", false, false, 40, 0, 0, 300
+end
+function _G.GetInventoryItemLink(_, slot)
+    if slot == 17 then
+        return "shield"
+    end
+    return nil
+end
+function _G.GetItemCount()
+    return 12
+end
+_G.C_Item = { GetItemCount = _G.GetItemCount }
+_G.C_SpellBook = { IsSpellKnown = function() return true end }
+_G.C_Spell = {
+    GetSpellCooldown = function()
+        return { startTime = 0, duration = 0, isActive = false, isOnGCD = false }
+    end,
+}
+_G.__buffs = {}
+_G.C_UnitAuras = {
+    GetBuffDataByIndex = function(_, index)
+        return _G.__buffs[index]
+    end,
+    GetDebuffDataByIndex = function(_, index)
+        return _G.__debuffs and _G.__debuffs[index]
+    end,
+}
+_G.__units = {}
+_G.__plates = {}
+_G.C_NamePlate = {
+    GetNamePlateForUnit = function(unit)
+        return _G.__plates[unit]
+    end,
+}
+_G.PlaySound = function() end
+_G.SOUNDKIT = { RAID_WARNING = 8959 }
+
+local order = {
+    "LayoutPlan.lua", "RetPlan.lua", "ProtPlan.lua", "BossPlan.lua", "RaidDebuffData.lua",
+    "Core.lua", "Frames.lua", "ProtHud.lua",
+}
+for i = 1, #order do
+    local path = ADDON .. "/" .. order[i]
+    local fn, err = loadfile(path)
+    if not fn then
+        io.stderr:write("LOAD FAIL " .. tostring(err) .. "\n")
+        os.exit(1)
+    end
+    local ok, runerr = pcall(fn)
+    if not ok then
+        io.stderr:write("RUN FAIL " .. path .. "\n" .. tostring(runerr) .. "\n")
+        os.exit(1)
+    end
+end
+
+local F = _G.ForeverRaidFrames
+local PP = _G.ForeverRaidFrames_ProtPlan
+check(F.VERSION == "0.8.0", "version is 0.8.0")
+check(PP ~= nil, "ProtPlan loaded")
+
+-- Priority per mode
+local known = {
+    fury = true, righteousness = true, judgement = true, holyshield = true,
+    holystrike = true, consecration = true, exorcism = true, wrath = true, holywrath = true,
+}
+local ready = {
+    fury = true, righteousness = true, judgement = true, holyshield = true,
+    holystrike = true, consecration = true, exorcism = true, wrath = true, holywrath = true,
+}
+local st = PP.Priority({
+    mode = "st", manaPct = 80, manaGate = 40, hasTarget = true, targetHpPct = 70,
+    seal = nil, known = known, ready = ready, holyShieldUp = false,
+})
+check(st.next == "fury", "ST missing seal picks Seal of Fury, got " .. tostring(st.next))
+check(st.offgcd == "judgement", "ST shows off-GCD Judgement")
+
+local st2 = PP.Priority({
+    mode = "st", manaPct = 80, manaGate = 40, hasTarget = true, targetHpPct = 70,
+    seal = "fury", known = known, ready = ready, holyShieldUp = false,
+})
+check(st2.next == "holyshield", "ST with seal and no Holy Shield picks Holy Shield, got " .. tostring(st2.next))
+
+local aoe = PP.Priority({
+    mode = "aoe", manaPct = 80, hasTarget = true, seal = "fury",
+    known = known, ready = ready, holyShieldUp = true,
+})
+check(aoe.next == "consecration", "AoE picks Consecration first, got " .. tostring(aoe.next))
+
+local ot = PP.Priority({
+    mode = "ot", manaPct = 80, hasTarget = true, seal = "fury",
+    known = known, ready = ready, holyShieldUp = true,
+})
+check(ot.tauntWarn == true, "Off-Tank with Seal of Fury warns")
+check(ot.sealWanted == "righteousness", "Off-Tank wants Seal of Righteousness")
+local otSafe = PP.Priority({
+    mode = "ot", manaPct = 80, hasTarget = true, seal = "righteousness",
+    known = known, ready = ready, holyShieldUp = true,
+})
+check(otSafe.tauntWarn == false, "Off-Tank with Seal of Righteousness is safe")
+
+local gated = PP.Priority({
+    mode = "st", manaPct = 30, manaGate = 40, hasTarget = true, seal = "fury",
+    known = known, ready = { fury = true, judgement = false, holyshield = false, holystrike = false, consecration = true },
+    holyShieldUp = true,
+})
+local dim = false
+for i = 1, #gated.icons do
+    if gated.icons[i].key == "consecration" and gated.icons[i].dim then
+        dim = true
+    end
+end
+check(gated.next ~= "consecration", "ST below mana gate does not pick Consecration")
+check(dim, "ST below mana gate dims Consecration")
+
+-- Buff guard
+local miss = PP.BuffGuard({ mode = "st", rf = false, aura = false, seal = nil, rfWarn = true, auraWarn = true })
+local texts = {}
+for i = 1, #miss do texts[miss[i].key] = miss[i] end
+check(texts.rf and texts.rf.level == "danger", "missing Righteous Fury is danger")
+check(texts.aura and texts.aura.level == "warn", "missing Aura is warn")
+check(texts.seal and texts.seal.text:find("Seal of Fury", 1, true), "ST missing seal names Seal of Fury")
+local otGuard = PP.BuffGuard({ mode = "ot", rf = true, aura = true, seal = "fury", tauntGuard = true, durationOk = true })
+check(otGuard[3] and otGuard[3].level == "danger", "Off-Tank Seal of Fury is a danger chip")
+local soon = PP.BuffGuard({
+    mode = "st", rf = true, rfLeft = 120, durationOk = true, inCombat = false,
+    aura = true, auraName = "Retribution Aura", seal = "fury", sealLeft = 4, rfWarn = true, auraWarn = true,
+})
+check(soon[1].level == "warn", "Righteous Fury under 5 min warns out of combat")
+
+-- Forbearance / CD state
+local defs = PP.DefensiveState({
+    forbearance = true, forbearanceLeft = 31, forbearanceOn = true,
+    ready = { bulwark = true, divineshield = true, divineprotection = true, swiftjudgement = true, bop = true, layonhands = true },
+})
+local by = {}
+for i = 1, #defs do by[defs[i].key] = defs[i] end
+check(by.bulwark.locked == true, "Forbearance locks Templar's Bulwark")
+check(by.divineshield.locked == true, "Forbearance locks Divine Shield")
+check(by.divineprotection.locked == true, "Forbearance locks Divine Protection")
+check(by.layonhands.locked == false and by.layonhands.noForb == true, "Lay on Hands is not locked by Forbearance")
+check(by.swiftjudgement.ready == true, "Swift Judgement stays ready under Forbearance")
+check(by.bulwark.stat:find("31", 1, true), "Forbearance timer shows on Bulwark")
+
+-- Party vs raid scanning
+local party = PP.GroupUnits(false, true)
+check(party[1] == "player" and party[2] == "party1" and party[5] == "party4" and #party == 5, "party scan is player + party1-4")
+local raid = PP.GroupUnits(true, false)
+check(#raid == 40 and raid[1] == "raid1" and raid[40] == "raid40", "raid scan is raid1-40")
+local solo = PP.GroupUnits(false, false)
+check(#solo == 1 and solo[1] == "player", "solo scan is player only")
+check(PP.IsHealer("HEALER", "MAGE") == true, "role HEALER counts")
+check(PP.IsHealer("NONE", "PRIEST") == true, "Priest with no role counts as healer")
+check(PP.IsHealer("DAMAGER", "PRIEST") == false, "a Priest set to DAMAGER is not treated as healer")
+check(PP.IsHealer(nil, "PALADIN") == false, "Paladin without healer role is not a healer")
+
+local partyHit = PP.MobOnHealer({
+    { unit = "player", isPlayer = true, threat = 3, role = "TANK", classFile = "PALADIN" },
+    { unit = "party1", name = "Aria", role = "HEALER", classFile = "PRIEST", threat = 3 },
+    { unit = "party2", name = "Kael", role = "DAMAGER", classFile = "MAGE", threat = 0 },
+})
+check(partyHit.show and partyHit.kind == "healer" and partyHit.name == "Aria", "party healer with threat 3 alerts")
+local raidHit = PP.MobOnHealer({
+    { unit = "raid1", isPlayer = true, threat = 3, role = "TANK", classFile = "PALADIN" },
+    { unit = "raid7", name = "Mira", role = "HEALER", classFile = "DRUID", threat = 3 },
+})
+check(raidHit.show and raidHit.name == "Mira", "raid healer with threat 3 alerts")
+local safe = PP.MobOnHealer({
+    { unit = "party1", name = "Aria", role = "HEALER", classFile = "PRIEST", threat = 0 },
+})
+check(safe.show == false, "healer without aggro does not alert")
+
+-- Summary math
+local sum = PP.SummaryNew()
+for _ = 1, 10 do
+    PP.SummarySample(sum, { readable = true, holyShield = true, seal = true, iron = false })
+end
+PP.SummaryNoteCast(sum, "consecration")
+PP.SummaryNoteCast(sum, "consecration")
+PP.SummaryNoteAggro(sum)
+check(PP.SummaryText(sum, 10) == nil, "summary skips fights of 20s or less")
+local line = PP.SummaryText(sum, 134)
+check(line and line:find("Holy Shield 100%", 1, true), "summary Holy Shield uptime")
+check(line and line:find("Iron Creed 0%", 1, true), "summary Iron Creed uptime")
+check(line and line:find("Consecrations 2", 1, true), "summary Consecration count")
+check(line and line:find("Aggro Lost 1", 1, true), "summary aggro lost count")
+check(line and line:find("2m 14s", 1, true), "summary clock")
+
+-- Nameplate threat colors
+local green = PP.PlateThreat({ usable = true, inCombat = true, status = 3, pct = 100, runnerUp = 60, warn = 85 })
+check(green.show and green.color == "green", "status 3 with a safe lead is green")
+local amberLead = PP.PlateThreat({ usable = true, inCombat = true, status = 3, pct = 100, runnerUp = 90, warn = 85 })
+check(amberLead.color == "amber", "runner-up over warn % is amber")
+local amber2 = PP.PlateThreat({ usable = true, inCombat = true, status = 2, pct = 100, warn = 85 })
+check(amber2.color == "amber", "status 2 is amber")
+local red = PP.PlateThreat({
+    usable = true, inCombat = true, status = 0, pct = 61, showWho = true,
+    holder = "Priest", holderHealer = true,
+})
+check(red.color == "red" and red.line:find("Priest", 1, true), "lost aggro is red and names the holder")
+local hidden = PP.PlateThreat({ usable = true, inCombat = false, status = 3 })
+check(hidden.show == false, "nameplate threat hides when the mob is not in combat")
+local secretHide = PP.PlateThreat({ usable = false, inCombat = true, status = 3 })
+check(secretHide.show == false, "unusable threat hides the marker")
+local warnEdge = PP.PlateThreat({ usable = true, inCombat = true, status = 3, runnerUp = 85, warn = 85 })
+check(warnEdge.color == "amber", "runner-up equal to warn % is amber")
+local warnUnder = PP.PlateThreat({ usable = true, inCombat = true, status = 3, runnerUp = 84, warn = 85 })
+check(warnUnder.color == "green", "runner-up under warn % stays green")
+
+-- Show rules
+check(PP.ShowHud({ classFile = "MAGE", enabled = true, protSpec = true }) == false, "non-Paladin never shows")
+check(PP.ShowHud({ classFile = "PALADIN", enabled = false, protSpec = true }) == false, "manual off hides")
+check(PP.ShowHud({ classFile = "PALADIN", enabled = true, protSpec = true }) == true, "Protection spec shows")
+check(PP.ShowHud({ classFile = "PALADIN", enabled = true, righteousFury = true }) == true, "Righteous Fury shows")
+check(PP.ShowHud({ classFile = "PALADIN", enabled = true, force = true }) == true, "manual force shows")
+check(PP.ShowHud({ classFile = "PALADIN", enabled = true }) == false, "Holy Paladin without Righteous Fury stays hidden")
+
+-- Live HUD: paladin, drag/scale, combat queue, plates, probe fallbacks, non-paladin
+_G.ForeverRaidFramesDB = nil
+F.InitDB()
+F.started = true
+F.db.prot.enabled = true
+F.db.prot.force = true
+F.db.prot.locked = false
+_G.__class = "PALADIN"
+_G.__lock = false
+_G.__time = 2000
+_G.__buffs = {
+    { name = "Righteous Fury", spellId = 25780, expirationTime = 4000 },
+    { name = "Retribution Aura", spellId = 7294, expirationTime = 0 },
+    { name = "Seal of Fury", spellId = 20423, expirationTime = 2030 },
+}
+F.ProtStart()
+check(F.protState.eventsOn == true, "Paladin Prot HUD registers events")
+check(F.protFrames and F.protFrames.strip, "priority strip frame exists")
+
+-- drag save
+local strip = F.protFrames.strip
+strip._left, strip._top = 480, 540
+F.ProtSavePlace("strip")
+check(F.db.prot.pos.strip and math.abs(F.db.prot.pos.strip.fx - 480 / 1920) < 0.001, "drag saves strip x fraction")
+F.SetProtScale("strip", 1.4)
+check(math.abs(F.db.prot.scale.strip - 1.4) < 0.001, "scale saves")
+check(strip._scale == 1.4, "scale applies out of combat")
+
+-- restore
+F.db.prot.pos.strip = { fx = 0.2, fy = 0.3 }
+F.ProtResetPositions()
+check(F.db.prot.pos.strip == nil, "Reset Positions clears saved places")
+
+-- combat queue
+_G.__lock = true
+F.SetProtScale("mana", 1.6)
+check(math.abs(F.db.prot.scale.mana - 1.6) < 0.001, "scale value is saved in combat")
+local queued = false
+for i = 1, #F.protState.pending do
+    if F.protState.pending[i].kind == "scale" and F.protState.pending[i].key == "mana" then
+        queued = true
+    end
+end
+check(queued, "scale in combat is queued")
+_G.__lock = false
+-- apply pending the way regen does
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
+check(F.protFrames.mana._scale == 1.6, "queued scale applies after combat")
+
+-- party vs raid live unit lists
+_G.__raid = false
+_G.__group = true
+local pu = F.ProtGroupUnits()
+check(pu[2] == "party1" and pu[5] == "party4", "live party list uses party1-4")
+_G.__raid = true
+local ru = F.ProtGroupUnits()
+check(ru[1] == "raid1" and #ru == 40, "live raid list uses raid1-40")
+_G.__raid = false
+
+-- nameplate add/remove and colors
+_G.__lock = true
+F.protState.inCombat = true
+local plate = widget()
+plate._name = "plate1"
+_G.__plates.nameplate1 = plate
+_G.__units.nameplate1 = true
+_G.__hostile = { nameplate1 = true }
+_G.__mobCombat = { nameplate1 = true }
+_G.__threat = { ["player:nameplate1"] = 3 }
+_G.__detail = { ["player:nameplate1"] = { true, 3, 100, 100, 5000 } }
+F.ProtPlateAdded("nameplate1")
+local mk = _G.ForeverRaidFramesProtPlate_nameplate1
+check(mk and mk:IsShown(), "nameplate add shows a marker")
+check(mk.dot._color and mk.dot._color[2] > 0.8, "safe aggro marker is green")
+
+_G.__threat["player:nameplate1"] = 2
+_G.__detail["player:nameplate1"] = { false, 2, 90, 90, 4000 }
+F.ProtEvaluate()
+check(mk.dot._color and mk.dot._color[1] > 0.9 and mk.dot._color[2] > 0.5, "status 2 marker is amber")
+
+_G.__threat["player:nameplate1"] = 0
+_G.__detail["player:nameplate1"] = { false, 0, 40, 40, 1000 }
+_G.__units["nameplate1target"] = true
+_G.__names = { nameplate1target = "Aria" }
+_G.__unitClass = { nameplate1target = "PRIEST" }
+F.ProtEvaluate()
+check(mk.dot._color and mk.dot._color[1] > 0.9 and mk.dot._color[2] < 0.4, "lost aggro marker is red")
+
+_G.__threatSecret = { ["player:nameplate1"] = true }
+F.ProtEvaluate()
+check(not mk:IsShown(), "secret threat hides the nameplate marker")
+_G.__threatSecret = nil
+
+F.ProtPlateRemoved("nameplate1")
+check(not mk:IsShown(), "nameplate remove hides the marker")
+
+-- probe fallbacks: missing APIs print, no error
+_G.__chat = {}
+local okProbe = pcall(F.ProtProbe)
+check(okProbe, "probe runs without error")
+local joined = table.concat(_G.__chat, "\n")
+check(joined:find("Prot probe", 1, true), "probe prints a header")
+check(joined:find("nameplates", 1, true), "probe prints nameplate section")
+
+-- non-paladin no-op
+_G.__class = "MAGE"
+F.protEventFrame._events = { PLAYER_REGEN_ENABLED = true }
+F.ProtStart()
+check(F.protState.eventsOn ~= true or next(F.protEventFrame._events) == nil or F.ProtActive() == false,
+    "non-Paladin does not stay active")
+local before = F.protState.evals
+F.ProtEvaluate()
+check(F.ProtActive() == false, "non-Paladin ProtActive is false")
+check(F.protState.evals == before, "non-Paladin evaluate does no HUD work")
+
+if fails > 0 then
+    io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
+    os.exit(1)
+end
+io.write(checks .. " checks, 0 failures\n")

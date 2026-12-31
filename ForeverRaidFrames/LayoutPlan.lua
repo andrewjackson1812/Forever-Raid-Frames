@@ -890,6 +890,7 @@ L.OPTIONS_TABS = {
     { key = "debuffs", label = "Debuffs" },
     { key = "range", label = "Range" },
     { key = "raid", label = "Raid Frames" },
+    { key = "prot", label = "Prot" },
 }
 
 function L.OptionsTabOk(key)
@@ -907,9 +908,10 @@ end
 function L.SettingsRects()
     local w, h = L.SETTINGS_W, L.SETTINGS_H
     local tabs = {}
-    local tabW = 120
-    local tabGap = 4
-    local tabX = 12
+    local nTabs = #L.OPTIONS_TABS
+    local tabGap = 3
+    local tabX = 10
+    local tabW = math.floor((L.SETTINGS_W - tabX * 2 - (nTabs - 1) * tabGap) / nTabs)
     for i = 1, #L.OPTIONS_TABS do
         tabs[i] = {
             name = "tab-" .. L.OPTIONS_TABS[i].key,
@@ -983,8 +985,8 @@ end
 -- 3 boss rows; at 20 the 26 rows keep the window at 596 (<= 600). 0.6.1 adds a
 -- 4th boss row; at 19 (gap 5) the 27 rows keep the window at 589.
 -- 0.6.15 adds 2 range rows; at 18 (gap 4) the 29 rows keep the window at 598.
--- 0.6.22 adds /frf honorbar. Keep 18 px rows and fit 31 rows under 620 by
--- tightening the title gap, the gap above the help line, and the bottom pad.
+-- 0.6.22 adds /frf honorbar. Keep 17 px rows. 0.8.0 adds /frf prot; 33 rows
+-- fit under 620 by tightening the gap above the help line and the bottom pad.
 L.CMD_ROW_H = 17
 
 function L.SlashWindowRects(n)
@@ -1000,9 +1002,9 @@ function L.SlashWindowRects(n)
             desc = { name = "cmdDesc-" .. i, x = 16 + cmdW + 12, y = ry, w = w - 32 - cmdW - 12, h = L.CMD_ROW_H },
         }
     end
-    y = y + n * L.CMD_ROW_H + 4
+    y = y + n * L.CMD_ROW_H + 2
     local help = { name = "slashHelp", x = 16, y = y, w = w - 32, h = 16, label = "/frf help lists these in chat too." }
-    local h = y + 16 + 8
+    local h = y + 16 + 6
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         titleBar = { name = "titleBar", x = 0, y = 0, w = w, h = 28 },
@@ -1046,6 +1048,7 @@ L.COMMANDS = {
     { "/frf range boss, players, marks", "on or off; also bands, sound, warn, reset" },
     { "/frf honorbar on, off", "hide Honor bar everywhere (default off)" },
     { "/frf log, log on, off, help, talents", "event log; commands in chat; talent ranks" },
+    { "/frf prot, mode, lock, probe", "Prot HUD; st/aoe/ot; unlock to drag; API probe" },
 }
 
 -- 0.7.0: Range tab content. The "Drag anytime" chip is gone; the indicator

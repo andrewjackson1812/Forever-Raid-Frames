@@ -301,7 +301,7 @@ local order = {
     "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "RaidDebuffData.lua",
     "Core.lua", "HonorBar.lua", "Frames.lua", "SpellBar.lua", "MemberPick.lua",
     "Pins.lua", "UnitMenu.lua", "PinsPanel.lua", "CooldownFlash.lua", "ProcAlert.lua",
-    "AlertLook.lua", "RetBar.lua", "SecureToggle.lua", "BossAlert.lua",
+    "AlertLook.lua", "RetBar.lua", "ProtPlan.lua", "ProtHud.lua", "SecureToggle.lua", "BossAlert.lua",
     "RaidDebuffFocus.lua", "Range.lua", "Settings.lua", "MinimapButton.lua",
     "IconMenu.lua",
 }
@@ -321,18 +321,20 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.7.2", "version is 0.7.2")
+check(F.VERSION == "0.8.0", "version is 0.8.0")
 check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
 check(L.TAB_CONTENT_H == 556, "TAB_CONTENT_H is 556")
 check(L.SettingsRects().window.w == 760 and L.SettingsRects().window.h == 620, "options window is 760 x 620")
 
--- Layout of all 6 tabs.
+-- Layout of all 7 tabs.
 local tabs = L.OPTIONS_TABS
-check(#tabs == 6, "six tabs")
-local want = { "home", "cooldowns", "boss", "debuffs", "range", "raid" }
-for i = 1, 6 do
+check(#tabs == 7, "seven tabs")
+local want = { "home", "cooldowns", "boss", "debuffs", "range", "raid", "prot" }
+for i = 1, 7 do
     check(tabs[i].key == want[i], "tab " .. i .. " is " .. want[i])
 end
+local tabRects = L.SettingsRects().tabs
+check(tabRects[7].x + tabRects[7].w <= 760, "Prot tab fits in the 760 px window")
 local flashIssues = L.FlashPanelIssues(13, 1)
 check(#flashIssues == 0, "Cooldowns 13-spell layout clean, got " .. tostring(#flashIssues))
 local flashRects = L.FlashPanelRects(13, 1)
@@ -832,7 +834,7 @@ check(offMsg:find("FRF raid frames off. Your alerts, callouts and range checks k
     "C9: /frf off message, got " .. tostring(offMsg))
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.7.2", 1, true) ~= nil, "TOC version 0.7.2")
+check(toc:find("## Version: 0.8.0", 1, true) ~= nil, "TOC version 0.8.0")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 io.write(string.format("ui_efficiency_0700: %d checks, %d failures\n", checks, fails))
