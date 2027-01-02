@@ -2070,6 +2070,171 @@ check(F.ProtUnitNamePlain("raid1") == "After2" and F.ProtUnitKey("raid1") == "Af
 PP.IsHealer = realHealer
 _G.__realms = nil
 
+-- Review: secret errors, independent messages, cached names stay out of the log,
+-- and the throttle table plus write cap stay bounded.
+local function holderErrTable()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "holderErrAt")
+end
+local function tableCount(t)
+    local n = 0
+    if type(t) ~= "table" then
+        return 0
+    end
+    for key in pairs(t) do
+        n = n + 1
+        if secrets[key] or (_G.issecretvalue and _G.issecretvalue(key)) then
+            n = n + 1000
+        end
+    end
+    return n
+end
+local function logHasText(text)
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and type(e.detail) == "string" and e.detail:find(text, 1, true) then
+            return true
+        end
+        if e and (secrets[e.detail] or secrets[e.kind]) then
+            return true
+        end
+    end
+    return false
+end
+local function holderLogWrites()
+    local n = 0
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and e.kind == "prot" and type(e.detail) == "string"
+            and e.detail:find("holder read:", 1, true) then
+            n = n + (e.count or 1)
+        end
+    end
+    return n
+end
+local function lostPlateReady()
+    PP.IsHealer = realHealer
+    TankRaid()
+    _G.__threat = {
+        ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+    }
+    _G.__detail = {
+        ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+        ["player:target"] = { true, 3, 100, 100, 5000 },
+    }
+    F.ProtPlateAdded("nameplate1")
+    for _ = 1, 4 do
+        F.ProtEvaluate()
+    end
+end
+
+-- (a) a secret string error is not logged, stored, or allowed to escape.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5000
+local realSecretFn = _G.issecretvalue
+local secretMsg = "secret holder boom"
+_G.issecretvalue = function(v)
+    if realSecretFn(v) then
+        return true
+    end
+    return type(v) == "string" and v == secretMsg
+end
+PP.IsHealer = function()
+    error(secretMsg, 0)
+end
+local secretOk, secretErr = pcall(F.ProtReadPlate, "nameplate1")
+check(secretOk, "secret string holder error does not escape F.ProtReadPlate, got " .. tostring(secretErr))
+check(not logHasText(secretMsg), "secret string holder error is not written to the log")
+check(logHasText("holder read failed (secret error)"), "secret holder error logs the fixed plain message")
+check(tableCount(holderErrTable()) < 1000, "secret holder error is not stored as a throttle-table key")
+check(#_G.__chat == 0, "secret holder error is not printed to chat")
+
+-- Secret object error: tostring and compare would raise if used.
+local secretObj = Secret("holder-error")
+PP.IsHealer = function()
+    error(secretObj)
+end
+local objOk, objErr = pcall(F.ProtReadPlate, "nameplate1")
+check(objOk, "secret object holder error does not escape F.ProtReadPlate, got " .. type(objErr))
+check(tableCount(holderErrTable()) < 1000, "secret object holder error is not stored as a throttle-table key")
+_G.issecretvalue = realSecretFn
+PP.IsHealer = realHealer
+
+-- (b) two different messages at the same time both log.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5100
+PP.IsHealer = function()
+    error("holder error alpha")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+PP.IsHealer = function()
+    error("holder error beta")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("holder error alpha") and logHasText("holder error beta"),
+    "two different holder errors at the same time both log")
+check(holderLogWrites() == 2, "two different holder errors write two log entries, got " .. tostring(holderLogWrites()))
+check(#_G.__chat == 0, "independent holder errors are not printed to chat")
+
+-- (c) secret and plain cached names and realms never appear in the log.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__time = 5200
+_G.__names.raid2 = "CacheNameQ"
+_G.__realms = { raid2 = "CacheRealmQ" }
+PP.IsHealer = function()
+    error("holder cache probe")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("CacheNameQ") and not logHasText("CacheRealmQ"),
+    "plain cached holder name and realm stay out of the log")
+_G.__secretName = { raid2 = true }
+_G.__realms = { raid2 = "SecretRealmQ" }
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("SecretRealmQ"), "realm cached with a secret holder name stays out of the log")
+_G.__secretName = nil
+_G.__names.raid2 = "Borin"
+_G.__realms = { raid2 = Secret("realm") }
+-- Force a fresh holder read path; secret realm must not be logged.
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("Borin"), "plain holder name stays out of the log when the realm is secret")
+_G.__realms = nil
+
+-- (d) many distinct errors keep the throttle table and log writes bounded.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5300
+for i = 1, 30 do
+    local msg = "holder flood " .. tostring(i)
+    PP.IsHealer = function()
+        error(msg)
+    end
+    local floodOk = pcall(F.ProtReadPlate, "nameplate1")
+    check(floodOk, "flood holder error " .. tostring(i) .. " does not escape")
+end
+local floodTable = tableCount(holderErrTable())
+local floodWrites = holderLogWrites()
+check(floodTable <= 16, "holder error throttle table stays at or under 16 entries, got " .. tostring(floodTable))
+check(floodWrites <= 8, "holder error log writes stay at or under 8 in one window, got " .. tostring(floodWrites))
+check(floodWrites >= 2, "the write cap still allows more than one distinct holder error, got " .. tostring(floodWrites))
+check(#_G.__chat == 0, "flood holder errors are not printed to chat")
+PP.IsHealer = realHealer
+_G.__realms = nil
+_G.__secretName = nil
+
 -- An1-n3: secret name locals are documented at the declaration and at ReadUnitName.
 check(holderSrc:find("nameReadName and nameReadRealm may hold secret values", 1, true) ~= nil,
     "declaration comments that nameReadName and nameReadRealm may hold secrets")

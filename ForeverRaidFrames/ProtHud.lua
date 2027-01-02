@@ -1936,7 +1936,12 @@ local function PlateHolderUnit(mob)
 end
 
 local HOLDER_ERR_GAP = 10
+local HOLDER_ERR_CAP = 16
+local HOLDER_ERR_WRITES = 8
+local HOLDER_ERR_SECRET = "holder read failed (secret error)"
 local holderErrAt = {}
+local holderErrWrites = 0
+local holderErrWindowAt = 0
 
 local function ReadHolder(unit)
     local plain = UnitNamePlain(unit)
@@ -1950,25 +1955,109 @@ local function ReadHolder(unit)
     return plain, isHealer, isTank
 end
 
-local function HolderErrorText(err)
-    if type(err) == "string" then
-        return err
+-- issecretvalue runs before Plain, type, tostring, table lookup, or concat.
+-- F.Plain compares with nil first, and a secret compare can raise.
+local function ValueIsSecret(v)
+    local fn = Api("issecretvalue")
+    if fn then
+        local ok, flag = pcall(fn, v)
+        if not ok then
+            return true
+        end
+        local plainFlag, flagTag = Plain(flag)
+        if flagTag == "secret" then
+            return true
+        end
+        if flagTag == "ok" and plainFlag == true then
+            return true
+        end
     end
-    local okText, text = pcall(tostring, err)
-    if okText and type(text) == "string" then
-        return text
+    local okPlain, _, tag = pcall(Plain, v)
+    if not okPlain then
+        return true
+    end
+    return tag == "secret"
+end
+
+local function HolderErrorText(err)
+    if ValueIsSecret(err) then
+        return HOLDER_ERR_SECRET
+    end
+    local okPlain, plain, tag = pcall(Plain, err)
+    if not okPlain or tag == "secret" then
+        return HOLDER_ERR_SECRET
+    end
+    if tag ~= "ok" then
+        return "holder read failed"
+    end
+    local kind = type(plain)
+    if kind == "string" then
+        return plain
+    end
+    -- table, userdata, function, and thread tostring values include addresses.
+    if kind == "table" or kind == "userdata" or kind == "function" or kind == "thread" then
+        return "holder read failed (" .. kind .. ")"
+    end
+    local okText, text = pcall(tostring, plain)
+    if not okText or ValueIsSecret(text) then
+        return HOLDER_ERR_SECRET
+    end
+    local okTextPlain, plainText, textTag = pcall(Plain, text)
+    if not okTextPlain or textTag == "secret" then
+        return HOLDER_ERR_SECRET
+    end
+    if textTag == "ok" and type(plainText) == "string" then
+        return plainText
     end
     return "holder read failed"
 end
 
+local function PruneHolderErrors(now)
+    for msg, at in pairs(holderErrAt) do
+        if type(msg) ~= "string" or type(at) ~= "number" or (now - at) >= HOLDER_ERR_GAP then
+            holderErrAt[msg] = nil
+        end
+    end
+    local n = 0
+    for _ in pairs(holderErrAt) do
+        n = n + 1
+    end
+    while n > HOLDER_ERR_CAP do
+        local oldestMsg, oldestAt = nil, nil
+        for msg, at in pairs(holderErrAt) do
+            if oldestAt == nil or at < oldestAt then
+                oldestMsg, oldestAt = msg, at
+            end
+        end
+        if oldestMsg == nil then
+            break
+        end
+        holderErrAt[oldestMsg] = nil
+        n = n - 1
+    end
+end
+
 local function LogHolderError(err)
     local msg = HolderErrorText(err)
+    if ValueIsSecret(msg) or type(msg) ~= "string" then
+        msg = HOLDER_ERR_SECRET
+    end
     local now = Now()
+    if (now - holderErrWindowAt) >= HOLDER_ERR_GAP then
+        holderErrWindowAt = now
+        holderErrWrites = 0
+    end
+    PruneHolderErrors(now)
     local last = holderErrAt[msg]
     if type(last) == "number" and (now - last) < HOLDER_ERR_GAP then
         return
     end
+    if holderErrWrites >= HOLDER_ERR_WRITES then
+        return
+    end
     holderErrAt[msg] = now
+    PruneHolderErrors(now)
+    holderErrWrites = holderErrWrites + 1
     if type(F.Log) == "function" then
         F.Log("prot", "holder read: " .. msg)
     end
@@ -1985,7 +2074,7 @@ local function PlateHolderInfo(mob)
     local ok, name, healer, tank = pcall(ReadHolder, unit)
     ClearNameRead()
     if not ok then
-        LogHolderError(name)
+        pcall(LogHolderError, name)
         return nil, false, false
     end
     return name, healer, tank

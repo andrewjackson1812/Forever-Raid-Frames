@@ -19,10 +19,11 @@ Updated Jan 2, 2027. Times are 24-hour EST.
 - Claude's A-n1 review of main `27c7041` was Ready, 0 must-fix, 0 minor, 3 nits. This version applies An1-n1, An1-n2, and An1-n3.
 - `PlateHolderInfo` calls a file-level `ReadHolder(unit)` through `pcall(ReadHolder, unit)`. `ClearNameRead()` still runs on both outcomes. The batch flag is still set in one place. The tank key still comes from `UnitKey(unit)`.
 - A Lua error in that holder read still returns no holder for the plate. `F.Log("prot", ...)` records the error message, at most once per 10 seconds per distinct message. Nothing is printed to chat.
+- Review fixes on the same 0.8.2 branch: the pcall error is checked with `issecretvalue` before `Plain`, type, `tostring`, table lookup, concat, or logging. A secret error logs the fixed plain message `holder read failed (secret error)`. Table and userdata errors use a fixed kind label, so tostring addresses do not make every error unique. `holderErrAt` drops entries older than 10 seconds and stays at or under 16 keys. Holder-error log writes stay at or under 8 per 10 second window. Different messages still log independently.
 - Comments at the `nameReadName` / `nameReadRealm` declaration and at `ReadUnitName` say those locals may hold secret values for one `PlateHolderInfo` call only, must never be compared, joined, saved, or read outside `Plain`, and are wiped by `ClearNameRead`.
-- Tests: `lua5.1 tests/prot_hud_080.lua`. The 5346c66 cache regression checks stay. New checks cover the stable `ReadHolder` upvalue, a forced `PP.IsHealer` error, the throttled log, and a fresh `raid1` name after that error.
+- Tests: `lua5.1 tests/prot_hud_080.lua`. The 5346c66 cache regression checks stay. Checks cover the stable `ReadHolder` upvalue, a forced `PP.IsHealer` error, the throttled log, a fresh `raid1` name after that error, secret errors, two messages at once, cached names kept out of the log, and the bounded throttle table.
 - Saved data version stays 9. No new saved keys.
-- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 514 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures; full `tests/` suite 21 files, 0 failures. CPU harness lines match main `27c7041`.
+- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 561 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures. CPU harness lines match main `27c7041`.
 - Addon file hashes are in `SHA256SUMS`.
 
 ## 0.8.1 (Mana consumable reminders)

@@ -7,7 +7,8 @@
   stay the same.
 - If that holder read hits a Lua error, the plate still shows no holder, and
   the error is written to the diagnostic log at most once per 10 seconds per
-  distinct message. Nothing is printed to chat.
+  distinct message. Secret errors use a fixed plain message. The throttle
+  table and the number of log writes stay bounded. Nothing is printed to chat.
 - Comments record that `nameReadName` and `nameReadRealm` may hold secret
   values for one `PlateHolderInfo` call only, must never be compared, joined,
   saved, or read outside `Plain`, and are wiped by `ClearNameRead`.
