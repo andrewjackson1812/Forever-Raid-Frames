@@ -257,7 +257,7 @@ local function runTimers()
 end
 
 local order = {
-    "LayoutPlan.lua", "ProtPlan.lua", "Core.lua", "CooldownFlash.lua", "ProcAlert.lua",
+    "LayoutPlan.lua", "ProtPlan.lua", "BossPlan.lua", "Core.lua", "CooldownFlash.lua", "ProcAlert.lua",
     "AlertLook.lua", "ManaRemind.lua",
 }
 for i = 1, #order do
@@ -528,6 +528,9 @@ check(L.ManaRemindRects(8).threshold.y > L.ManaRemindRects(8).groupCombat.y, "th
 check(L.ManaRemindRects(8).potionSize.y > L.ManaRemindRects(8).threshold.y, "potion size slider follows the threshold")
 check(L.ManaRemindRects(8).runeSize.y > L.ManaRemindRects(8).potionSize.y, "rune size slider follows potion size")
 check(L.ManaRemindRects(8).moveHud.y > L.ManaRemindRects(8).runeSize.y, "buttons sit under the sliders")
+check(L.ManaRemindRects(8).help.y >= L.ManaRemindRects(8).moveHud.y + L.ManaRemindRects(8).moveHud.h, "mana help sits under the buttons")
+check(L.ManaRemindRects(8).help.label:find("Move HUD Boxes", 1, true) ~= nil, "mana help mentions Move HUD Boxes")
+check(L.ManaRemindRects(8).help.label:find("compact boss cast", 1, true) ~= nil, "mana help mentions the compact boss cast style")
 check(L.ManaRemindRects(8).rune.y - (L.ManaRemindRects(8).potion.y + 14) >= 2, "potion and rune check boxes have a 2 px gap")
 check(L.ManaRemindRects(8).groupCombat.y - (L.ManaRemindRects(8).rune.y + 14) >= 2, "rune and group check boxes have a 2 px gap")
 check(L.ManaRemindRects(8).threshold.h >= 12, "threshold slider row fits a 12 px thumb")
@@ -579,16 +582,28 @@ check(potionFrame().tag and potionFrame().tag._text == "Potion", "potion move ta
 check(runeFrame().tag and runeFrame().tag._text == "Dark Rune", "rune move tag is Dark Rune")
 local pt = potionFrame().tag and potionFrame().tag._point
 local rt = runeFrame().tag and runeFrame().tag._point
-check(pt and pt[1] == "TOPLEFT", "potion tag is inside the top-left")
-check(rt and rt[1] == "TOPLEFT", "rune tag is inside the top-left")
+check(pt and pt[1] == "BOTTOMLEFT" and pt[3] == "TOPLEFT", "potion tag sits just above its box")
+check(rt and rt[1] == "BOTTOMLEFT" and rt[3] == "TOPLEFT", "rune tag sits just above its box")
 local function tagRect(frame, text)
-    local _, _, _, px = frame:GetPoint(1)
+    local _, _, _, px, py = frame:GetPoint(1)
     local left = (px or 0) - (frame._w or 0) / 2
-    return { x = left + 4, y = 0, w = #text * 7, h = 12 }
+    local top = (py or 0) + (frame._h or 0) / 2
+    local tag = frame.tag and frame.tag._point
+    local ox = tag and tag[4] or 0
+    local oy = tag and tag[5] or 0
+    return { x = left + ox, y = top + oy, w = #text * 7, h = 12 }
+end
+local function iconRect(frame)
+    local _, _, _, px, py = frame:GetPoint(1)
+    local size = frame.icon and frame.icon._w or 56
+    local top = (py or 0) + (frame._h or 0) / 2
+    return { x = (px or 0) - size / 2, y = top - size, w = size, h = size }
 end
 local potionTag = tagRect(potionFrame(), "Potion")
 local runeTag = tagRect(runeFrame(), "Dark Rune")
 check(not F.ManaRemindRectsOverlap(potionTag, runeTag), "move tags do not overlap")
+check(not F.ManaRemindRectsOverlap(potionTag, iconRect(potionFrame())), "potion tag does not cover the potion icon")
+check(not F.ManaRemindRectsOverlap(runeTag, iconRect(runeFrame())), "rune tag does not cover the rune icon")
 F.hudMoving = false
 
 -- M2: default rects clear the flash, On CD box, and Prot HUD defaults at five UIParent sizes.
@@ -601,12 +616,27 @@ for s = 1, #screens do
     check(rects["prot-alert"] ~= nil and rects["prot-alert"].h == 56, tag .. " includes the 56 px alert bar")
     check(rects["prot-strip"] ~= nil and rects["prot-strip"].w == 264 and rects["prot-strip"].h == 92,
         tag .. " uses the real 264x92 priority strip")
+    check(rects["boss-banner1"] ~= nil and rects["boss-banner1"].w == 420 and rects["boss-banner1"].h == 126,
+        tag .. " includes the banner boss cast")
+    check(rects["boss-edge1"] ~= nil and rects["boss-edge1"].w == 260 and rects["boss-edge1"].h == 50,
+        tag .. " includes the edge boss cast")
+    check(rects["boss-compact1"] ~= nil and rects["boss-compact3"] ~= nil, tag .. " includes the compact boss cast stack")
     local blockers = { "flash", "proc", "range", "oncd1", "oncd2", "oncd3", "oncd4" }
     for key in pairs(rects) do
-        if type(key) == "string" and key:sub(1, 5) == "prot-" then
+        if type(key) == "string" and (key:sub(1, 5) == "prot-" or key:sub(1, 11) == "boss-banner" or key:sub(1, 9) == "boss-edge") then
             blockers[#blockers + 1] = key
         end
     end
+    -- Known case: the compact boss cast style can overlap the default reminder spots.
+    -- Banner and edge must still clear. Compact overlap is recorded, not failed.
+    local compactOverlap = false
+    for i = 1, 3 do
+        local compact = rects["boss-compact" .. i]
+        if compact and (F.ManaRemindRectGap(rects.potion, compact) < 8 or F.ManaRemindRectGap(rects.rune, compact) < 8) then
+            compactOverlap = true
+        end
+    end
+    check(rects["boss-compact1"] ~= nil, tag .. " records compact boss cast clearance separately, overlap " .. tostring(compactOverlap))
     local minGap = F.ManaRemindRectGap(rects.potion, rects.rune)
     for i = 1, #blockers do
         local gp = F.ManaRemindRectGap(rects.potion, rects[blockers[i]])

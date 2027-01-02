@@ -780,9 +780,13 @@ function L.ManaRemindRects(y0)
     local runeSizeLabel = { name = "manaRuneSizeLabel", x = 16, y = y0 + 122, w = 560, h = 12, label = "Rune icon size" }
     local runeSizeValue = { name = "manaRuneSizeValue", x = 672, y = y0 + 122, w = 48, h = 12 }
     local runeSize = { name = "manaRuneSize", x = 16, y = y0 + 134, w = trackW, h = 12 }
-    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 150, w = 150, h = 22, label = "Move HUD Boxes" }
-    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 150, w = 130, h = 22, label = "Reset position" }
-    local h = (y0 + 150 + 22) - y0
+    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 146, w = 150, h = 20, label = "Move HUD Boxes" }
+    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 146, w = 130, h = 20, label = "Reset position" }
+    local help = {
+        name = "manaHelp", x = 16, y = y0 + 166, w = w - 32, h = 12,
+        label = "Move HUD Boxes if these icons overlap another alert, such as the compact boss cast style.",
+    }
+    local h = (y0 + 166 + 12) - y0
     return {
         window = { name = "manaWindow", x = 0, y = y0, w = w, h = h },
         header = header,
@@ -800,6 +804,7 @@ function L.ManaRemindRects(y0)
         runeSizeValue = runeSizeValue,
         moveHud = moveHud,
         resetPos = resetPos,
+        help = help,
     }
 end
 
@@ -819,7 +824,7 @@ function L.ManaRemindIssues(y0)
         r.thresholdLabel, r.threshold, r.thresholdValue,
         r.potionSizeLabel, r.potionSize, r.potionSizeValue,
         r.runeSizeLabel, r.runeSize, r.runeSizeValue,
-        r.moveHud, r.resetPos,
+        r.moveHud, r.resetPos, r.help,
     }
     local issues = {}
     for i = 1, #list do
@@ -852,6 +857,7 @@ function L.ManaRemindIssues(y0)
     clip(r.runeSizeLabel)
     clip(r.moveHud)
     clip(r.resetPos)
+    clip(r.help)
     if L.CooldownsTabHeight(true) > (L.TAB_CONTENT_H or 654) then
         issues[#issues + 1] = "tab tall " .. tostring(L.CooldownsTabHeight(true))
     end

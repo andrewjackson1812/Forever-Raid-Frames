@@ -718,7 +718,7 @@ local function EnsureFrame(def)
     frame._labelText = def.name
     local tag = frame:CreateFontString(nil, "OVERLAY")
     tag:SetFontObject(_G.GameFontHighlightSmall or _G.GameFontNormal)
-    tag:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
+    tag:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
     tag:SetText(def.short)
     tag:Hide()
     frame.tag = tag
@@ -1347,6 +1347,16 @@ function F.BuildManaRemindTab(parent)
     tabUI.resetPos = MakeChip(parent, "ForeverRaidFramesManaResetPos", r.resetPos, r.resetPos.label, function()
         F.ResetManaRemindPositions()
     end)
+    local help = parent:CreateFontString(nil, "OVERLAY")
+    help:SetFontObject(_G.GameFontDisableSmall or _G.GameFontHighlightSmall or _G.GameFontNormal)
+    help:SetJustifyH("LEFT")
+    help:SetPoint("TOPLEFT", parent, "TOPLEFT", r.help.x, -r.help.y)
+    help:SetSize(r.help.w, r.help.h)
+    if help.SetWordWrap then
+        help:SetWordWrap(false)
+    end
+    help:SetText(r.help.label)
+    tabUI.help = help
     tabUI.built = true
     F.manaRemindTab = tabUI
     F.RefreshManaRemindTab()
@@ -1396,6 +1406,25 @@ function F.ManaRemindDefaultRects(screenW, screenH)
                 local left = pos.fx * screenW - screenW / 2
                 local top = pos.fy * screenH - screenH / 2
                 rects["prot-" .. key] = { name = "prot-" .. key, x = left, y = top - sz[2], w = sz[1], h = sz[2] }
+            end
+        end
+    end
+    -- Boss cast alerts: banner, compact and edge. Slot 1 is the saved center;
+    -- later slots stack from BP.SlotCenters. Centers are pixels from the bottom left.
+    local BP = _G.ForeverRaidFrames_BossPlan
+    if BP and BP.STYLES and BP.SlotCenters and BP.DEFAULT_POS and BP.Size then
+        for s = 1, #BP.STYLES do
+            local style = BP.STYLES[s]
+            local pos = BP.DEFAULT_POS[style]
+            if pos then
+                local w, h = BP.Size(style, 1)
+                local centers = BP.SlotCenters(style, 1, pos.fx, pos.fy, screenW, screenH)
+                for i = 1, #centers do
+                    local cx = centers[i].x - screenW / 2
+                    local cy = centers[i].y - screenH / 2
+                    local name = "boss-" .. style .. i
+                    rects[name] = centerRect(name, cx, cy, w, h)
+                end
             end
         end
     end
