@@ -1345,7 +1345,7 @@ function F.ManaRemindDefaultRects(screenW, screenH)
     local PP = _G.ForeverRaidFrames_ProtPlan
     local sizes = {
         strip = { 280, 88 }, buffs = { 320, 36 }, holyshield = { 150, 78 },
-        defensives = { 420, 56 }, threat = { 360, 52 }, alert = { 420, 48 },
+        defensives = { 420, 56 }, threat = { 360, 52 }, alert = { 420, 56 },
         mana = { 320, 36 }, tot = { 220, 36 }, prepull = { 240, 200 },
         summary = { 520, 32 },
     }
