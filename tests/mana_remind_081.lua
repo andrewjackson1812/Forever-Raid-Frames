@@ -239,11 +239,22 @@ end
 function _G.GetCursorPosition()
     return _G.__cursor or 100, 100
 end
+local timerQueue = {}
 _G.C_Timer = {
-    After = function()
+    After = function(_, fn)
         -- Tests advance time and call refresh; do not run the callback immediately.
+        if type(fn) == "function" then
+            timerQueue[#timerQueue + 1] = fn
+        end
     end,
 }
+local function runTimers()
+    local pending = timerQueue
+    timerQueue = {}
+    for i = 1, #pending do
+        pending[i]()
+    end
+end
 
 local order = {
     "LayoutPlan.lua", "ProtPlan.lua", "Core.lua", "CooldownFlash.lua", "ProcAlert.lua",
@@ -348,8 +359,8 @@ check(F.hudMoving ~= true, "first show is not during Move HUD Boxes")
 F.ManaRemindRefresh()
 check(potionFrame() and potionFrame():IsShown(), "potion shows at 74% in combat in a group")
 check(runeFrame() and runeFrame():IsShown(), "rune shows at 74% in combat in a group")
-assertPlaced(potionFrame(), 56, 310, -40, "first combat potion")
-assertPlaced(runeFrame(), 56, 390, -40, "first combat rune")
+assertPlaced(potionFrame(), 56, 320, 140, "first combat potion")
+assertPlaced(runeFrame(), 56, 400, 140, "first combat rune")
 check(potionFrame().icon and potionFrame().icon._texture == 134831, "potion texture comes from the item icon")
 check(runeFrame().icon and runeFrame().icon._texture == 136150, "rune texture comes from the item icon")
 check(potionFrame().glow ~= nil, "potion uses the gold glow texture")
@@ -358,15 +369,15 @@ check(potionFrame()._mouse ~= true, "live potion icon is visual only")
 -- Leaving combat keeps the same anchor and size.
 _G.__lock = false
 F.ManaRemindRefresh()
-assertPlaced(potionFrame(), 56, 310, -40, "after combat potion")
-assertPlaced(runeFrame(), 56, 390, -40, "after combat rune")
+assertPlaced(potionFrame(), 56, 320, 140, "after combat potion")
+assertPlaced(runeFrame(), 56, 400, 140, "after combat rune")
 
 -- A second combat still shows the same anchored, sized icons.
 readyState()
 F.ManaRemindRefresh()
 check(potionFrame():IsShown() and runeFrame():IsShown(), "second combat shows both reminders")
-assertPlaced(potionFrame(), 56, 310, -40, "second combat potion")
-assertPlaced(runeFrame(), 56, 390, -40, "second combat rune")
+assertPlaced(potionFrame(), 56, 320, 140, "second combat potion")
+assertPlaced(runeFrame(), 56, 400, 140, "second combat rune")
 
 -- Thresholds 79 / 80 / 81.
 _G.__mana = 7900
@@ -476,8 +487,8 @@ check(potionFrame()._w == 86, "potion size stays 70 after combat")
 
 F.ResetManaRemindPositions()
 m = F.ManaRemindDB()
-check(m.potionPos.x == 310 and m.potionPos.y == -40, "reset restores the default potion place")
-check(m.runePos.x == 390 and m.runePos.y == -40, "reset restores the default rune place")
+check(m.potionPos.x == 320 and m.potionPos.y == 140, "reset restores the default potion place")
+check(m.runePos.x == 400 and m.runePos.y == 140, "reset restores the default rune place")
 
 -- Events: idle out of combat, live events only in group combat.
 local ev = F.manaRemindEventFrame
@@ -517,6 +528,47 @@ check(L.ManaRemindRects(8).threshold.y > L.ManaRemindRects(8).groupCombat.y, "th
 check(L.ManaRemindRects(8).potionSize.y > L.ManaRemindRects(8).threshold.y, "potion size slider follows the threshold")
 check(L.ManaRemindRects(8).runeSize.y > L.ManaRemindRects(8).potionSize.y, "rune size slider follows potion size")
 check(L.ManaRemindRects(8).moveHud.y > L.ManaRemindRects(8).runeSize.y, "buttons sit under the sliders")
+check(L.ManaRemindRects(8).rune.y - (L.ManaRemindRects(8).potion.y + 14) >= 2, "potion and rune check boxes have a 2 px gap")
+check(L.ManaRemindRects(8).groupCombat.y - (L.ManaRemindRects(8).rune.y + 14) >= 2, "rune and group check boxes have a 2 px gap")
+check(L.ManaRemindRects(8).threshold.h >= 12, "threshold slider row fits a 12 px thumb")
+check(L.ManaRemindRects(8).potionSize.h >= 12, "potion size slider row fits a 12 px thumb")
+check(L.ManaRemindRects(8).runeSize.h >= 12, "rune size slider row fits a 12 px thumb")
+check(L.ManaRemindRects(8).threshold.y >= L.ManaRemindRects(8).thresholdLabel.y + L.ManaRemindRects(8).thresholdLabel.h,
+    "threshold thumb row stays below its label")
+local cardParent = _G.CreateFrame("Frame", "ForeverRaidFramesManaCardParent", _G.UIParent)
+F.BuildManaRemindTab(cardParent)
+local card = F.manaRemindTab
+check(card and card.potion and card.potion.box and card.potion.box._h == 14, "potion check box is 14 px")
+check(card and card.rune and card.rune.box and card.rune.box._h == 14, "rune check box is 14 px")
+check(card and card.threshold and card.threshold.thumb and card.threshold.thumb._h == 12, "threshold thumb is 12 px")
+check(card.threshold.thumb._h <= card.threshold._h, "threshold thumb stays inside its slider row")
+check(card.potionSize.thumb._h <= card.potionSize._h, "potion size thumb stays inside its slider row")
+check(card.runeSize.thumb._h <= card.runeSize._h, "rune size thumb stays inside its slider row")
+local cardNames = {
+    "ForeverRaidFramesManaPotionOn", "ForeverRaidFramesManaRuneOn", "ForeverRaidFramesManaGroupCombat",
+    "ForeverRaidFramesManaThreshold", "ForeverRaidFramesManaPotionSize", "ForeverRaidFramesManaRuneSize",
+    "ForeverRaidFramesManaMoveHud", "ForeverRaidFramesManaResetPos",
+}
+local function widgetRect(frame)
+    if not frame or not frame._point then
+        return nil
+    end
+    return { x = frame._point[4] or 0, y = -(frame._point[5] or 0), w = frame._w or 0, h = frame._h or 0, name = frame._name }
+end
+local cardRects = {}
+for i = 1, #cardNames do
+    cardRects[i] = widgetRect(_G[cardNames[i]])
+    check(cardRects[i] ~= nil, cardNames[i] .. " has a rect")
+end
+local cardOverlaps = 0
+for i = 1, #cardRects do
+    for j = i + 1, #cardRects do
+        if cardRects[i] and cardRects[j] and F.ManaRemindRectsOverlap(cardRects[i], cardRects[j]) then
+            cardOverlaps = cardOverlaps + 1
+        end
+    end
+end
+check(cardOverlaps == 0, "Cooldowns mana card widgets do not overlap, overlaps " .. tostring(cardOverlaps))
 
 -- M1: move tags sit inside each box and do not overlap.
 readyState()
@@ -539,19 +591,31 @@ local runeTag = tagRect(runeFrame(), "Dark Rune")
 check(not F.ManaRemindRectsOverlap(potionTag, runeTag), "move tags do not overlap")
 F.hudMoving = false
 
--- M2: default rects clear the flash, On CD box, and Prot HUD defaults.
-local rects = F.ManaRemindDefaultRects(1920, 1080)
-local blockers = { "flash", "proc", "range", "oncd1", "oncd2", "oncd3", "oncd4" }
-for key in pairs(rects) do
-    if type(key) == "string" and key:sub(1, 5) == "prot-" then
-        blockers[#blockers + 1] = key
+-- M2: default rects clear the flash, On CD box, and Prot HUD defaults at five UIParent sizes.
+local screens = { { 1920, 1080 }, { 1366, 768 }, { 1229, 768 }, { 1024, 768 }, { 2133, 1200 } }
+for s = 1, #screens do
+    local sw, sh = screens[s][1], screens[s][2]
+    local rects = F.ManaRemindDefaultRects(sw, sh)
+    local tag = sw .. "x" .. sh
+    check(rects["prot-prepull"] ~= nil, tag .. " includes the pre-pull checklist")
+    check(rects["prot-alert"] ~= nil and rects["prot-alert"].h == 56, tag .. " includes the 56 px alert bar")
+    local blockers = { "flash", "proc", "range", "oncd1", "oncd2", "oncd3", "oncd4" }
+    for key in pairs(rects) do
+        if type(key) == "string" and key:sub(1, 5) == "prot-" then
+            blockers[#blockers + 1] = key
+        end
     end
+    local minGap = F.ManaRemindRectGap(rects.potion, rects.rune)
+    for i = 1, #blockers do
+        local gp = F.ManaRemindRectGap(rects.potion, rects[blockers[i]])
+        local gr = F.ManaRemindRectGap(rects.rune, rects[blockers[i]])
+        check(gp >= 8, tag .. " default potion clears " .. blockers[i] .. " by " .. string.format("%.1f", gp))
+        check(gr >= 8, tag .. " default rune clears " .. blockers[i] .. " by " .. string.format("%.1f", gr))
+        if gp < minGap then minGap = gp end
+        if gr < minGap then minGap = gr end
+    end
+    check(minGap >= 8, tag .. " minimum default margin is at least 8, got " .. string.format("%.1f", minGap))
 end
-for i = 1, #blockers do
-    check(not F.ManaRemindRectsOverlap(rects.potion, rects[blockers[i]]), "default potion clears " .. blockers[i])
-    check(not F.ManaRemindRectsOverlap(rects.rune, rects[blockers[i]]), "default rune clears " .. blockers[i])
-end
-check(not F.ManaRemindRectsOverlap(rects.potion, rects.rune), "default potion and rune do not overlap")
 
 -- m1: no idle refresh out of combat or solo, no events without mana, no OnUpdate while cooling after combat.
 _G.__lock = false
@@ -629,6 +693,27 @@ if grip and grip._scripts.OnMouseUp then
     grip._scripts.OnMouseUp(grip)
 end
 F.hudMoving = false
+
+-- m9: PLAYER_REGEN_DISABLED can arrive before UnitAffectingCombat is true.
+F.SetManaRemind("potion", true)
+F.SetManaRemind("rune", true)
+readyState()
+_G.__lock = false
+_G.__group = true
+F.ApplyManaRemindEvents()
+check(potionFrame() == nil or not potionFrame():IsShown(), "reminders stay hidden before combat")
+check(ev._events.BAG_UPDATE_COOLDOWN == nil, "live bag events stay off before combat")
+local regen = ev:GetScript("OnEvent")
+regen(ev, "PLAYER_REGEN_DISABLED")
+check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "PLAYER_REGEN_DISABLED registers live bag events before combat reads true")
+check(ev._events.UNIT_POWER_FREQUENT ~= nil, "PLAYER_REGEN_DISABLED registers mana events before combat reads true")
+check(potionFrame() and potionFrame():IsShown(), "potion shows when combat starts before UnitAffectingCombat")
+check(runeFrame() and runeFrame():IsShown(), "rune shows when combat starts before UnitAffectingCombat")
+_G.__time = 1000.1
+_G.__lock = true
+runTimers()
+check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "live events stay registered after combat reads true")
+check(potionFrame():IsShown() and runeFrame():IsShown(), "icons stay shown after UnitAffectingCombat turns true")
 
 -- Both reminders off unregisters events.
 F.SetManaRemind("potion", false)

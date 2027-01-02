@@ -31,8 +31,8 @@ local ITEMS = {
         frameName = "ForeverRaidFramesManaPotion",
         sizeKey = "potionSize",
         onKey = "potion",
-        defaultX = 310,
-        defaultY = -40,
+        defaultX = 320,
+        defaultY = 140,
     },
     {
         key = "rune",
@@ -42,8 +42,8 @@ local ITEMS = {
         frameName = "ForeverRaidFramesManaRune",
         sizeKey = "runeSize",
         onKey = "rune",
-        defaultX = 390,
-        defaultY = -40,
+        defaultX = 400,
+        defaultY = 140,
     },
 }
 
@@ -59,6 +59,7 @@ local requestedIcon = {}
 local sizingKey = nil
 local sizingStart = nil
 local LiveTracking
+local combatEdge = false
 local normalizeCount = 0
 local refreshCount = 0
 F.manaRemindNormalizeCount = 0
@@ -385,7 +386,7 @@ function F.ManaRemindShouldShow(key)
         return false, "off"
     end
     if m.groupCombat == true then
-        if not InCombat() then
+        if not InCombat() and not combatEdge then
             return false, "ooc"
         end
         if not InGroup() then
@@ -961,7 +962,7 @@ function LiveTracking()
     end
     local m = F.ManaRemindDB()
     if m and m.groupCombat == true then
-        return InCombat() and InGroup()
+        return (InCombat() or combatEdge) and InGroup()
     end
     return true
 end
@@ -1032,7 +1033,12 @@ local function NeedEvents()
     return false
 end
 
-function F.ApplyManaRemindEvents()
+function F.ApplyManaRemindEvents(assumeCombat)
+    if assumeCombat == true then
+        combatEdge = true
+    elseif InCombat() then
+        combatEdge = false
+    end
     if NeedEvents() then
         SyncEvents()
         F.ManaRemindRefresh()
@@ -1062,13 +1068,23 @@ function F.ManaRemindStart()
             end
             if event == "PLAYER_REGEN_DISABLED" then
                 ClearAllMoveState()
+                -- PLAYER_REGEN_DISABLED can fire before UnitAffectingCombat is true.
+                F.ApplyManaRemindEvents(true)
+                local timer = _G.C_Timer
+                if timer and type(timer.After) == "function" then
+                    timer.After(0, function()
+                        F.ApplyManaRemindEvents()
+                    end)
+                end
+                return
             end
             if event == "PLAYER_REGEN_ENABLED" then
                 ClearAllMoveState()
+                combatEdge = false
                 cdWaitUntil.potion = nil
                 cdWaitUntil.rune = nil
             end
-            if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED"
+            if event == "PLAYER_REGEN_ENABLED"
                 or event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
                 F.ApplyManaRemindEvents()
                 return
@@ -1131,7 +1147,8 @@ local function MakeCheck(parent, name, rect, label, onClick)
     btn:SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y)
     btn:SetSize(rect.w, rect.h)
     local box = btn:CreateTexture(nil, "ARTWORK")
-    box:SetSize(16, 16)
+    box:SetSize(14, 14)
+    btn.box = box
     box:SetPoint("LEFT", btn, "LEFT", 0, 0)
     box:SetColorTexture(0.18, 0.20, 0.24, 1)
     local check = btn:CreateFontString(nil, "OVERLAY")
@@ -1188,8 +1205,9 @@ local function MakeSlider(parent, name, rect, lo, hi, step, onChange)
     track:SetHeight(6)
     track:SetColorTexture(0.22, 0.22, 0.26, 1)
     local thumb = s:CreateTexture(nil, "OVERLAY")
-    thumb:SetSize(10, 16)
+    thumb:SetSize(10, 12)
     thumb:SetColorTexture(0.94, 0.86, 0.58, 1)
+    s.thumb = thumb
     if s.SetThumbTexture then
         s:SetThumbTexture(thumb)
     end
@@ -1330,12 +1348,13 @@ function F.ManaRemindDefaultRects(screenW, screenH)
     local function centerRect(name, x, y, w, h)
         return { name = name, x = x - w / 2, y = y - h / 2, w = w, h = h }
     end
+    local potionDef, runeDef = ITEMS[1], ITEMS[2]
     local rects = {
-        potion = centerRect("potion", 310, -40, fw, fh),
-        rune = centerRect("rune", 390, -40, fw, fh),
+        potion = centerRect("potion", potionDef.defaultX, potionDef.defaultY, fw, fh),
+        rune = centerRect("rune", runeDef.defaultX, runeDef.defaultY, fw, fh),
         flash = centerRect("flash", 0, 140, 220, 96),
         proc = centerRect("proc", 0, 250, 240, 84),
-        range = centerRect("range", 0, 160, 220, 48),
+        range = centerRect("range", 0, 160, 220, 58),
     }
     for n = 1, 4 do
         local ow = (n - 1) * 56 + 48
@@ -1369,6 +1388,27 @@ function F.ManaRemindRectsOverlap(a, b)
     end
     return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
         or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
+end
+
+-- Gap between two rects. Negative means they overlap.
+function F.ManaRemindRectGap(a, b)
+    if not a or not b then
+        return 0
+    end
+    local dx = math.max(0, math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)))
+    local dy = math.max(0, math.max(a.y - (b.y + b.h), b.y - (a.y + a.h)))
+    if dx == 0 and dy == 0 then
+        local ox = math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x)
+        local oy = math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y)
+        return -math.min(ox, oy)
+    end
+    if dx == 0 then
+        return dy
+    end
+    if dy == 0 then
+        return dx
+    end
+    return math.sqrt(dx * dx + dy * dy)
 end
 
 -- Wrap the shared out-of-combat box refresh so reminder placeholders follow it.

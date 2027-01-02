@@ -768,21 +768,21 @@ function L.ManaRemindRects(y0)
     local w = L.TAB_CONTENT_W or 736
     local header = { name = "manaHeader", x = 16, y = y0, w = w - 32, h = 14, label = "Mana Consumable Reminders" }
     local potion = { name = "manaPotion", x = 16, y = y0 + 16, w = 420, h = 16, label = "Major Mana Potion reminder" }
-    local rune = { name = "manaRune", x = 16, y = y0 + 32, w = 420, h = 16, label = "Dark Rune reminder" }
-    local groupCombat = { name = "manaGroupCombat", x = 16, y = y0 + 48, w = 420, h = 16, label = "Only in combat in a party or raid" }
+    local rune = { name = "manaRune", x = 16, y = y0 + 34, w = 420, h = 16, label = "Dark Rune reminder" }
+    local groupCombat = { name = "manaGroupCombat", x = 16, y = y0 + 52, w = 420, h = 16, label = "Only in combat in a party or raid" }
     local trackW = w - 32
-    local thresholdLabel = { name = "manaThresholdLabel", x = 16, y = y0 + 66, w = 560, h = 12, label = "Show when mana is at or below" }
-    local thresholdValue = { name = "manaThresholdValue", x = 672, y = y0 + 66, w = 48, h = 12 }
-    local threshold = { name = "manaThreshold", x = 16, y = y0 + 78, w = trackW, h = 12 }
-    local potionSizeLabel = { name = "manaPotionSizeLabel", x = 16, y = y0 + 92, w = 560, h = 12, label = "Potion icon size" }
-    local potionSizeValue = { name = "manaPotionSizeValue", x = 672, y = y0 + 92, w = 48, h = 12 }
-    local potionSize = { name = "manaPotionSize", x = 16, y = y0 + 104, w = trackW, h = 12 }
-    local runeSizeLabel = { name = "manaRuneSizeLabel", x = 16, y = y0 + 118, w = 560, h = 12, label = "Rune icon size" }
-    local runeSizeValue = { name = "manaRuneSizeValue", x = 672, y = y0 + 118, w = 48, h = 12 }
-    local runeSize = { name = "manaRuneSize", x = 16, y = y0 + 130, w = trackW, h = 12 }
-    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 146, w = 150, h = 22, label = "Move HUD Boxes" }
-    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 146, w = 130, h = 22, label = "Reset position" }
-    local h = (y0 + 146 + 22) - y0
+    local thresholdLabel = { name = "manaThresholdLabel", x = 16, y = y0 + 70, w = 560, h = 12, label = "Show when mana is at or below" }
+    local thresholdValue = { name = "manaThresholdValue", x = 672, y = y0 + 70, w = 48, h = 12 }
+    local threshold = { name = "manaThreshold", x = 16, y = y0 + 82, w = trackW, h = 12 }
+    local potionSizeLabel = { name = "manaPotionSizeLabel", x = 16, y = y0 + 96, w = 560, h = 12, label = "Potion icon size" }
+    local potionSizeValue = { name = "manaPotionSizeValue", x = 672, y = y0 + 96, w = 48, h = 12 }
+    local potionSize = { name = "manaPotionSize", x = 16, y = y0 + 108, w = trackW, h = 12 }
+    local runeSizeLabel = { name = "manaRuneSizeLabel", x = 16, y = y0 + 122, w = 560, h = 12, label = "Rune icon size" }
+    local runeSizeValue = { name = "manaRuneSizeValue", x = 672, y = y0 + 122, w = 48, h = 12 }
+    local runeSize = { name = "manaRuneSize", x = 16, y = y0 + 134, w = trackW, h = 12 }
+    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 150, w = 150, h = 22, label = "Move HUD Boxes" }
+    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 150, w = 130, h = 22, label = "Reset position" }
+    local h = (y0 + 150 + 22) - y0
     return {
         window = { name = "manaWindow", x = 0, y = y0, w = w, h = h },
         header = header,
