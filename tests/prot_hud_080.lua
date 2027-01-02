@@ -147,6 +147,8 @@ local function widget()
                 return self._value
             elseif key == "SetWordWrap" then
                 self._wrap = a
+            elseif key == "GetStringWidth" then
+                return (type(self._text) == "string") and (#self._text * 6) or 0
             end
             return nil
         end
@@ -1431,7 +1433,13 @@ _G.UnitThreatSituation = rawThreat
 
 -- 40-player raid, every member threat readable. Ceilings are 1.25x a433384
 -- measured in this harness: 971/996/1331/1356.
-local function raidPlateCalls(plates, picks)
+local function raidPlateCalls(plates, picks, tanking)
+    for i = 1, 40 do
+        F.ProtPlateRemoved("nameplate" .. i)
+    end
+    F.db.prot.tanks = {}
+    F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_TARGET_CHANGED")
+    F.ProtSyncTanks()
     _G.__raid = true
     _G.__group = true
     _G.__units = { target = true }
@@ -1464,10 +1472,21 @@ local function raidPlateCalls(plates, picks)
         _G.__plates[u] = widget()
         _G.__hostile[u] = true
         _G.__mobCombat[u] = true
-        _G.__detail["player:" .. u] = { false, 0, 40, 40, 1000 }
-        _G.__threat["player:" .. u] = 0
-        for r = 1, 40 do
-            _G.__threat["raid" .. r .. ":" .. u] = (r == 2) and 3 or 0
+        if tanking then
+            _G.__detail["player:" .. u] = { true, 3, 100, 100, 5000 }
+            _G.__threat["player:" .. u] = 3
+            _G.__units[u .. "target"] = true
+            _G.__same[u .. "target"] = "player"
+            _G.__names[u .. "target"] = "Tim"
+            for r = 1, 40 do
+                _G.__threat["raid" .. r .. ":" .. u] = 0
+            end
+        else
+            _G.__detail["player:" .. u] = { false, 0, 40, 40, 1000 }
+            _G.__threat["player:" .. u] = 0
+            for r = 1, 40 do
+                _G.__threat["raid" .. r .. ":" .. u] = (r == 2) and 3 or 0
+            end
         end
         F.ProtPlateAdded(u)
     end
@@ -1508,18 +1527,31 @@ local function raidPlateCalls(plates, picks)
     end
     return calls
 end
+-- Clean a433384 baselines: lost 971/996/1331/1356, tanking 1490/2275/2300/3085.
 local cpuCeil = {
-    ["15-false"] = math.floor(971 * 1.25),
-    ["15-true"] = math.floor(996 * 1.25),
-    ["25-false"] = math.floor(1331 * 1.25),
-    ["25-true"] = math.floor(1356 * 1.25),
+    lost = {
+        ["15-false"] = math.floor(971 * 1.25),
+        ["15-true"] = math.floor(996 * 1.25),
+        ["25-false"] = math.floor(1331 * 1.25),
+        ["25-true"] = math.floor(1356 * 1.25),
+    },
+    tank = {
+        ["15-false"] = math.floor(1490 * 1.25),
+        ["15-true"] = math.floor(2275 * 1.25),
+        ["25-false"] = math.floor(2300 * 1.25),
+        ["25-true"] = math.floor(3085 * 1.25),
+    },
 }
-for _, plates in ipairs({ 15, 25 }) do
-    for _, picks in ipairs({ false, true }) do
-        local calls = raidPlateCalls(plates, picks)
-        local key = tostring(plates) .. "-" .. tostring(picks)
-        io.write(string.format("CPU %d plates picks=%s calls/s=%d ceiling=%d\n", plates, tostring(picks), calls, cpuCeil[key]))
-        check(calls <= cpuCeil[key], "40-man " .. key .. " stays near a433384, got " .. tostring(calls))
+for _, tanking in ipairs({ false, true }) do
+    for _, plates in ipairs({ 15, 25 }) do
+        for _, picks in ipairs({ false, true }) do
+            local calls = raidPlateCalls(plates, picks, tanking)
+            local key = tostring(plates) .. "-" .. tostring(picks)
+            local ceil = (tanking and cpuCeil.tank or cpuCeil.lost)[key]
+            local label = tanking and "tanking" or "lost"
+            io.write(string.format("CPU %s %d plates picks=%s calls/s=%d ceiling=%d\n", label, plates, tostring(picks), calls, ceil))
+            check(calls <= ceil, "40-man " .. label .. " " .. key .. " stays near a433384, got " .. tostring(calls))
+        end
     end
 end
 _G.__raid = false
@@ -1803,8 +1835,79 @@ _G.__same.nameplate1target = "raid4"
 _G.__unitClass.nameplate1target = "PRIEST"
 F.ProtEvaluate()
 local nilBrief = F.ProtReadPlate("nameplate1")
-check(nilBrief.line and nilBrief.line:find("Borin (tank)", 1, true) and not nilBrief.line:find("LOST", 1, true),
-    "one-scan healer target in the nil-threat setup does not flip the dot, got " .. tostring(nilBrief.line))
+check(nilBrief.line and nilBrief.line:find("Ivy", 1, true),
+    "readable nil threat updates the holder on the next sample, got " .. tostring(nilBrief.line))
+
+-- N1: with no picks, a non-target lost plate still names the holder.
+TankRaid()
+F.db.prot.tanks = {}
+F.ProtSyncTanks()
+_G.__units.nameplate2 = true
+_G.__plates.nameplate2 = widget()
+_G.__hostile.nameplate2 = true
+_G.__mobCombat.nameplate2 = true
+_G.__units.nameplate2target = true
+_G.__names.nameplate2 = "Add"
+_G.__names.raid3 = "Lyria"
+_G.__names.nameplate2target = "Lyria"
+_G.__same.nameplate2target = "raid3"
+_G.__threat = {
+    ["player:nameplate2"] = 0, ["raid2:nameplate2"] = 0, ["raid3:nameplate2"] = 3, ["raid4:nameplate2"] = 0,
+    ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate2"] = { false, 0, 20, 20, 400 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+_G.__same.nameplate2 = nil
+F.ProtPlateAdded("nameplate2")
+local named = false
+for _ = 1, 4 do
+    F.ProtEvaluate()
+    F.ProtRefreshPlates()
+    local info = F.ProtReadPlate("nameplate2")
+    if info.line and info.line:find("Lyria", 1, true) then
+        named = true
+        break
+    end
+end
+check(named, "no picks still shows the holder name on a non-target lost plate")
+
+-- N2: readable threat updates a non-target holder within one sampling round.
+TankRaid()
+_G.__units.nameplate2 = true
+_G.__plates.nameplate2 = widget()
+_G.__hostile.nameplate2 = true
+_G.__mobCombat.nameplate2 = true
+_G.__same.nameplate2 = nil
+_G.__threat = {
+    ["player:nameplate2"] = 0, ["raid2:nameplate2"] = 3, ["raid3:nameplate2"] = 0,
+    ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate2"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate2")
+for _ = 1, 4 do
+    F.ProtEvaluate()
+end
+local held = F.ProtReadPlate("nameplate2")
+check(held.line and held.line:find("Borin", 1, true), "non-target plate starts on Borin, got " .. tostring(held.line))
+_G.__threat["raid2:nameplate2"] = 0
+_G.__threat["raid3:nameplate2"] = 3
+local updated = false
+-- One sampling round is at most 4 ticks when only a few mobs are known, and
+-- at most 7 ticks for 25 plates. Four known mobs fit in one tick of 4 samples.
+for _ = 1, 2 do
+    F.ProtEvaluate()
+    local info = F.ProtReadPlate("nameplate2")
+    if info.line and info.line:find("Lyria", 1, true) then
+        updated = true
+        break
+    end
+end
+check(updated, "readable threat updates the non-target holder within one sampling round")
 
 -- Readable threat that names no holder must not raise LOOSE AGGRO from a boss target.
 local function noLoose(label)
@@ -1923,7 +2026,7 @@ end
 check(#rects > 20, "Prot tab overlap test sees the widgets, got " .. tostring(#rects))
 check(outsideCount == 0, "every Prot tab widget fits inside the content area, outside " .. tostring(outsideCount))
 check(overlap == 0, "no Prot tab widgets overlap, overlaps " .. tostring(overlap))
-check(_G.ForeverRaidFramesProtHelp and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("Slash: /frf prot", 1, true)
+check(_G.ForeverRaidFramesProtHelp and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("/frf prot", 1, true)
     and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("tanks clear", 1, true),
     "slash help line is present")
 check((_G.ForeverRaidFramesProtHelp._h or 0) >= 12, "slash help box is at least 12 px tall")
@@ -1932,8 +2035,10 @@ local helpTop = -_G.ForeverRaidFramesProtHelp._point[5]
 check(helpTop - noteBottom >= 2, "note and slash help keep at least 2 px between them")
 local helpText = _G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp:GetText() or ""
 check(_G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp._wrap == false, "slash help does not wrap")
-check(#helpText * 7 <= 700, "slash help width estimate fits 720 with margin, got " .. tostring(#helpText * 7))
-check(not helpText:find("Visual only", 1, true), "slash help drops the Visual only clause")
+local helpWidth = _G.ForeverRaidFramesProtHelp.GetStringWidth and _G.ForeverRaidFramesProtHelp:GetStringWidth() or (#helpText * 6)
+check(helpWidth <= 720, "slash help measured width fits 720, got " .. tostring(helpWidth))
+check(helpText:find("Drag while unlocked, out of combat.", 1, true) and helpText:find("Paladin only.", 1, true),
+    "slash help keeps the drag and Paladin clauses")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")

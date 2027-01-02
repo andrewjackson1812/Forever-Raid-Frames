@@ -690,9 +690,13 @@ local holdPendingAt = {}
 local holdFallback = {}
 local holdCursor = 0
 local holdSample = {}
+local holdSampleFallback = {}
 local holdSampleMobs = {}
 local plateHoldCache = {}
 local plateHoldPending = {}
+local plateHoldAt = {}
+local plateHoldFallback = {}
+local plateHoldCursor = 0
 local SHIELD = "Interface\\GroupFrame\\UI-Group-MainTankIcon"
 local HOLD_CAP = 4
 
@@ -979,12 +983,18 @@ local function WipeHolds()
     holdCursor = 0
     plateHoldCache = {}
     plateHoldPending = {}
+    plateHoldAt = {}
+    plateHoldFallback = {}
+    plateHoldCursor = 0
 end
 
 -- Combat ticks only look at hostile mobs already known, a few per tick, and
 -- count a holder only after the same unit shows up on two scans in a row.
 local function ScanHolds()
     if not listActive then
+        holdSample = {}
+        holdSampleFallback = {}
+        holdSampleMobs = {}
         return
     end
     local mobs = KnownMobs()
@@ -1001,6 +1011,7 @@ local function ScanHolds()
         holdSampleMobs[#holdSampleMobs + 1] = mob
         local holder, fallback = HolderUnit(mob)
         holdSample[mob] = holder or false
+        holdSampleFallback[mob] = fallback == true
         local seen = holder or false
         local now = Now()
         if fallback then
@@ -1800,27 +1811,66 @@ local function ThreatReadable(mob)
     return false
 end
 
--- Nameplate dots keep their own 2-scan target fallback. This cache is not read
--- by the loose-aggro alert.
+-- Nameplate dots keep their own target fallback. This cache is not read by
+-- the loose-aggro alert. Sample up to 4 mobs even when no tanks are picked.
 local function ScanPlateHolds()
-    if not listActive then
-        return
-    end
-    -- Reuse the mobs and holder reads from this tick's alert scan.
     local mobs = holdSampleMobs
-    local n = #mobs
-    if n == 0 then
-        return
+    local sampled = listActive and #mobs > 0
+    if not sampled then
+        -- Check only the mobs sampled this tick, not every known plate.
+        local keys = { "target" }
+        for unit in pairs(plateUnits) do
+            if unit ~= "target" then
+                keys[#keys + 1] = unit
+            end
+        end
+        table.sort(keys)
+        local n = #keys
+        if n == 0 then
+            return
+        end
+        holdSample = {}
+        holdSampleMobs = {}
+        local checked = 0
+        while #holdSampleMobs < HOLD_CAP and checked < n do
+            plateHoldCursor = (plateHoldCursor % n) + 1
+            checked = checked + 1
+            local mob = keys[plateHoldCursor]
+            if UnitExistsPlain(mob) and MobHostile(mob) and MobInCombat(mob) then
+                holdSampleMobs[#holdSampleMobs + 1] = mob
+                local holder, fallback = HolderUnit(mob)
+                holdSample[mob] = holder or false
+                holdSampleFallback[mob] = fallback == true
+            end
+        end
+        mobs = holdSampleMobs
+        if #mobs == 0 then
+            return
+        end
     end
-    for i = 1, n do
+    local now = Now()
+    for i = 1, #mobs do
         local mob = mobs[i]
         local seen = holdSample[mob]
-        if not seen then
+        local fallback = holdSampleFallback[mob] == true
+        if not seen and fallback then
+            seen = HolderFromTarget(mob)
+        elseif not seen then
+            -- Readable threat named nobody. Use the mob target on this sample.
             seen = HolderFromTarget(mob)
         end
         seen = seen or false
-        if plateHoldPending[mob] == seen then
+        if fallback then
+            if plateHoldPending[mob] ~= seen or plateHoldFallback[mob] ~= true then
+                plateHoldAt[mob] = now
+            elseif plateHoldPending[mob] == seen and plateHoldAt[mob] and (now - plateHoldAt[mob]) >= 1.0 then
+                plateHoldCache[mob] = seen
+            end
+            plateHoldFallback[mob] = true
+        else
+            -- Readable threat writes the holder on the first sample.
             plateHoldCache[mob] = seen
+            plateHoldFallback[mob] = false
         end
         plateHoldPending[mob] = seen
     end
@@ -2070,6 +2120,8 @@ function F.ProtPlateRemoved(unit)
     holdFallback[u] = nil
     plateHoldCache[u] = nil
     plateHoldPending[u] = nil
+    plateHoldAt[u] = nil
+    plateHoldFallback[u] = nil
     if plate and plate ~= true and markers[plate] then
         markers[plate]:Hide()
         if markers[plate].who then
@@ -3696,7 +3748,7 @@ function F.BuildProtTab(parent)
     if help.SetWordWrap then
         help:SetWordWrap(false)
     end
-    help:SetText("Slash: /frf prot, mode st|aoe|ot, tank, tanks, tanks clear, lock, unlock, probe.")
+    help:SetText("/frf prot: mode st|aoe|ot, tank, tanks clear, lock, unlock, probe. Drag while unlocked, out of combat. Paladin only.")
     tabUI.help = help
     _G.ForeverRaidFramesProtHelp = help
     tabUI.built = true
