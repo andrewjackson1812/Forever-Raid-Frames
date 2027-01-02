@@ -321,10 +321,10 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.8.0", "version is 0.8.0")
-check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
-check(L.TAB_CONTENT_H == 556, "TAB_CONTENT_H is 556")
-check(L.SettingsRects().window.w == 760 and L.SettingsRects().window.h == 620, "options window is 760 x 620")
+check(F.VERSION == "0.8.1", "version is 0.8.1")
+check(L.SETTINGS_H_MAX == 720, "SETTINGS_H_MAX is 720")
+check(L.TAB_CONTENT_H == 654, "TAB_CONTENT_H is 654")
+check(L.SettingsRects().window.w == 760 and L.SettingsRects().window.h == 720, "options window is 760 x 720")
 
 -- Layout of all 7 tabs.
 local tabs = L.OPTIONS_TABS
@@ -356,7 +356,7 @@ _G.__time = 5000
 F.ToggleSettings()
 local settings = F.settings
 check(settings and settings:IsShown(), "options window opens")
-check(settings._w == 760 and settings._h == 620, "built window is 760 x 620")
+check(settings._w == 760 and settings._h == 720, "built window is 760 x 720")
 check(settings._clamped == true, "window is clamped to screen")
 check(F.OptionsTab() == "home", "default tab is Home")
 check(_G.ForeverRaidFramesHomeOoc ~= nil, "Home has the shared OOC checkbox")
@@ -834,7 +834,7 @@ check(offMsg:find("FRF raid frames off. Your alerts, callouts and range checks k
     "C9: /frf off message, got " .. tostring(offMsg))
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.8.0", 1, true) ~= nil, "TOC version 0.8.0")
+check(toc:find("## Version: 0.8.1", 1, true) ~= nil, "TOC version 0.8.1")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 io.write(string.format("ui_efficiency_0700: %d checks, %d failures\n", checks, fails))

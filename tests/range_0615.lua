@@ -191,7 +191,7 @@ end
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
 F.InitDB()
-check(F.VERSION == "0.8.0", "version is 0.8.0")
+check(F.VERSION == "0.8.1", "version is 0.8.1")
 
 local function itemCallsOn(unit)
     local n = 0
@@ -563,7 +563,7 @@ do
     local issues = L.RectIssues(list, w, h)
     check(#issues == 0, "Range checks window rects: " .. table.concat(issues, "; "))
     local s = L.SettingsRects()
-    check(s.window.w == 760 and s.window.h == 620, "options window is 760 x 620")
+    check(s.window.w == 760 and s.window.h == 720, "options window is 760 x 720")
     check(s.homeRange ~= nil, "Home tab has 8-yard Range")
     check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window under 620 px: " .. L.SlashWindowRects(#L.COMMANDS).window.h)
     check(L.CMD_ROW_H - 14 >= 3, "slash row gap at least 3 px")
@@ -583,8 +583,8 @@ do
     check(not code:find("GameTooltip", 1, true), "no GameTooltip")
     check(not code:find("SetAttribute", 1, true), "no secure attributes")
     local toc = io.open(ADDON .. "/ForeverRaidFrames.toc"):read("*a")
-    check(toc:find("BossAlert.lua\nRaidDebuffFocus.lua\nRange.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after RaidDebuffFocus, before Settings")
-    check(toc:find("## Version: 0.8.0", 1, true) ~= nil, "TOC version 0.8.0")
+    check(toc:find("BossAlert.lua\nRaidDebuffFocus.lua\nRange.lua\nManaRemind.lua\nSettings.lua", 1, true) ~= nil, "TOC loads Range.lua after RaidDebuffFocus, then ManaRemind, before Settings")
+    check(toc:find("## Version: 0.8.1", 1, true) ~= nil, "TOC version 0.8.1")
 end
 
 

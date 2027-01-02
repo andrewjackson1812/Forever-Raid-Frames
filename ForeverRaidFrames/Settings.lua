@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.8.0 — unified 7-tab opaque options window (760 x 620).
+-- ForeverRaidFrames 0.8.1 — unified 7-tab opaque options window (760 x 720).
 -- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames, Prot. Each tab is built
 -- the first time it is shown. Slash commands stay in their own 560 x 604 window.
 
@@ -215,8 +215,13 @@ local function Refresh()
     end
     RefreshHome()
     RefreshRaid()
-    if currentTab == "cooldowns" and F.RefreshFlashPanel then
-        F.RefreshFlashPanel()
+    if currentTab == "cooldowns" then
+        if F.RefreshFlashPanel then
+            F.RefreshFlashPanel()
+        end
+        if F.RefreshManaRemindTab then
+            F.RefreshManaRemindTab()
+        end
     elseif currentTab == "boss" and F.RefreshBossPanel then
         F.RefreshBossPanel()
     elseif currentTab == "debuffs" and F.RefreshRaidDebuffPanel then
@@ -530,8 +535,13 @@ local function EnsureTab(key)
         BuildHome(parent)
     elseif key == "raid" then
         BuildRaid(parent)
-    elseif key == "cooldowns" and F.BuildFlashTab then
-        F.BuildFlashTab(parent)
+    elseif key == "cooldowns" then
+        if F.BuildFlashTab then
+            F.BuildFlashTab(parent)
+        end
+        if F.BuildManaRemindTab then
+            F.BuildManaRemindTab(parent)
+        end
         tabBuilt.cooldowns = true
     elseif key == "boss" and F.BuildBossTab then
         F.BuildBossTab(parent)
@@ -586,8 +596,9 @@ local function ScaleToScreen()
     end
     local ui = _G.UIParent
     local h = ui and ui.GetHeight and ui:GetHeight()
-    if type(h) == "number" and h > 0 and h < 660 then
-        win:SetScale(h / 660)
+    local need = ((L and L.SETTINGS_H) or 720) + 40
+    if type(h) == "number" and h > 0 and h < need then
+        win:SetScale(h / need)
     elseif win.SetScale then
         win:SetScale(1)
     end
@@ -1011,7 +1022,8 @@ function F.StartHudMove()
     local bossOn = F.BossOn and F.BossOn()
     local debuffOn = F.RaidDebuffOn and F.RaidDebuffOn()
     local rangeOn = F.RangeOn and F.RangeOn()
-    if not flashOn and not bossOn and not debuffOn and not rangeOn then
+    local manaOn = F.ManaRemindOn and F.ManaRemindOn()
+    if not flashOn and not bossOn and not debuffOn and not rangeOn and not manaOn then
         print("Forever Raid Frames: No HUD tools are on.")
         return false
     end

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.1 (Mana consumable reminders)
+- Two reminder icons, Major Mana Potion (item 13444) and Dark Rune (item 20520),
+  use the same gold glow as a spell-ready cooldown icon. Textures come from the
+  item at runtime.
+- An icon shows only when mana is at or below the threshold (default 80%), the
+  item is in your bags, and that item is off cooldown. The default also requires
+  combat in a party or raid, matching the cooldown alerts. Drinking hides that
+  icon until its own cooldown ends. Secret mana or cooldown values hide the icon.
+- Each icon moves and resizes on its own. Move HUD Boxes and the out-of-combat
+  box preview show both boxes. Reset position restores the default places.
+- The Cooldowns tab has a Mana Consumable Reminders card: potion and rune
+  toggles, the party/raid combat option, the mana threshold, and icon size
+  sliders. Missing saved keys default to on, 80%, and size 56.
+- Tests: tests/mana_remind_081.lua.
+
 ## 0.8.0 (Protection Paladin tank HUD)
 - New Prot tab in the 760 x 620 `/frf` window. Paladin only. It shows
   automatically in Protection, or when Righteous Fury is up, and a manual

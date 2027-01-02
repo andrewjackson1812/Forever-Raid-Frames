@@ -253,7 +253,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.8.0", "version is 0.8.0")
+check(F.VERSION == "0.8.1", "version is 0.8.1")
 check(type(F.HideBgHonorBarOn) == "function", "HideBgHonorBarOn exists")
 check(type(F.SetHideBgHonorBar) == "function", "SetHideBgHonorBar exists")
 check(type(F.ApplyBgHonorBar) == "function", "ApplyBgHonorBar exists")
@@ -725,8 +725,8 @@ F.SetHideBgHonorBar(false)
 local settings = L.SettingsRects()
 check(settings.hideBgHonorBar ~= nil, "options rects include Hide PvP Honor bar")
 check(settings.hideBgHonorBar.label == "Hide PvP Honor bar", "checkbox label")
-check(settings.window.h <= 620, "/frf height stays at most 620, got " .. tostring(settings.window.h))
-check(L.SETTINGS_H_MAX == 620, "SETTINGS_H_MAX is 620")
+check(settings.window.h <= 720, "/frf height stays at most 720, got " .. tostring(settings.window.h))
+check(L.SETTINGS_H_MAX == 720, "SETTINGS_H_MAX is 720")
 local slist = {}
 for k, v in pairs(settings) do
     if type(v) == "table" and type(v.x) == "number" and k ~= "window" and k ~= "titleBar" and k ~= "title" and k ~= "slash" and k ~= "close" and k ~= "content" then
@@ -752,7 +752,7 @@ check(honorHelp == "hide Honor bar everywhere (default off)", "slash help says h
 check(L.SlashWindowRects(#L.COMMANDS).window.h < 620, "Slash commands window stays under 620 px")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.8.0", 1, true) ~= nil, "TOC version 0.8.0")
+check(toc:find("## Version: 0.8.1", 1, true) ~= nil, "TOC version 0.8.1")
 check(toc:find("## Interface: 16001", 1, true) ~= nil, "interface stays 16001")
 
 -- Source never Hide/Show Blizzard status bar containers.

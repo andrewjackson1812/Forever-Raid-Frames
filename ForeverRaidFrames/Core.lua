@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.8.0 — events, saved variables, slash commands, roster.
+-- ForeverRaidFrames 0.8.1 — events, saved variables, slash commands, roster.
 -- Unit values may be secret. Never compare, concatenate, index, or save a secret.
 -- Secure button create / SetAttribute / SetPoint / Show happen only out of combat.
 
@@ -11,7 +11,7 @@ local issecretvalue = _G.issecretvalue
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
 
-F.VERSION = "0.8.0"
+F.VERSION = "0.8.1"
 F.logOn = true
 F.log = { n = 0, entries = {} }
 F.pendingSecure = false
@@ -706,6 +706,10 @@ local function ApplyDefaults(db)
     end
     if F.SavedAlertLook then
         F.SavedAlertLook("countdown")
+    end
+    -- 0.8.1: mana consumable reminders. Missing keys default on / 80% / 56.
+    if F.NormalizeManaRemind then
+        F.NormalizeManaRemind(db)
     end
     -- 0.6.20: Raid Debuff Focus window. enabled defaults false.
     if F.NormalizeRaidDebuffs then
@@ -1513,6 +1517,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- frames are hidden. Off (the master switch) registers nothing.
         if F.ApplyFlashEvents then
             F.ApplyFlashEvents()
+        end
+        -- 0.8.1: mana potion and Dark Rune reminders. Defaults on; events
+        -- register only while a reminder is on.
+        if F.ManaRemindStart then
+            F.ManaRemindStart()
         end
         -- 0.6.15: range checks have their own switches and event frame; off
         -- (the default) creates and registers nothing.

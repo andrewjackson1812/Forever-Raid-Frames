@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Forever Raid Frames
-## Notes: Compact click-to-target raid and party frames with click-to-cast spell buttons that resize to fit, a per-player button choice, Cleanse-only, pinned frames for the players you watch, an optional Ret rotation click grid, an optional boss cast flash with raid announce, boss emote alerts, Debuffs on me alerts, 8-yard range checks, an optional Raid Debuff Focus window, and a Protection Paladin tank HUD (all off by default). Sits beside the default frames. The addon does not press keys.
+## Notes: Compact raid frames with click-to-cast and pins. Cooldown flash and mana reminders start on. The Prot HUD starts enabled. Ret helper, boss alerts, range checks, and Raid Debuff Focus start off. The addon does not press keys.
 ## Author: Tim
-## Version: 0.8.0
+## Version: 0.8.1
 ## SavedVariablesPerCharacter: ForeverRaidFramesDB
 
 LayoutPlan.lua
@@ -27,6 +27,7 @@ SecureToggle.lua
 BossAlert.lua
 RaidDebuffFocus.lua
 Range.lua
+ManaRemind.lua
 Settings.lua
 MinimapButton.lua
 IconMenu.lua
