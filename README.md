@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.8.0
+# Forever Raid Frames 0.8.1
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.8.1 (Mana consumable reminders)
+
+When your mana is at or below 80% and you have a Major Mana Potion or Dark Rune ready, a gold-glow icon appears, the same look as a spell that just came off cooldown. The icon hides after you use the item and comes back when that item's cooldown ends if mana is still low. By default this only happens in combat in a party or raid. Open the Cooldowns tab for the Mana Consumable Reminders card: turn each reminder on or off, set the mana threshold, and set each icon size. Move HUD Boxes lets you drag and resize each icon. Reset position puts them back.
 
 ## 0.8.0 (Protection Paladin tank HUD)
 

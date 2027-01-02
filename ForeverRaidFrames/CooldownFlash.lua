@@ -3136,7 +3136,7 @@ function F.BuildFlashTab(parent)
 end
 
 function F.ToggleFlashPanel()
-    if not F.FlashList() then
+    if not F.FlashList() and not (F.ManaRemindOn or F.BuildManaRemindTab) then
         print("Forever Raid Frames: cooldown flash has spells for paladins only.")
         return
     end
@@ -3151,16 +3151,23 @@ function F.OpenFlashPanel(action)
         print("Forever Raid Frames: Preview and move works out of combat.")
         return false
     end
-    if not F.FlashList() then
+    if not F.FlashList() and not F.BuildManaRemindTab then
         print("Forever Raid Frames: cooldown flash has spells for paladins only.")
         return false
     end
-    F.RefreshFlashSpells()
+    if F.FlashList() then
+        F.RefreshFlashSpells()
+    end
     if F.OpenOptionsTab then
         F.OpenOptionsTab("cooldowns")
     end
-    BuildPanel(F.flashPanel)
-    RefreshPanel()
+    if F.FlashList() then
+        BuildPanel(F.flashPanel)
+        RefreshPanel()
+    end
+    if F.BuildManaRemindTab and F.flashPanel then
+        F.BuildManaRemindTab(F.flashPanel)
+    end
     if F.RefreshOocBoxes then
         F.RefreshOocBoxes()
     end

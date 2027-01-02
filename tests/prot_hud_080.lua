@@ -374,7 +374,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local PP = _G.ForeverRaidFrames_ProtPlan
-check(F.VERSION == "0.8.0", "version is 0.8.0")
+check(F.VERSION == "0.8.1", "version is 0.8.1")
 check(PP ~= nil, "ProtPlan loaded")
 
 -- Priority per mode

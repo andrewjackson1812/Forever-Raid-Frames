@@ -488,7 +488,8 @@ L.FLASH_LOOK_ROWS = {
     { kind = "proc", label = "Proc popup" },
 }
 L.TAB_CONTENT_W = 736
-L.TAB_CONTENT_H = 556
+-- 0.8.1: Cooldowns tab also holds the Mana Consumable Reminders card.
+L.TAB_CONTENT_H = 654
 
 function L.FlashPanelRects(count, procCount)
     local spellCount = count or 0
@@ -750,12 +751,108 @@ function L.FlashPanelIssues(count, procCount)
             issues[#issues + 1] = "clip " .. tostring(lab.name)
         end
     end
-    -- 0.7.0: Cooldowns tab content stays inside the 556 px tab height.
-    if r.window.h > (L.TAB_CONTENT_H or 556) then
+    -- Paladin cooldown controls stay in the original 556 px block. The 0.8.1
+    -- mana card sits under that block; the tab content height covers both.
+    if r.window.h > 556 then
         issues[#issues + 1] = "tall " .. tostring(r.window.h)
     end
     if r.window.w ~= (L.TAB_CONTENT_W or 736) then
         issues[#issues + 1] = "width " .. tostring(r.window.w)
+    end
+    return issues
+end
+
+-- 0.8.1: Mana Consumable Reminders card. y0 is the top of the card.
+function L.ManaRemindRects(y0)
+    y0 = y0 or 8
+    local w = L.TAB_CONTENT_W or 736
+    local header = { name = "manaHeader", x = 16, y = y0, w = w - 32, h = 18, label = "Mana Consumable Reminders" }
+    local potion = { name = "manaPotion", x = 16, y = y0 + 20, w = 340, h = 20, label = "Major Mana Potion reminder" }
+    local rune = { name = "manaRune", x = 16, y = y0 + 42, w = 340, h = 20, label = "Dark Rune reminder" }
+    local groupCombat = { name = "manaGroupCombat", x = 16, y = y0 + 64, w = 340, h = 20, label = "Only in combat in a party or raid" }
+    local thresholdLabel = { name = "manaThresholdLabel", x = 370, y = y0 + 20, w = 250, h = 16, label = "Show when mana is at or below:" }
+    local threshold = { name = "manaThreshold", x = 370, y = y0 + 36, w = 250, h = 16 }
+    local thresholdValue = { name = "manaThresholdValue", x = 628, y = y0 + 34, w = 48, h = 16 }
+    local potionSizeLabel = { name = "manaPotionSizeLabel", x = 370, y = y0 + 54, w = 160, h = 16, label = "Potion icon size:" }
+    local potionSize = { name = "manaPotionSize", x = 530, y = y0 + 54, w = 90, h = 16 }
+    local potionSizeValue = { name = "manaPotionSizeValue", x = 628, y = y0 + 54, w = 48, h = 16 }
+    local runeSizeLabel = { name = "manaRuneSizeLabel", x = 370, y = y0 + 74, w = 160, h = 16, label = "Rune icon size:" }
+    local runeSize = { name = "manaRuneSize", x = 530, y = y0 + 74, w = 90, h = 16 }
+    local runeSizeValue = { name = "manaRuneSizeValue", x = 628, y = y0 + 74, w = 48, h = 16 }
+    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 96, w = 150, h = 24, label = "Move HUD Boxes" }
+    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 96, w = 130, h = 24, label = "Reset position" }
+    local h = (y0 + 96 + 24 + 8) - y0
+    return {
+        window = { name = "manaWindow", x = 0, y = y0, w = w, h = h },
+        header = header,
+        potion = potion,
+        rune = rune,
+        groupCombat = groupCombat,
+        thresholdLabel = thresholdLabel,
+        threshold = threshold,
+        thresholdValue = thresholdValue,
+        potionSizeLabel = potionSizeLabel,
+        potionSize = potionSize,
+        potionSizeValue = potionSizeValue,
+        runeSizeLabel = runeSizeLabel,
+        runeSize = runeSize,
+        runeSizeValue = runeSizeValue,
+        moveHud = moveHud,
+        resetPos = resetPos,
+    }
+end
+
+function L.CooldownsTabHeight(paladin)
+    local flashH = 8
+    if paladin then
+        flashH = L.FlashPanelRects(13, 1).window.h
+    end
+    local card = L.ManaRemindRects(flashH + 8)
+    return card.window.y + card.window.h
+end
+
+function L.ManaRemindIssues(y0)
+    local r = L.ManaRemindRects(y0)
+    local list = {
+        r.header, r.potion, r.rune, r.groupCombat,
+        r.thresholdLabel, r.threshold, r.thresholdValue,
+        r.potionSizeLabel, r.potionSize, r.potionSizeValue,
+        r.runeSizeLabel, r.runeSize, r.runeSizeValue,
+        r.moveHud, r.resetPos,
+    }
+    local issues = {}
+    for i = 1, #list do
+        local a = list[i]
+        if a.x < -0.5 or a.y < -0.5 or a.x + a.w > (L.TAB_CONTENT_W or 736) + 0.5 then
+            issues[#issues + 1] = "outside " .. tostring(a.name)
+        end
+        if a.y + a.h > (L.TAB_CONTENT_H or 646) + 0.5 then
+            issues[#issues + 1] = "tall " .. tostring(a.name)
+        end
+        for j = i + 1, #list do
+            local b = list[j]
+            local overlap = not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
+                or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
+            if overlap then
+                issues[#issues + 1] = "overlap " .. tostring(a.name) .. " " .. tostring(b.name)
+            end
+        end
+    end
+    local function clip(rect)
+        if type(rect.label) == "string" and #rect.label * 7 > rect.w + 0.5 then
+            issues[#issues + 1] = "clip " .. tostring(rect.name)
+        end
+    end
+    clip(r.potion)
+    clip(r.rune)
+    clip(r.groupCombat)
+    clip(r.thresholdLabel)
+    clip(r.potionSizeLabel)
+    clip(r.runeSizeLabel)
+    clip(r.moveHud)
+    clip(r.resetPos)
+    if L.CooldownsTabHeight(true) > (L.TAB_CONTENT_H or 646) then
+        issues[#issues + 1] = "tab tall " .. tostring(L.CooldownsTabHeight(true))
     end
     return issues
 end
@@ -880,9 +977,10 @@ end
 
 -- 0.7.0: one opaque 760 x 620 tabbed options window. SETTINGS_H_MAX is raised
 -- from 600 to 620 on purpose so the six tabs and 556 px content fit.
+-- 0.8.1: Cooldowns tab grows for the Mana Consumable Reminders card.
 L.SETTINGS_W = 760
-L.SETTINGS_H = 620
-L.SETTINGS_H_MAX = 620
+L.SETTINGS_H = 720
+L.SETTINGS_H_MAX = 720
 L.OPTIONS_TABS = {
     { key = "home", label = "Home" },
     { key = "cooldowns", label = "Cooldowns" },
@@ -930,7 +1028,7 @@ function L.SettingsRects()
         slash = { name = "settingsSlash", x = 300, y = 6, w = w - 300 - 48, h = 16, label = "Opens with: /frf options" },
         close = { name = "settingsClose", x = w - 36, y = 6, w = 22, h = 18 },
         tabs = tabs,
-        content = { name = "settingsContent", x = 12, y = 60, w = L.TAB_CONTENT_W, h = 556 },
+        content = { name = "settingsContent", x = 12, y = 60, w = L.TAB_CONTENT_W, h = L.TAB_CONTENT_H },
         -- Home tab (coords relative to the content frame).
         homeFlash = { name = "homeFlash", x = 8, y = 12, w = 520, h = 26, label = "Cooldown & Proc alerts" },
         homeFlashSettings = { name = "homeFlashSettings", x = 540, y = 12, w = 100, h = 26, label = "Settings" },
