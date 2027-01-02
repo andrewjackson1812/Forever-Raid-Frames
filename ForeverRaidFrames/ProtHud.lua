@@ -1912,16 +1912,28 @@ local function PlateHolderInfo(mob)
     if not unit then
         return nil, false, false
     end
-    local name = UnitNamePlain(unit)
+    local name, realm = nil, nil
+    local nameFn = Api("UnitName")
+    if nameFn then
+        local ok, rawName, rawRealm = pcall(nameFn, unit)
+        if ok then
+            local n, nTag = Plain(rawName)
+            local r, rTag = Plain(rawRealm)
+            if nTag == "ok" and type(n) == "string" then
+                name = n
+            end
+            if rTag == "ok" then
+                realm = r
+            end
+        end
+    end
     local healer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
     local tank = false
     local active, picked = PickedState()
-    if active and unit ~= "player" and name then
-        tank = picked[name] == true
-        if not tank then
-            local key = UnitKey(unit)
-            tank = key ~= nil and picked[key] == true
-        end
+    if active and unit ~= "player" then
+        -- Same Name-Realm key as UnitKey. A plain name can match the wrong cross-realm player.
+        local key = PP.NameKey(name, realm)
+        tank = key ~= nil and picked[key] == true
     end
     return name, healer, tank
 end

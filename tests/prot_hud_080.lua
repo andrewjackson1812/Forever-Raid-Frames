@@ -1903,6 +1903,43 @@ check(steadyTarget.line and steadyTarget.line:find("Ivy", 1, true),
 check(steadyOther.line and steadyOther.line:find("Ivy", 1, true),
     "steady 3 s point switches the non-target plate to Ivy, got " .. tostring(steadyOther.line))
 
+-- X1: two cross-realm players with the same name. Only the picked Name-Realm is a tank.
+TankRaid()
+_G.__realms = { raid2 = "RealmA", raid3 = "RealmB" }
+_G.__names.raid2 = "Borin"
+_G.__names.raid3 = "Borin"
+_G.__unitClass.raid2 = "WARRIOR"
+_G.__unitClass.raid3 = "WARRIOR"
+_G.__roles.raid3 = "TANK"
+F.db.prot.tanks = { "Borin-RealmA" }
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+F.ProtSyncTanks()
+_G.__units.nameplate2 = true
+_G.__plates.nameplate2 = widget()
+_G.__hostile.nameplate2 = true
+_G.__mobCombat.nameplate2 = true
+_G.__same.nameplate1 = "target"
+_G.__threat = {
+    ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["raid3:nameplate1"] = 0,
+    ["player:nameplate2"] = 0, ["raid2:nameplate2"] = 0, ["raid3:nameplate2"] = 3,
+    ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+    ["player:nameplate2"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate1")
+F.ProtPlateAdded("nameplate2")
+F.ProtEvaluate()
+local pickedPlate = F.ProtReadPlate("nameplate1")
+local otherPlate = F.ProtReadPlate("nameplate2")
+check(pickedPlate.line and pickedPlate.line:find("Borin (tank)", 1, true),
+    "picked cross-realm Borin shows as tank, got " .. tostring(pickedPlate.line))
+check(otherPlate.line and not otherPlate.line:find("(tank)", 1, true),
+    "same-name cross-realm Borin who is not picked does not show as tank, got " .. tostring(otherPlate.line))
+_G.__realms = nil
+
 -- N1: with no picks, a non-target lost plate still names the holder.
 TankRaid()
 F.db.prot.tanks = {}
