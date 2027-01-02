@@ -1540,13 +1540,13 @@ check(p5b == "CO-TANK — SAFE", "P5b co-tank text stays, got " .. tostring(p5b)
 check(bar and bar[2] > 0.4 and bar[1] < 0.4, "P5b co-tank bar is green when others threat is secret")
 _G.__threatSecret = nil
 
--- P5c: nameplate of a boss held by a picked co-tank is not red LOST.
+-- P5c: original setup. Borin threat is nil, yours is 0, the boss targets Borin.
 TankRaid()
 _G.__units["nameplate1target"] = true
 _G.__names.nameplate1target = "Borin"
 _G.__same.nameplate1 = "target"
 _G.__same.nameplate1target = "raid2"
-_G.__threat = { ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 0, ["raid2:target"] = 3 }
+_G.__threat = { ["player:nameplate1"] = 0, ["player:target"] = 0 }
 _G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 }, ["player:target"] = { false, 0, 40, 40, 1000 } }
 F.ProtPlateAdded("nameplate1")
 F.ProtEvaluate()
@@ -1556,6 +1556,20 @@ local plateInfo = F.ProtReadPlate("nameplate1")
 check(plateInfo.show and plateInfo.color ~= "red", "P5c co-tank nameplate is not red")
 check(plateInfo.line and plateInfo.line:find("Borin (tank)", 1, true) and not plateInfo.line:find("LOST", 1, true),
     "P5c co-tank nameplate says on Borin (tank), got " .. tostring(plateInfo.line))
+
+-- P5c readable threat: Borin threat 3 still shows the co-tank even if the boss targets him.
+TankRaid()
+_G.__units["nameplate1target"] = true
+_G.__names.nameplate1target = "Borin"
+_G.__same.nameplate1target = "raid2"
+_G.__threat = { ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 0, ["raid2:target"] = 3 }
+_G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 }, ["player:target"] = { false, 0, 40, 40, 1000 } }
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtEvaluate()
+local readablePlate = F.ProtReadPlate("nameplate1")
+check(readablePlate.line and readablePlate.line:find("Borin (tank)", 1, true) and not readablePlate.line:find("LOST", 1, true),
+    "readable-threat P5c says on Borin (tank), got " .. tostring(readablePlate.line))
 
 -- P6: roster update while names read Unknown keeps the picks.
 TankRaid()
@@ -1671,6 +1685,31 @@ local briefDot = F.ProtReadPlate("nameplate1")
 check(briefDot.line and briefDot.line:find("Borin (tank)", 1, true) and not briefDot.line:find("LOST", 1, true),
     "boss briefly targeting a healer does not flip the co-tank dot, got " .. tostring(briefDot.line))
 
+-- Nil-threat P5c: one scan of a healer target does not flip the confirmed co-tank dot.
+TankRaid()
+_G.__units.nameplate1 = true
+_G.__plates.nameplate1 = widget()
+_G.__hostile.nameplate1 = true
+_G.__mobCombat.nameplate1 = true
+_G.__units.nameplate1target = true
+_G.__names.nameplate1target = "Borin"
+_G.__same.nameplate1target = "raid2"
+_G.__unitClass.nameplate1target = "WARRIOR"
+_G.__threat = { ["player:nameplate1"] = 0 }
+_G.__detail = { ["player:nameplate1"] = { false, 0, 20, 20, 500 } }
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtEvaluate()
+local nilBefore = F.ProtReadPlate("nameplate1")
+check(nilBefore.line and nilBefore.line:find("Borin (tank)", 1, true), "nil-threat co-tank dot starts on Borin")
+_G.__names.nameplate1target = "Ivy"
+_G.__same.nameplate1target = "raid4"
+_G.__unitClass.nameplate1target = "PRIEST"
+F.ProtEvaluate()
+local nilBrief = F.ProtReadPlate("nameplate1")
+check(nilBrief.line and nilBrief.line:find("Borin (tank)", 1, true) and not nilBrief.line:find("LOST", 1, true),
+    "one-scan healer target in the nil-threat setup does not flip the dot, got " .. tostring(nilBrief.line))
+
 -- Full Prot tab overlap test.
 _G.__lock = false
 F.protState.inCombat = false
@@ -1729,6 +1768,10 @@ check(overlap == 0, "no Prot tab widgets overlap, overlaps " .. tostring(overlap
 check(_G.ForeverRaidFramesProtHelp and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("Slash: /frf prot", 1, true)
     and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("tanks clear", 1, true),
     "slash help line is present")
+check((_G.ForeverRaidFramesProtHelp._h or 0) >= 12, "slash help box is at least 12 px tall")
+local noteBottom = (-_G.ForeverRaidFramesProtTankNote._point[5]) + (_G.ForeverRaidFramesProtTankNote._h or 0)
+local helpTop = -_G.ForeverRaidFramesProtHelp._point[5]
+check(helpTop - noteBottom >= 2, "note and slash help keep at least 2 px between them")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
