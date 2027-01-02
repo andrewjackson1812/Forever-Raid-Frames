@@ -469,12 +469,17 @@ local function UnitClassFile(unit)
     return nil
 end
 
--- One UnitName read can serve both the display name and the Name-Realm key
--- when PlateHolderInfo asks for both on the same unit.
+-- The shared UnitName read is only valid inside PlateHolderInfo.
+local nameReadBatch = false
 local nameReadUnit, nameReadName, nameReadRealm, nameReadOk
 
+local function ClearNameRead()
+    nameReadBatch = false
+    nameReadUnit, nameReadName, nameReadRealm, nameReadOk = nil, nil, nil, false
+end
+
 local function ReadUnitName(unit)
-    if nameReadOk and nameReadUnit == unit then
+    if nameReadBatch and nameReadOk and nameReadUnit == unit then
         return nameReadName, nameReadRealm, true
     end
     local fn = Api("UnitName")
@@ -485,7 +490,9 @@ local function ReadUnitName(unit)
     if not ok then
         return nil, nil, false
     end
-    nameReadUnit, nameReadName, nameReadRealm, nameReadOk = unit, name, realm, true
+    if nameReadBatch then
+        nameReadUnit, nameReadName, nameReadRealm, nameReadOk = unit, name, realm, true
+    end
     return name, realm, true
 end
 
@@ -516,6 +523,9 @@ local function UnitKey(unit)
     end
     return PP.NameKey(n, r)
 end
+
+F.ProtUnitNamePlain = UnitNamePlain
+F.ProtUnitKey = UnitKey
 
 local function UnitExistsPlain(unit)
     local fn = Api("UnitExists")
@@ -1922,18 +1932,26 @@ end
 local function PlateHolderInfo(mob)
     local unit = PlateHolderUnit(mob)
     if not unit then
+        ClearNameRead()
         return nil, false, false
     end
-    nameReadOk = false
-    local name = UnitNamePlain(unit)
-    local healer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
-    local tank = false
-    local active, picked = PickedState()
-    if active and unit ~= "player" then
-        local key = UnitKey(unit)
-        tank = key ~= nil and picked[key] == true
+    ClearNameRead()
+    nameReadBatch = true
+    local ok, name, healer, tank = pcall(function()
+        local plain = UnitNamePlain(unit)
+        local isHealer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
+        local isTank = false
+        local active, picked = PickedState()
+        if active and unit ~= "player" then
+            local key = UnitKey(unit)
+            isTank = key ~= nil and picked[key] == true
+        end
+        return plain, isHealer, isTank
+    end)
+    ClearNameRead()
+    if not ok then
+        return nil, false, false
     end
-    nameReadOk = false
     return name, healer, tank
 end
 

@@ -1940,6 +1940,25 @@ check(otherPlate.line and not otherPlate.line:find("(tank)", 1, true),
     "same-name cross-realm Borin who is not picked does not show as tank, got " .. tostring(otherPlate.line))
 _G.__realms = nil
 
+-- Name cache must not survive outside PlateHolderInfo.
+TankRaid()
+_G.__names.raid1 = "Aldren"
+_G.__realms = { raid1 = "RealmA" }
+local firstKey = F.ProtUnitKey("raid1")
+local firstName = F.ProtUnitNamePlain("raid1")
+_G.__names.raid1 = "Mira"
+_G.__realms.raid1 = "RealmC"
+check(firstKey == "Aldren-RealmA" and firstName == "Aldren", "first raid1 read sees Aldren")
+check(F.ProtUnitKey("raid1") == "Mira-RealmC" and F.ProtUnitNamePlain("raid1") == "Mira",
+    "raid1 name and key refresh after the roster player changes")
+_G.__names.nameplate1 = "Oldmob"
+F.ProtReadPlate("nameplate1")
+_G.__names.nameplate1 = "Newmob"
+_G.__realms.nameplate1 = "RealmD"
+check(F.ProtUnitNamePlain("nameplate1") == "Newmob" and F.ProtUnitKey("nameplate1") == "Newmob-RealmD",
+    "nameplate token name refreshes after PlateHolderInfo")
+_G.__realms = nil
+
 -- N1: with no picks, a non-target lost plate still names the holder.
 TankRaid()
 F.db.prot.tanks = {}
