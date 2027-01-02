@@ -1852,25 +1852,24 @@ local function ScanPlateHolds()
     for i = 1, #mobs do
         local mob = mobs[i]
         local seen = holdSample[mob]
-        local fallback = holdSampleFallback[mob] == true
-        if not seen and fallback then
-            seen = HolderFromTarget(mob)
-        elseif not seen then
-            -- Readable threat named nobody. Use the mob target on this sample.
-            seen = HolderFromTarget(mob)
+        local fromThreat = type(seen) == "string" and holdSampleFallback[mob] ~= true
+        if not fromThreat then
+            -- Nil or secret threat: the holder comes from the mob target.
+            seen = seen or HolderFromTarget(mob) or false
         end
         seen = seen or false
-        if fallback then
+        if fromThreat then
+            -- A status 3 read from readable threat writes on the first sample.
+            plateHoldCache[mob] = seen
+            plateHoldFallback[mob] = false
+        else
+            -- A target-derived holder must stay the same across samples at least 1.0 s apart.
             if plateHoldPending[mob] ~= seen or plateHoldFallback[mob] ~= true then
                 plateHoldAt[mob] = now
-            elseif plateHoldPending[mob] == seen and plateHoldAt[mob] and (now - plateHoldAt[mob]) >= 1.0 then
+            elseif plateHoldAt[mob] and (now - plateHoldAt[mob]) >= 1.0 then
                 plateHoldCache[mob] = seen
             end
             plateHoldFallback[mob] = true
-        else
-            -- Readable threat writes the holder on the first sample.
-            plateHoldCache[mob] = seen
-            plateHoldFallback[mob] = false
         end
         plateHoldPending[mob] = seen
     end

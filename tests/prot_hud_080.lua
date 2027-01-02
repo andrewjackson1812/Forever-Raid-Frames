@@ -1542,15 +1542,25 @@ local cpuCeil = {
         ["25-true"] = math.floor(3085 * 1.25),
     },
 }
+-- Recorded after the N5 fix. Each case may rise by at most 10% over this count.
+local cpuRecorded = {
+    lost = { ["15-false"] = 1049, ["15-true"] = 1226, ["25-false"] = 1357, ["25-true"] = 1681 },
+    tank = { ["15-false"] = 1390, ["15-true"] = 1570, ["25-false"] = 2080, ["25-true"] = 2410 },
+}
 for _, tanking in ipairs({ false, true }) do
     for _, plates in ipairs({ 15, 25 }) do
         for _, picks in ipairs({ false, true }) do
             local calls = raidPlateCalls(plates, picks, tanking)
             local key = tostring(plates) .. "-" .. tostring(picks)
             local ceil = (tanking and cpuCeil.tank or cpuCeil.lost)[key]
+            local recorded = (tanking and cpuRecorded.tank or cpuRecorded.lost)[key]
+            local slack = math.floor(recorded * 1.10)
             local label = tanking and "tanking" or "lost"
-            io.write(string.format("CPU %s %d plates picks=%s calls/s=%d ceiling=%d\n", label, plates, tostring(picks), calls, ceil))
-            check(calls <= ceil, "40-man " .. label .. " " .. key .. " stays near a433384, got " .. tostring(calls))
+            io.write(string.format("CPU %s %d plates picks=%s calls/s=%d ceiling=%d recorded=%d slack=%d\n",
+                label, plates, tostring(picks), calls, ceil, recorded, slack))
+            check(calls <= ceil and calls <= slack,
+                "40-man " .. label .. " " .. key .. " calls " .. tostring(calls)
+                .. " exceed recorded+10% " .. tostring(slack) .. " or a433384 ceiling " .. tostring(ceil))
         end
     end
 end
@@ -1677,7 +1687,9 @@ _G.__same.nameplate1target = "raid2"
 _G.__threat = { ["player:nameplate1"] = 0, ["player:target"] = 0 }
 _G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 }, ["player:target"] = { false, 0, 40, 40, 1000 } }
 F.ProtPlateAdded("nameplate1")
+_G.__time = (_G.__time or 2000)
 F.ProtEvaluate()
+_G.__time = _G.__time + 1.0
 F.ProtEvaluate()
 F.ProtRefreshPlates()
 local plateInfo = F.ProtReadPlate("nameplate1")
@@ -1826,7 +1838,9 @@ _G.__unitClass.nameplate1target = "WARRIOR"
 _G.__threat = { ["player:nameplate1"] = 0 }
 _G.__detail = { ["player:nameplate1"] = { false, 0, 20, 20, 500 } }
 F.ProtPlateAdded("nameplate1")
+_G.__time = (_G.__time or 2000)
 F.ProtEvaluate()
+_G.__time = _G.__time + 1.0
 F.ProtEvaluate()
 local nilBefore = F.ProtReadPlate("nameplate1")
 check(nilBefore.line and nilBefore.line:find("Borin (tank)", 1, true), "nil-threat co-tank dot starts on Borin")
@@ -1835,8 +1849,59 @@ _G.__same.nameplate1target = "raid4"
 _G.__unitClass.nameplate1target = "PRIEST"
 F.ProtEvaluate()
 local nilBrief = F.ProtReadPlate("nameplate1")
-check(nilBrief.line and nilBrief.line:find("Ivy", 1, true),
-    "readable nil threat updates the holder on the next sample, got " .. tostring(nilBrief.line))
+check(nilBrief.line and nilBrief.line:find("Borin (tank)", 1, true) and not nilBrief.line:find("LOST", 1, true),
+    "one-scan healer target in the nil-threat setup does not flip the dot, got " .. tostring(nilBrief.line))
+
+-- N5: a one-tick point at Ivy stays on Borin; a steady 3 s point switches.
+local function nilThreatPlates()
+    TankRaid()
+    _G.__units.nameplate2 = true
+    _G.__plates.nameplate2 = widget()
+    _G.__hostile.nameplate2 = true
+    _G.__mobCombat.nameplate2 = true
+    _G.__same.nameplate1 = "target"
+    _G.__units.nameplate1target = true
+    _G.__units.nameplate2target = true
+    _G.__names.nameplate1target = "Borin"
+    _G.__names.nameplate2target = "Borin"
+    _G.__same.nameplate1target = "raid2"
+    _G.__same.nameplate2target = "raid2"
+    _G.__threat = { ["player:nameplate1"] = 0, ["player:nameplate2"] = 0, ["player:target"] = 0 }
+    _G.__detail = {
+        ["player:nameplate1"] = { false, 0, 20, 20, 500 },
+        ["player:nameplate2"] = { false, 0, 20, 20, 500 },
+        ["player:target"] = { false, 0, 20, 20, 500 },
+    }
+    F.ProtPlateAdded("nameplate1")
+    F.ProtPlateAdded("nameplate2")
+    _G.__time = 4000
+    F.ProtEvaluate()
+    _G.__time = 4001
+    F.ProtEvaluate()
+end
+nilThreatPlates()
+_G.__names.nameplate1target = "Ivy"
+_G.__names.nameplate2target = "Ivy"
+_G.__same.nameplate1target = "raid4"
+_G.__same.nameplate2target = "raid4"
+_G.__unitClass.raid4 = "PRIEST"
+F.ProtEvaluate()
+local tickTarget = F.ProtReadPlate("nameplate1")
+local tickOther = F.ProtReadPlate("nameplate2")
+check(tickTarget.line and tickTarget.line:find("Borin (tank)", 1, true) and not tickTarget.line:find("Ivy", 1, true),
+    "one-tick point at Ivy keeps the target plate on Borin, got " .. tostring(tickTarget.line))
+check(tickOther.line and tickOther.line:find("Borin (tank)", 1, true) and not tickOther.line:find("Ivy", 1, true),
+    "one-tick point at Ivy keeps the non-target plate on Borin, got " .. tostring(tickOther.line))
+_G.__time = 4004
+F.ProtEvaluate()
+_G.__time = 4005
+F.ProtEvaluate()
+local steadyTarget = F.ProtReadPlate("nameplate1")
+local steadyOther = F.ProtReadPlate("nameplate2")
+check(steadyTarget.line and steadyTarget.line:find("Ivy", 1, true),
+    "steady 3 s point switches the target plate to Ivy, got " .. tostring(steadyTarget.line))
+check(steadyOther.line and steadyOther.line:find("Ivy", 1, true),
+    "steady 3 s point switches the non-target plate to Ivy, got " .. tostring(steadyOther.line))
 
 -- N1: with no picks, a non-target lost plate still names the holder.
 TankRaid()
@@ -2035,8 +2100,9 @@ local helpTop = -_G.ForeverRaidFramesProtHelp._point[5]
 check(helpTop - noteBottom >= 2, "note and slash help keep at least 2 px between them")
 local helpText = _G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp:GetText() or ""
 check(_G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp._wrap == false, "slash help does not wrap")
-local helpWidth = _G.ForeverRaidFramesProtHelp.GetStringWidth and _G.ForeverRaidFramesProtHelp:GetStringWidth() or (#helpText * 6)
-check(helpWidth <= 720, "slash help measured width fits 720, got " .. tostring(helpWidth))
+-- Harness width model: GetStringWidth returns 6 px per character. That is an estimate, not a real font width.
+local helpWidth = _G.ForeverRaidFramesProtHelp:GetStringWidth()
+check(helpWidth <= 720, "slash help width estimate at 6 px per char fits 720, got " .. tostring(helpWidth))
 check(helpText:find("Drag while unlocked, out of combat.", 1, true) and helpText:find("Paladin only.", 1, true),
     "slash help keeps the drag and Paladin clauses")
 
