@@ -194,7 +194,7 @@ end
 local F = _G.ForeverRaidFrames
 F.InitDB()
 F.started = true
-check(F.VERSION == "0.7.2", "version is 0.7.2")
+check(F.VERSION == "0.8.0", "version is 0.8.0")
 
 local function armed(frame, name)
     check(frame ~= nil, name .. " exists")

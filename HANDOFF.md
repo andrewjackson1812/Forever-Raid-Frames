@@ -1,15 +1,28 @@
-# ForeverRaidFrames 0.7.2: handoff notes
+# ForeverRaidFrames 0.8.0: handoff notes
 
-Updated Dec 29, 2026. Times are 24-hour EST.
+Updated Dec 31, 2026. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.7.2. TOC `## Version: 0.7.2`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.7.2** (Honor bar hide after a battleground) is on branch `cursor/honor-bar-empty-container-072-55fc`, built on `main` 0.7.1 (`60a2401`).
+- **Repo version on this branch:** ForeverRaidFrames 0.8.0. TOC `## Version: 0.8.0`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.8.0** (Protection Paladin tank HUD) is on branch `cursor/prot-hud-v080-f8d3`, built on `main` 0.7.2.
+- **0.7.2** (Honor bar hide after a battleground) was merged to main in pull request #19.
 - **0.7.1** (Hide PvP Honor bar everywhere) was merged to main in pull request #18.
 - **0.7.0** (tabbed options window) was merged to main in pull request #17.
 - **0.6.22** (Hide BG Honor bar) was merged to main in pull request #16.
 - **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.8.0 (Protection Paladin tank HUD)
+- Tim asked for all 10 Prot ideas, then added idea 11: per-mob threat on enemy nameplates. Mockups: Prot HUD, Prot tab, nameplate threat.
+- `ProtPlan.lua` is pure logic. `ProtHud.lua` owns the plain UIParent frames, party/raid/solo scans, nameplate markers, probe, and the Prot tab.
+- Auto-show on a Paladin in Protection or with Righteous Fury up. Manual force toggle. Other classes register nothing.
+- HUD pieces unlock with `/frf prot unlock`, drag out of combat, scale from the Prot tab, and queue move/scale until `PLAYER_REGEN_ENABLED`.
+- Nameplate markers read `UnitDetailedThreatSituation` / `UnitThreatSituation` through pcall and `F.Plain`. Secret or empty readings hide the marker. No nameplate CVars.
+- `/frf prot probe` prints the APIs that still need Tim's in-game check: Holy Shield charges and aura fields, threat in party and raid, weapon skill, Defense, targettarget plainness, and nameplate threat.
+- Tests: `lua5.1 tests/prot_hud_080.lua`.
+- Checks on this branch: `luac5.1 -p` on all Lua files, 0 errors; `luacheck` 0 warnings / 0 errors on `ProtHud.lua`, `ProtPlan.lua`, and `tests/prot_hud_080.lua` with no ignored globals; addon-wide luacheck 0 warnings with undefined WoW globals ignored; `prot_hud_080` 422 checks, 0 failures; full `tests/` suite 20 files, 0 failures. Claude PR #20 review M1-M6, N1-N14, and re-review R1-R6 are fixed on this branch. Picked tanks last for the current group only.
+- Review fixes on the same 0.8.0 branch: `_G` API reads, chip font strings, dirty-flag ticks, player-only power events, no combat SetSize, queued lock, permanent-aura timers, equipped weapon skill, recycled nameplates, Paladin-only unlock, scale-safe places, AoE Consecration first, and mockup HUD pieces with real sliders.
+- In-game check: Protection Paladin, `/frf prot probe` in a party and in a raid, Off-Tank mode with Seal of Fury, nameplate dots with enemy nameplates on, drag and scale out of combat, confirm a Mage sees no Prot frames.
 
 ## 0.7.2 (Honor bar hide after a battleground)
 - Tim's in-game report: with `Hide PvP Honor bar` on, an empty segmented status bar appeared after leaving Darkspear Islands and returning to Stormwind. Chat showed the battleground group ending. The frame had no fill and no text.
@@ -454,7 +467,8 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.6.22 | Optional Hide BG Honor bar for Forever 1.60.1 Status Bar 1 in battlegrounds | merged to main in PR #16 |
 | 0.7.0 | Tabbed 760 x 620 options window, Move HUD boxes, Raid Debuff Focus and Range efficiency fixes | merged to main in PR #17 |
 | 0.7.1 | Hide PvP Honor bar everywhere when the toggle is on | merged to main in PR #18 |
-| 0.7.2 | Keep the empty status-bar container hidden after a battleground | not installed |
+| 0.7.2 | Keep the empty status-bar container hidden after a battleground | merged to main in PR #19 |
+| 0.8.0 | Protection Paladin tank HUD, nameplate threat dots, Prot tab | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

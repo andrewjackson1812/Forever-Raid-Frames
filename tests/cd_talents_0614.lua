@@ -166,7 +166,7 @@ local function loadAddon()
 end
 
 local F = loadAddon()
-check(F.VERSION == "0.7.2", "version is 0.7.2")
+check(F.VERSION == "0.8.0", "version is 0.8.0")
 
 -- ---------------------------------------------------------------- talents (0.6.14)
 -- Forever talent values from theforeverera.com talent pages (build 1.60.1.71346):

@@ -328,9 +328,9 @@ function _G.print()
 end
 
 local order = {
-    "LayoutPlan.lua", "RetPlan.lua", "BossPlan.lua", "RaidDebuffData.lua", "Core.lua", "HonorBar.lua", "Frames.lua",
+    "LayoutPlan.lua", "RetPlan.lua", "ProtPlan.lua", "BossPlan.lua", "RaidDebuffData.lua", "Core.lua", "HonorBar.lua", "Frames.lua",
     "SpellBar.lua", "MemberPick.lua", "Pins.lua", "UnitMenu.lua", "PinsPanel.lua",
-    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "RetBar.lua",
+    "CooldownFlash.lua", "ProcAlert.lua", "AlertLook.lua", "RetBar.lua", "ProtHud.lua",
     "SecureToggle.lua", "BossAlert.lua", "RaidDebuffFocus.lua", "Range.lua", "Settings.lua", "MinimapButton.lua",
     "IconMenu.lua",
 }

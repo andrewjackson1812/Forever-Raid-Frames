@@ -1,5 +1,5 @@
--- ForeverRaidFrames 0.7.2 — unified 6-tab opaque options window (760 x 620).
--- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames. Each tab is built
+-- ForeverRaidFrames 0.8.0 — unified 7-tab opaque options window (760 x 620).
+-- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames, Prot. Each tab is built
 -- the first time it is shown. Slash commands stay in their own 560 x 604 window.
 
 local F = _G.ForeverRaidFrames or {}
@@ -223,6 +223,8 @@ local function Refresh()
         F.RefreshRaidDebuffPanel()
     elseif currentTab == "range" and F.RefreshRangePanel then
         F.RefreshRangePanel()
+    elseif currentTab == "prot" and F.RefreshProtTab then
+        F.RefreshProtTab()
     end
 end
 
@@ -540,6 +542,9 @@ local function EnsureTab(key)
     elseif key == "range" and F.BuildRangeTab then
         F.BuildRangeTab(parent)
         tabBuilt.range = true
+    elseif key == "prot" and F.BuildProtTab then
+        F.BuildProtTab(parent)
+        tabBuilt.prot = true
     end
     return parent
 end
@@ -697,6 +702,22 @@ local function Build()
         end)
         PlaceOn(win, btn, rect)
         tabButtons[t.key] = btn
+        if t.key == "prot" then
+            local classFile
+            local unitClass = _G.UnitClass
+            if type(unitClass) == "function" then
+                local ok, _, file = pcall(unitClass, "player")
+                if ok and F.Plain then
+                    local p, tag = F.Plain(file)
+                    if tag == "ok" and type(p) == "string" then
+                        classFile = p
+                    end
+                end
+            end
+            if classFile ~= nil and classFile ~= "PALADIN" and btn.Hide then
+                btn:Hide()
+            end
+        end
         local body = CreateFrame("Frame", "ForeverRaidFramesTabBody" .. t.key, win)
         PlaceOn(win, body, r.content)
         body:Hide()
@@ -708,6 +729,7 @@ local function Build()
     F.bossPanel = tabFrames.boss
     F.raidDebuffPanel = tabFrames.debuffs
     F.rangePanel = tabFrames.range
+    F.protPanel = tabFrames.prot
     if tabFrames.cooldowns then
         tabFrames.cooldowns._frfName = "ForeverRaidFramesFlashPanel"
         _G.ForeverRaidFramesFlashPanel = tabFrames.cooldowns

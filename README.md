@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.7.2
+# Forever Raid Frames 0.8.0
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.8.0 (Protection Paladin tank HUD)
+
+`/frf` has a Prot tab for Protection Paladins. The HUD shows the next tank press, missing buffs, Holy Shield, defensives, threat, mana, a pre-pull checklist, and an optional post-fight line. Off-Tank mode warns if Seal of Fury is up, because judging it taunts. Enemy nameplates can show a threat dot. Unlock the HUD to drag each piece; size sliders are on the Prot tab. `/frf prot probe` prints the Forever API readings that still need an in-game check. Other classes see nothing.
 
 ## 0.7.2 (Honor bar hide after a battleground)
 

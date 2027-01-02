@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.0 (Protection Paladin tank HUD)
+- New Prot tab in the 760 x 620 `/frf` window. Paladin only. It shows
+  automatically in Protection, or when Righteous Fury is up, and a manual
+  toggle can keep it on. Other classes see nothing and register no events.
+- Ten tank tools, all visual, never auto-cast: priority strip with ST / AoE /
+  Off-Tank modes and a Seal of Fury taunt guard; missing Righteous Fury, Aura
+  and Seal warnings; Holy Shield charges and the 2 Holy Strike window;
+  defensive cooldowns with a Forbearance lock (Lay on Hands stays free);
+  threat lead and a Mob on Healer alert that scans party1-4 or raid1-40 by
+  role; mana pacing; out-of-combat pre-pull checklist; weapon skill and
+  Defense warnings; target-of-target and a 6 second bubble-taunt timer;
+  optional post-fight summary with no combat log.
+- Idea 11: each enemy nameplate in combat with your group can show a colored
+  threat dot (green safe, amber slipping or status 2, red lost) and optional
+  threat % and holder name. Secret or missing threat hides the marker.
+- Every HUD piece is movable while unlocked and resizable from the Prot tab,
+  with an icon-size option for the spell strip. Places and sizes save per
+  character. Reset Positions restores the defaults. Nothing moves or resizes
+  in combat; the change waits until combat ends. `/frf prot unlock` and
+  `/frf prot lock` do the same.
+- `/frf prot probe` prints Holy Shield aura data, threat API returns in the
+  current group, weapon skill, Defense, target-of-target plainness, and
+  nameplate threat values.
+- Review fixes: player-only power events, dirty-flag ticks, scale-safe places,
+  equipped-weapon skill, recycled nameplates, Paladin-only unlock, and HUD
+  pieces that follow the approved mockups.
+- Re-review fixes: priority-strip labels sit between the title and the icons,
+  a secret Righteous Fury read keeps the last known value, nameplate remove
+  clears cached threat, and Unknown group names re-resolve.
+- Picked tanks on the Prot tab: check group members, or use `/frf prot tank`,
+  `/frf prot tanks`, and `/frf prot tanks clear`. The list overrides role and
+  Main Tank for the Prot HUD loose-aggro alarm only. It lasts for the current
+  group, survives `/reload` in that group, and clears when you leave.
+  A party that converts to a raid keeps the picks. A picked co-tank holding
+  your target shows CO-TANK — SAFE and does not count as an aggro loss.
+- Tests: tests/prot_hud_080.lua.
+
 ## 0.7.2 (Honor bar hide after a battleground)
 - With `Hide PvP Honor bar` on, leaving a battleground no longer leaves an empty
   segmented status-bar frame on screen. Forever 1.60.1 shows Honor while
