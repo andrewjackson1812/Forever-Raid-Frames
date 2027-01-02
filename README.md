@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.8.1
+# Forever Raid Frames 0.8.2
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.8.2 (Prot HUD holder-read nits)
+
+Nameplate holder reads no longer allocate a closure on every call. A Lua error in that read still hides the holder on that plate and is written to the diagnostic log at most once per 10 seconds per message. Nothing new is printed to chat.
 
 ## 0.8.1 (Mana consumable reminders)
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.2 (Prot HUD holder-read nits)
+- Nameplate holder reads reuse one file-level `ReadHolder` function, so
+  `PlateHolderInfo` no longer allocates a closure on every call. The shared
+  name cache, `ClearNameRead` on both outcomes, and the `UnitKey` tank match
+  stay the same.
+- If that holder read hits a Lua error, the plate still shows no holder, and
+  the error is written to the diagnostic log at most once per 10 seconds per
+  distinct message. Nothing is printed to chat.
+- Comments record that `nameReadName` and `nameReadRealm` may hold secret
+  values for one `PlateHolderInfo` call only, must never be compared, joined,
+  saved, or read outside `Plain`, and are wiped by `ClearNameRead`.
+- Tests: tests/prot_hud_080.lua.
+
 ## 0.8.1 (Mana consumable reminders)
 - Two reminder icons, Major Mana Potion (item 13444) and Dark Rune (item 20520),
   use the same gold glow as a spell-ready cooldown icon. Textures come from the

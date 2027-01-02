@@ -1,4 +1,4 @@
--- ForeverRaidFrames 0.8.1 — unified 7-tab opaque options window (760 x 720).
+-- ForeverRaidFrames 0.8.2 — unified 7-tab opaque options window (760 x 720).
 -- Tabs: Home, Cooldowns, Boss, Debuffs, Range, Raid Frames, Prot. Each tab is built
 -- the first time it is shown. Slash commands stay in their own 560 x 604 window.
 

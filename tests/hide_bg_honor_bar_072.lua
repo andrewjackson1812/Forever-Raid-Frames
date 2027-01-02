@@ -548,7 +548,7 @@ local function loadHonorBar()
 end
 
 _G.ForeverRaidFrames = {
-    VERSION = "0.8.1",
+    VERSION = "0.8.2",
     db = { hideBgHonorBar = false },
     Log = function() end,
     Save = function() end,

@@ -470,6 +470,9 @@ local function UnitClassFile(unit)
 end
 
 -- The shared UnitName read is only valid inside PlateHolderInfo.
+-- nameReadName and nameReadRealm may hold secret values for one PlateHolderInfo
+-- call only. They must never be compared, joined, saved, or read outside Plain.
+-- ClearNameRead wipes them.
 local nameReadBatch = false
 local nameReadUnit, nameReadName, nameReadRealm, nameReadOk
 
@@ -478,6 +481,9 @@ local function ClearNameRead()
     nameReadUnit, nameReadName, nameReadRealm, nameReadOk = nil, nil, nil, false
 end
 
+-- May copy secret name and realm into the file locals for this PlateHolderInfo
+-- call only. Those values must never be compared, joined, saved, or read
+-- outside Plain. ClearNameRead wipes them.
 local function ReadUnitName(unit)
     if nameReadBatch and nameReadOk and nameReadUnit == unit then
         return nameReadName, nameReadRealm, true
@@ -1929,6 +1935,45 @@ local function PlateHolderUnit(mob)
     return nil
 end
 
+local HOLDER_ERR_GAP = 10
+local holderErrAt = {}
+
+local function ReadHolder(unit)
+    local plain = UnitNamePlain(unit)
+    local isHealer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
+    local isTank = false
+    local active, picked = PickedState()
+    if active and unit ~= "player" then
+        local key = UnitKey(unit)
+        isTank = key ~= nil and picked[key] == true
+    end
+    return plain, isHealer, isTank
+end
+
+local function HolderErrorText(err)
+    if type(err) == "string" then
+        return err
+    end
+    local okText, text = pcall(tostring, err)
+    if okText and type(text) == "string" then
+        return text
+    end
+    return "holder read failed"
+end
+
+local function LogHolderError(err)
+    local msg = HolderErrorText(err)
+    local now = Now()
+    local last = holderErrAt[msg]
+    if type(last) == "number" and (now - last) < HOLDER_ERR_GAP then
+        return
+    end
+    holderErrAt[msg] = now
+    if type(F.Log) == "function" then
+        F.Log("prot", "holder read: " .. msg)
+    end
+end
+
 local function PlateHolderInfo(mob)
     local unit = PlateHolderUnit(mob)
     if not unit then
@@ -1937,19 +1982,10 @@ local function PlateHolderInfo(mob)
     end
     ClearNameRead()
     nameReadBatch = true
-    local ok, name, healer, tank = pcall(function()
-        local plain = UnitNamePlain(unit)
-        local isHealer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
-        local isTank = false
-        local active, picked = PickedState()
-        if active and unit ~= "player" then
-            local key = UnitKey(unit)
-            isTank = key ~= nil and picked[key] == true
-        end
-        return plain, isHealer, isTank
-    end)
+    local ok, name, healer, tank = pcall(ReadHolder, unit)
     ClearNameRead()
     if not ok then
+        LogHolderError(name)
         return nil, false, false
     end
     return name, healer, tank

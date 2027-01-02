@@ -374,7 +374,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local PP = _G.ForeverRaidFrames_ProtPlan
-check(F.VERSION == "0.8.1", "version is 0.8.1")
+check(F.VERSION == "0.8.2", "version is 0.8.2")
 check(PP ~= nil, "ProtPlan loaded")
 
 -- Priority per mode
@@ -1958,6 +1958,126 @@ _G.__realms.nameplate1 = "RealmD"
 check(F.ProtUnitNamePlain("nameplate1") == "Newmob" and F.ProtUnitKey("nameplate1") == "Newmob-RealmD",
     "nameplate token name refreshes after PlateHolderInfo")
 _G.__realms = nil
+
+-- An1-n1: PlateHolderInfo reuses one file-level ReadHolder; no per-call closure.
+local function upvalue(fn, want)
+    if type(fn) ~= "function" or type(debug) ~= "table" or type(debug.getupvalue) ~= "function" then
+        return nil
+    end
+    local i = 1
+    while true do
+        local name, value = debug.getupvalue(fn, i)
+        if not name then
+            return nil
+        end
+        if name == want then
+            return value
+        end
+        i = i + 1
+    end
+end
+local holderSrcFile = io.open(ADDON .. "/ProtHud.lua", "r")
+local holderSrc = holderSrcFile and holderSrcFile:read("*a") or ""
+if holderSrcFile then holderSrcFile:close() end
+check(holderSrc:find("local function ReadHolder(unit)", 1, true) ~= nil, "ReadHolder is a file-level local function")
+check(holderSrc:find("pcall(ReadHolder, unit)", 1, true) ~= nil, "PlateHolderInfo calls pcall(ReadHolder, unit)")
+local holderFnAt = holderSrc:find("local function PlateHolderInfo(mob)", 1, true)
+local holderFnEnd = holderSrc:find("\nfunction F.ProtReadPlate", holderFnAt or 1, true)
+local holderFnSrc = (holderFnAt and holderFnEnd) and holderSrc:sub(holderFnAt, holderFnEnd - 1) or ""
+check(holderFnSrc:find("pcall(function()", 1, true) == nil, "PlateHolderInfo does not allocate a closure")
+local plateHolderInfo = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+local readHolderBefore = upvalue(plateHolderInfo, "ReadHolder")
+check(type(plateHolderInfo) == "function", "ProtReadPlate holds PlateHolderInfo as an upvalue")
+check(type(readHolderBefore) == "function", "PlateHolderInfo holds ReadHolder as a stable upvalue")
+TankRaid()
+_G.__threat = {
+    ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate1")
+for _ = 1, 4 do
+    F.ProtEvaluate()
+    F.ProtReadPlate("nameplate1")
+end
+local readHolderAfter = upvalue(upvalue(F.ProtReadPlate, "PlateHolderInfo"), "ReadHolder")
+check(readHolderAfter == readHolderBefore, "ReadHolder stays the same function across PlateHolderInfo calls")
+
+-- An1-n2: a forced ReadHolder error logs once, does not throw, and leaves no cached name.
+local function protHolderLogs()
+    local n, last = 0, nil
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and e.kind == "prot" and type(e.detail) == "string"
+            and e.detail:find("forced holder read", 1, true) then
+            n = n + (e.count or 1)
+            last = e
+        end
+    end
+    return n, last
+end
+TankRaid()
+_G.__threat = {
+    ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate1")
+for _ = 1, 4 do
+    F.ProtEvaluate()
+end
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+local realHealer = PP.IsHealer
+PP.IsHealer = function()
+    error("forced holder read")
+end
+_G.__time = 4000
+local threw = false
+local plateOk, plateErr = pcall(F.ProtReadPlate, "nameplate1")
+if not plateOk then
+    threw = true
+end
+check(not threw, "forced ReadHolder error does not throw from F.ProtReadPlate, got " .. tostring(plateErr))
+for _ = 1, 5 do
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+local logCount, logEntry = protHolderLogs()
+check(logCount == 1, "forced holder error produces exactly one throttled F.Log entry, got " .. tostring(logCount))
+check(logEntry and logEntry.detail:find("holder read:", 1, true) and logEntry.detail:find("forced holder read", 1, true),
+    "throttled F.Log entry carries the error message, got " .. tostring(logEntry and logEntry.detail))
+check(#_G.__chat == 0, "holder read errors are not printed to chat")
+_G.__time = 4009
+pcall(F.ProtReadPlate, "nameplate1")
+check(protHolderLogs() == 1, "same holder error stays throttled inside 10 s")
+_G.__time = 4010
+pcall(F.ProtReadPlate, "nameplate1")
+check(protHolderLogs() == 2, "same holder error logs again after 10 s")
+_G.__names.raid1 = "After1"
+_G.__realms = { raid1 = "RealmZ" }
+check(F.ProtUnitNamePlain("raid1") == "After1", "raid1 re-read after a holder error returns After1")
+_G.__names.raid1 = "After2"
+check(F.ProtUnitNamePlain("raid1") == "After2" and F.ProtUnitKey("raid1") == "After2-RealmZ",
+    "raid1 re-read after a name change returns After2 and After2-RealmZ")
+PP.IsHealer = realHealer
+_G.__realms = nil
+
+-- An1-n3: secret name locals are documented at the declaration and at ReadUnitName.
+check(holderSrc:find("nameReadName and nameReadRealm may hold secret values", 1, true) ~= nil,
+    "declaration comments that nameReadName and nameReadRealm may hold secrets")
+check(holderSrc:find("May copy secret name and realm into the file locals", 1, true) ~= nil,
+    "ReadUnitName comments that cached names may be secret")
+check(holderSrc:find("must never be compared, joined, saved, or read outside Plain", 1, true) ~= nil,
+    "secret name comments forbid compare, join, save, and reads outside Plain")
+check(holderSrc:find("ClearNameRead wipes them", 1, true) ~= nil, "secret name comments say ClearNameRead wipes them")
 
 -- N1: with no picks, a non-target lost plate still names the holder.
 TankRaid()
