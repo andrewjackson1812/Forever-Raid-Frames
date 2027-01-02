@@ -72,7 +72,10 @@ local function widget()
             elseif key == "SetPoint" then
                 self._point = { a, b, c, d, e }
             elseif key == "GetPoint" then
-                local p = self._point or { "CENTER", _G.UIParent, "CENTER", 0, 0 }
+                local p = self._point
+                if not p then
+                    return nil
+                end
                 return p[1], p[2], p[3], p[4], p[5]
             elseif key == "ClearAllPoints" then
                 self._point = nil
@@ -323,14 +326,43 @@ local function readyState()
     _G.__time = 1000
 end
 
+local function assertPlaced(frame, size, x, y, label)
+    check(frame ~= nil, label .. " frame exists")
+    if not frame then
+        return
+    end
+    local point, _, relPoint, px, py = frame:GetPoint(1)
+    check(point == "CENTER" and relPoint == "CENTER", label .. " has a CENTER anchor")
+    check(px == x and py == y, label .. " place is " .. tostring(x) .. ", " .. tostring(y))
+    check(frame._w == size, label .. " width is " .. tostring(size) .. ", got " .. tostring(frame._w))
+    check(frame.icon and frame.icon._w == size, label .. " icon size is " .. tostring(size))
+end
+
+-- First show happens in combat with no prior Move HUD Boxes or preview.
 readyState()
+check(F.hudMoving ~= true, "first show is not during Move HUD Boxes")
 F.ManaRemindRefresh()
 check(potionFrame() and potionFrame():IsShown(), "potion shows at 74% in combat in a group")
 check(runeFrame() and runeFrame():IsShown(), "rune shows at 74% in combat in a group")
+assertPlaced(potionFrame(), 56, -40, 48, "first combat potion")
+assertPlaced(runeFrame(), 56, 40, 48, "first combat rune")
 check(potionFrame().icon and potionFrame().icon._texture == 134831, "potion texture comes from the item icon")
 check(runeFrame().icon and runeFrame().icon._texture == 136150, "rune texture comes from the item icon")
 check(potionFrame().glow ~= nil, "potion uses the gold glow texture")
 check(potionFrame()._mouse ~= true, "live potion icon is visual only")
+
+-- Leaving combat keeps the same anchor and size.
+_G.__lock = false
+F.ManaRemindRefresh()
+assertPlaced(potionFrame(), 56, -40, 48, "after combat potion")
+assertPlaced(runeFrame(), 56, 40, 48, "after combat rune")
+
+-- A second combat still shows the same anchored, sized icons.
+readyState()
+F.ManaRemindRefresh()
+check(potionFrame():IsShown() and runeFrame():IsShown(), "second combat shows both reminders")
+assertPlaced(potionFrame(), 56, -40, 48, "second combat potion")
+assertPlaced(runeFrame(), 56, 40, 48, "second combat rune")
 
 -- Thresholds 79 / 80 / 81.
 _G.__mana = 7900
@@ -428,16 +460,15 @@ check(F.ManaRemindDB().runeSize == 56, "rune size stays independent")
 F.SetManaRemindSize("rune", 48)
 check(F.ManaRemindDB().runeSize == 48, "rune size saves 48")
 
--- Combat refuses SetSize and queues it.
+-- Own UIParent frames can change size in combat.
 _G.__lock = true
 F.hudMoving = false
-local before = potionFrame()._sizeCalls or 0
 F.SetManaRemindSize("potion", 70)
-check((potionFrame()._sizeCalls or 0) == before, "combat does not SetSize the potion icon")
-check(F.ManaRemindDB().potionSize == 70, "combat still saves the requested potion size")
+check(F.ManaRemindDB().potionSize == 70, "combat saves the requested potion size")
+check(potionFrame()._w == 70, "combat applies the potion size on the addon's own frame")
 _G.__lock = false
 F.ManaRemindRefresh()
-check(potionFrame()._w == 70, "queued potion size applies after combat")
+check(potionFrame()._w == 70, "potion size stays 70 after combat")
 
 F.ResetManaRemindPositions()
 m = F.ManaRemindDB()

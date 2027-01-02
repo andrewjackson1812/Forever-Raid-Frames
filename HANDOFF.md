@@ -1,6 +1,6 @@
 # ForeverRaidFrames 0.8.1: handoff notes
 
-Updated Jan 2, 2027. Times are 24-hour EST.
+Updated Jan 1, 2027. Times are 24-hour EST.
 
 ## Current state
 - **Repo version on this branch:** ForeverRaidFrames 0.8.1. TOC `## Version: 0.8.1`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.8.1 adds `db.manaRemind` (potion/rune/groupCombat default on, threshold 80, icon size 56). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
@@ -18,7 +18,7 @@ Updated Jan 2, 2027. Times are 24-hour EST.
 - Two HUD icons: Major Mana Potion (13444) and Dark Rune (20520). Textures come from `C_Item.GetItemIconByID` / `GetItemIcon`. Same gold glow as the spell-ready flash.
 - Show only when mana is at or below the threshold (default 80%), the item count is above 0, and that item is off cooldown. Default also requires combat in a party or raid. Secret mana, count, or cooldown values hide the icon.
 - Events: player `UNIT_POWER_UPDATE` / `UNIT_POWER_FREQUENT`, `BAG_UPDATE_COOLDOWN`, `BAG_UPDATE_DELAYED`, `SPELL_UPDATE_COOLDOWN`, `PLAYER_REGEN_*`, `GROUP_ROSTER_UPDATE`. Updates are throttled; no idle OnUpdate.
-- Each icon has its own saved place and size. Move HUD Boxes and Show alert boxes out of combat show the boxes. Size and place changes wait until combat ends. Reset position restores the defaults.
+- Each icon has its own saved place and size. Move HUD Boxes and Show alert boxes out of combat show the boxes. The icons are the addon's own UIParent frames, so they are anchored and sized even when first shown in combat. Reset position restores the defaults.
 - Cooldowns tab card: potion reminder, Dark Rune reminder, only in combat in a party or raid, threshold slider, potion size, rune size, Move HUD Boxes, Reset position. The options window is 760 x 720 so the card fits under the paladin cooldown controls.
 - Tests: `lua5.1 tests/mana_remind_081.lua`.
 

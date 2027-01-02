@@ -4,7 +4,7 @@
 -- off cooldown. Default: only in combat in a party or raid, matching the
 -- cooldown alerts. Textures come from the item at runtime. Icons are the
 -- addon's own UIParent frames, never click-to-cast. Secret mana or cooldown
--- values hide the icon. Size and place changes wait until combat ends.
+-- values hide the icon. These UIParent frames can be anchored and sized in combat.
 
 local F = _G.ForeverRaidFrames or {}
 _G.ForeverRaidFrames = F
@@ -52,8 +52,6 @@ local tabUI = {}
 local eventFrame
 local eventsOn = false
 local dirty = false
-local pendingApply = false
-local pendingSize = {}
 local lastShown = {}
 local lastTexture = {}
 local lastSize = {}
@@ -452,12 +450,19 @@ local function PaintBorder(frame, on)
     end
 end
 
+local function FrameHasAnchor(frame)
+    if not frame or not frame.GetPoint then
+        return false
+    end
+    local point = frame:GetPoint(1)
+    local p, tag = Plain(point)
+    return tag == "ok" and type(p) == "string"
+end
+
+-- These are the addon's own UIParent frames, so SetPoint and SetSize are
+-- allowed in combat. Always anchor and size them, including the first show.
 local function PlaceFrame(frame, def, size)
     if not frame or not def then
-        return
-    end
-    if InLockdown() then
-        pendingApply = true
         return
     end
     local m = F.ManaRemindDB()
@@ -475,6 +480,19 @@ local function PlaceFrame(frame, def, size)
     if pos and frame.ClearAllPoints and frame.SetPoint then
         frame:ClearAllPoints()
         frame:SetPoint(pos.point, _G.UIParent, pos.relPoint, pos.x, pos.y)
+    end
+end
+
+local function PlaceMissingFrames()
+    local m = F.ManaRemindDB()
+    for i = 1, #ITEMS do
+        local def = ITEMS[i]
+        local frame = frames[def.key]
+        if frame and not FrameHasAnchor(frame) then
+            local size = m and m[def.sizeKey] or F.MANA_REMIND_SIZE_DEFAULT
+            lastSize[def.key] = nil
+            PlaceFrame(frame, def, size)
+        end
     end
 end
 
@@ -524,12 +542,9 @@ local function ApplySizeNow(key, size)
     size = math.floor(Clamp(size, F.MANA_REMIND_SIZE_MIN, F.MANA_REMIND_SIZE_MAX, F.MANA_REMIND_SIZE_DEFAULT) + 0.5)
     m[def.sizeKey] = size
     local frame = frames[key]
-    if frame and not InLockdown() then
+    if frame then
         lastSize[key] = nil
         PlaceFrame(frame, def, size)
-    elseif InLockdown() then
-        pendingSize[key] = size
-        pendingApply = true
     end
 end
 
@@ -550,11 +565,6 @@ end
 function F.ResetManaRemindPositions()
     local m = F.ManaRemindDB()
     if not m then
-        return
-    end
-    if InLockdown() then
-        pendingApply = true
-        m._resetPending = true
         return
     end
     m._resetPending = nil
@@ -741,8 +751,9 @@ local function ShowIcon(def, preview)
         frame.icon:SetTexture(icon)
         lastTexture[def.key] = icon
     end
-    if frame.text then
+    if frame.text and frame._labelText ~= def.name then
         frame.text:SetText(def.name)
+        frame._labelText = def.name
     end
     PaintBorder(frame, preview and true or false)
     SetMouseForMove(frame, preview and true or false)
@@ -773,18 +784,8 @@ end
 
 function F.ManaRemindRefresh()
     dirty = false
-    if pendingApply and not InLockdown() then
-        local m = F.ManaRemindDB()
-        if m and m._resetPending then
-            F.ResetManaRemindPositions()
-        else
-            for key, size in pairs(pendingSize) do
-                ApplySizeNow(key, size)
-                pendingSize[key] = nil
-            end
-        end
-        pendingApply = false
-    end
+    -- Safety net: a frame created before it was placed must still get an anchor.
+    PlaceMissingFrames()
     local preview = MovePreviewWanted()
     for i = 1, #ITEMS do
         local def = ITEMS[i]
@@ -935,9 +936,6 @@ function F.ManaRemindStart()
                 if tag == "ok" and id ~= F.MANA_POTION_ID and id ~= F.MANA_RUNE_ID then
                     return
                 end
-            end
-            if event == "PLAYER_REGEN_ENABLED" then
-                pendingApply = true
             end
             F.ManaRemindMarkDirty()
         end)

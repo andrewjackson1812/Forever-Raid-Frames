@@ -596,7 +596,7 @@ local function ScaleToScreen()
     end
     local ui = _G.UIParent
     local h = ui and ui.GetHeight and ui:GetHeight()
-    local need = (L and L.SETTINGS_H) or 720
+    local need = ((L and L.SETTINGS_H) or 720) + 40
     if type(h) == "number" and h > 0 and h < need then
         win:SetScale(h / need)
     elseif win.SetScale then

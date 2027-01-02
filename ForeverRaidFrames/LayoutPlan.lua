@@ -826,7 +826,7 @@ function L.ManaRemindIssues(y0)
         if a.x < -0.5 or a.y < -0.5 or a.x + a.w > (L.TAB_CONTENT_W or 736) + 0.5 then
             issues[#issues + 1] = "outside " .. tostring(a.name)
         end
-        if a.y + a.h > (L.TAB_CONTENT_H or 646) + 0.5 then
+        if a.y + a.h > (L.TAB_CONTENT_H or 654) + 0.5 then
             issues[#issues + 1] = "tall " .. tostring(a.name)
         end
         for j = i + 1, #list do
@@ -851,7 +851,7 @@ function L.ManaRemindIssues(y0)
     clip(r.runeSizeLabel)
     clip(r.moveHud)
     clip(r.resetPos)
-    if L.CooldownsTabHeight(true) > (L.TAB_CONTENT_H or 646) then
+    if L.CooldownsTabHeight(true) > (L.TAB_CONTENT_H or 654) then
         issues[#issues + 1] = "tab tall " .. tostring(L.CooldownsTabHeight(true))
     end
     return issues
