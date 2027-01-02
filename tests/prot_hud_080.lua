@@ -2347,6 +2347,76 @@ check(logHasText("holder read failed (table)"), "a table error gets the fixed ki
 check(not logHasText("table: 0x"), "a table error does not log a tostring address")
 check(not logHasText("table:"), "a table error log line has no table address")
 PP.IsHealer = realHealer
+
+-- N6: the 200-byte cap trims a partial UTF-8 sequence and keeps the result valid.
+local function validUtf8(s)
+    if type(s) ~= "string" then
+        return false
+    end
+    local i = 1
+    while i <= #s do
+        local b = s:byte(i)
+        local need
+        if b <= 127 then
+            need = 1
+        elseif b >= 194 and b <= 223 then
+            need = 2
+        elseif b >= 224 and b <= 239 then
+            need = 3
+        elseif b >= 240 and b <= 244 then
+            need = 4
+        else
+            return false
+        end
+        if i + need - 1 > #s then
+            return false
+        end
+        for j = 1, need - 1 do
+            local c = s:byte(i + j)
+            if c < 128 or c > 191 then
+                return false
+            end
+        end
+        i = i + need
+    end
+    return true
+end
+local function storedHolderMsg(prefix)
+    local found = nil
+    for key in pairs(holderErrTable() or {}) do
+        if type(key) == "string" and key:sub(1, #prefix) == prefix then
+            found = key
+        end
+    end
+    return found
+end
+local function capCase(label, msg, when, prefix)
+    lostPlateReady()
+    F.logOn = true
+    F.log = { n = 0, entries = {} }
+    _G.__time = when
+    PP.IsHealer = function()
+        error(msg, 0)
+    end
+    local ok = pcall(F.ProtReadPlate, "nameplate1")
+    local stored = storedHolderMsg(prefix)
+    check(ok, label .. " does not escape F.ProtReadPlate")
+    check(type(stored) == "string" and #stored <= 200, label .. " is stored at 200 bytes or fewer, got " .. tostring(stored and #stored))
+    check(validUtf8(stored), label .. " stays valid UTF-8")
+    check(logHasText("holder read: " .. tostring(stored)), label .. " log line matches the stored text")
+    return stored
+end
+local two = capCase("2-byte cut", string.rep("A", 199) .. "\195\169", 12000, "A")
+check(two == string.rep("A", 199), "a cut inside a 2-byte character drops the partial sequence, got " .. tostring(two and #two))
+local three = capCase("3-byte cut", string.rep("B", 199) .. "\226\130\172", 12100, "B")
+check(three == string.rep("B", 199), "a cut inside a 3-byte character drops the partial sequence, got " .. tostring(three and #three))
+local four = capCase("4-byte cut", string.rep("C", 198) .. "\240\159\152\128", 12200, "C")
+check(four == string.rep("C", 198), "a cut inside a 4-byte character drops the partial sequence, got " .. tostring(four and #four))
+local ascii200 = capCase("ASCII 200", string.rep("D", 200), 12300, "D")
+check(ascii200 == string.rep("D", 200), "a plain ASCII error of exactly 200 bytes is kept whole")
+local ascii201 = capCase("ASCII 201", string.rep("E", 201), 12400, "E")
+check(ascii201 == string.rep("E", 200), "a plain ASCII error of 201 bytes is stored at 200 bytes")
+PP.IsHealer = realHealer
 end
 runHolderReviewNits()
 

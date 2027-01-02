@@ -1984,6 +1984,45 @@ local function ValueIsSecret(v)
     return tag == "secret"
 end
 
+-- Cap at 200 bytes, then drop a trailing partial UTF-8 sequence.
+local function CapHolderError(msg)
+    if type(msg) ~= "string" then
+        return "holder read failed"
+    end
+    if #msg <= HOLDER_ERR_LEN then
+        return msg
+    end
+    local cut = msg:sub(1, HOLDER_ERR_LEN)
+    local n = #cut
+    while n > 0 do
+        local b = cut:byte(n)
+        if b < 128 or b > 191 then
+            break
+        end
+        n = n - 1
+    end
+    if n < 1 then
+        return ""
+    end
+    local lead = cut:byte(n)
+    local need = 1
+    if lead >= 194 and lead <= 223 then
+        need = 2
+    elseif lead >= 224 and lead <= 239 then
+        need = 3
+    elseif lead >= 240 and lead <= 244 then
+        need = 4
+    elseif lead >= 128 then
+        n = n - 1
+        return cut:sub(1, n)
+    end
+    local have = #cut - n + 1
+    if need > have then
+        n = n - 1
+    end
+    return cut:sub(1, n)
+end
+
 local function HolderErrorText(err)
     if ValueIsSecret(err) then
         return HOLDER_ERR_SECRET
@@ -1997,10 +2036,7 @@ local function HolderErrorText(err)
     end
     local kind = type(plain)
     if kind == "string" then
-        if #plain > HOLDER_ERR_LEN then
-            return plain:sub(1, HOLDER_ERR_LEN)
-        end
-        return plain
+        return CapHolderError(plain)
     end
     -- table, userdata, function, and thread tostring values include addresses.
     if kind == "table" or kind == "userdata" or kind == "function" or kind == "thread" then
@@ -2015,10 +2051,7 @@ local function HolderErrorText(err)
         return HOLDER_ERR_SECRET
     end
     if textTag == "ok" and type(plainText) == "string" then
-        if #plainText > HOLDER_ERR_LEN then
-            return plainText:sub(1, HOLDER_ERR_LEN)
-        end
-        return plainText
+        return CapHolderError(plainText)
     end
     return "holder read failed"
 end
@@ -2056,9 +2089,7 @@ local function LogHolderError(err)
     if ValueIsSecret(msg) or type(msg) ~= "string" then
         msg = HOLDER_ERR_SECRET
     end
-    if #msg > HOLDER_ERR_LEN then
-        msg = msg:sub(1, HOLDER_ERR_LEN)
-    end
+    msg = CapHolderError(msg)
     local now = Now()
     if (now - holderErrWindowAt) >= HOLDER_ERR_GAP then
         holderErrWindowAt = now
