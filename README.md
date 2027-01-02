@@ -1,6 +1,10 @@
-# Forever Raid Frames 0.8.2
+# Forever Raid Frames 0.8.3
 
 Compact raid and party frames for **World of Warcraft Forever** (interface 16001). The addon sits beside the default raid frames and does not replace them.
+
+## 0.8.3 (Prot HUD holder-error log bounds)
+
+Holder-read error text is capped at 200 characters. Those log lines are limited so a long storm of distinct errors cannot push every other diagnostic line out of the log. When logging is off, the holder-error path does no throttle work.
 
 ## 0.8.2 (Prot HUD holder-read nits)
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3 (Prot HUD holder-error log bounds)
+- Holder-read error text is capped at 200 characters before the throttle
+  lookup and the log write.
+- Holder-read errors write at most 16 log lines per minute, so a long storm
+  of distinct errors cannot push every other diagnostic line out of the log.
+- When logging is off, the holder-error logger returns before it builds a
+  message, prunes the throttle table, or counts a write.
+- Tests: tests/prot_hud_080.lua.
+
 ## 0.8.2 (Prot HUD holder-read nits)
 - Nameplate holder reads reuse one file-level `ReadHolder` function, so
   `PlateHolderInfo` no longer allocates a closure on every call. The shared

@@ -1938,10 +1938,15 @@ end
 local HOLDER_ERR_GAP = 10
 local HOLDER_ERR_CAP = 16
 local HOLDER_ERR_WRITES = 8
+local HOLDER_ERR_LEN = 200
+local HOLDER_ERR_MINUTE = 60
+local HOLDER_ERR_PER_MIN = 16
 local HOLDER_ERR_SECRET = "holder read failed (secret error)"
 local holderErrAt = {}
 local holderErrWrites = 0
 local holderErrWindowAt = 0
+local holderErrMinuteAt = 0
+local holderErrMinuteWrites = 0
 
 local function ReadHolder(unit)
     local plain = UnitNamePlain(unit)
@@ -1992,6 +1997,9 @@ local function HolderErrorText(err)
     end
     local kind = type(plain)
     if kind == "string" then
+        if #plain > HOLDER_ERR_LEN then
+            return plain:sub(1, HOLDER_ERR_LEN)
+        end
         return plain
     end
     -- table, userdata, function, and thread tostring values include addresses.
@@ -2007,6 +2015,9 @@ local function HolderErrorText(err)
         return HOLDER_ERR_SECRET
     end
     if textTag == "ok" and type(plainText) == "string" then
+        if #plainText > HOLDER_ERR_LEN then
+            return plainText:sub(1, HOLDER_ERR_LEN)
+        end
         return plainText
     end
     return "holder read failed"
@@ -2038,14 +2049,24 @@ local function PruneHolderErrors(now)
 end
 
 local function LogHolderError(err)
+    if F.logOn ~= true then
+        return
+    end
     local msg = HolderErrorText(err)
     if ValueIsSecret(msg) or type(msg) ~= "string" then
         msg = HOLDER_ERR_SECRET
+    end
+    if #msg > HOLDER_ERR_LEN then
+        msg = msg:sub(1, HOLDER_ERR_LEN)
     end
     local now = Now()
     if (now - holderErrWindowAt) >= HOLDER_ERR_GAP then
         holderErrWindowAt = now
         holderErrWrites = 0
+    end
+    if (now - holderErrMinuteAt) >= HOLDER_ERR_MINUTE then
+        holderErrMinuteAt = now
+        holderErrMinuteWrites = 0
     end
     PruneHolderErrors(now)
     local last = holderErrAt[msg]
@@ -2055,9 +2076,13 @@ local function LogHolderError(err)
     if holderErrWrites >= HOLDER_ERR_WRITES then
         return
     end
+    if holderErrMinuteWrites >= HOLDER_ERR_PER_MIN then
+        return
+    end
     holderErrAt[msg] = now
     PruneHolderErrors(now)
     holderErrWrites = holderErrWrites + 1
+    holderErrMinuteWrites = holderErrMinuteWrites + 1
     if type(F.Log) == "function" then
         F.Log("prot", "holder read: " .. msg)
     end

@@ -374,7 +374,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local PP = _G.ForeverRaidFrames_ProtPlan
-check(F.VERSION == "0.8.2", "version is 0.8.2")
+check(F.VERSION == "0.8.3", "version is 0.8.3")
 check(PP ~= nil, "ProtPlan loaded")
 
 -- Priority per mode
@@ -2234,6 +2234,121 @@ check(#_G.__chat == 0, "flood holder errors are not printed to chat")
 PP.IsHealer = realHealer
 _G.__realms = nil
 _G.__secretName = nil
+
+-- N1-N4 live in their own function so the main chunk stays under Lua 5.1's local limit.
+local function runHolderReviewNits()
+-- N1: a long string error is stored at 200 characters or fewer.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 7000
+local longMsg = string.rep("L", 100000)
+PP.IsHealer = function()
+    error(longMsg, 0)
+end
+local longOk = pcall(F.ProtReadPlate, "nameplate1")
+check(longOk, "long holder error does not escape F.ProtReadPlate")
+local longKeyMax = 0
+for key in pairs(holderErrTable() or {}) do
+    if type(key) == "string" and #key > longKeyMax then
+        longKeyMax = #key
+    end
+end
+check(longKeyMax > 0 and longKeyMax <= 200, "long holder error is stored at 200 characters or fewer, got " .. tostring(longKeyMax))
+local longLogged = false
+do
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and type(e.detail) == "string" and e.detail:find("holder read:", 1, true) then
+            local stored = e.detail:match("^holder read: (.*)$") or e.detail
+            if #stored <= 200 then
+                longLogged = true
+            end
+        end
+    end
+end
+check(longLogged, "long holder error log line keeps the message at 200 characters or fewer")
+check(not logHasText(longMsg), "the full 100000-character holder error is not stored in the log")
+
+-- N2: a 2-minute storm of distinct errors leaves an earlier non-holder log line in place.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+F.Log("probe", "storm-marker")
+_G.__time = 8000
+for i = 0, 119 do
+    _G.__time = 8000 + i
+    local stormMsg = "storm " .. tostring(i)
+    PP.IsHealer = function()
+        error(stormMsg, 0)
+    end
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+check(logHasText("storm-marker"), "a non-holder log line written before the storm is still present")
+check(holderLogWrites() < 80, "holder-read errors do not fill the 80-line log, writes " .. tostring(holderLogWrites()))
+
+-- N3: logging off leaves the throttle table and write counter untouched.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 9000
+PP.IsHealer = function()
+    error("seed holder error", 0)
+end
+pcall(F.ProtReadPlate, "nameplate1")
+local function holderWriteCount()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "holderErrWrites")
+end
+local tableBefore = tableCount(holderErrTable())
+local writesBefore = holderWriteCount()
+F.logOn = false
+PP.IsHealer = function()
+    error("logging off holder error", 0)
+end
+local offOk = pcall(F.ProtReadPlate, "nameplate1")
+check(offOk, "holder error with logging off does not escape F.ProtReadPlate")
+check(tableCount(holderErrTable()) == tableBefore, "logging off does not change the throttle table")
+check(holderWriteCount() == writesBefore, "logging off does not change the write counter")
+check(not logHasText("logging off holder error"), "logging off does not write a holder error line")
+F.logOn = true
+
+-- N4: the next 10-second window writes again, and a table error uses the fixed kind label.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 10000
+for i = 1, 8 do
+    local fillMsg = "window fill " .. tostring(i)
+    PP.IsHealer = function()
+        error(fillMsg, 0)
+    end
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+_G.__time = 10010
+PP.IsHealer = function()
+    error("window next", 0)
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("window next"), "the logger writes again in the next 10-second window")
+
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__time = 10100
+PP.IsHealer = function()
+    error({})
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("holder read failed (table)"), "a table error gets the fixed kind label")
+check(not logHasText("table: 0x"), "a table error does not log a tostring address")
+check(not logHasText("table:"), "a table error log line has no table address")
+PP.IsHealer = realHealer
+end
+runHolderReviewNits()
 
 -- An1-n3: secret name locals are documented at the declaration and at ReadUnitName.
 check(holderSrc:find("nameReadName and nameReadRealm may hold secret values", 1, true) ~= nil,
