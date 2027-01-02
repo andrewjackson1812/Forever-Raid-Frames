@@ -155,12 +155,13 @@ end
 -- do not touch at the smallest icon size.
 PP.STRIP_TITLE_TOP = 4
 PP.STRIP_TITLE_H = 12
-PP.STRIP_ICON_TOP = 32
+PP.STRIP_ICON_TOP = 36
 PP.STRIP_LABEL_H = 12
-PP.STRIP_LABEL_GAP = 1
+PP.STRIP_LABEL_GAP = 5
 PP.STRIP_LABEL_MIN = 52
 PP.STRIP_PAD = 8
-PP.STRIP_EXTRA_H = 48
+PP.STRIP_EXTRA_H = 52
+PP.STRIP_GLOW = 3
 
 function PP.StripLayout(icon)
     icon = PP.ClampIcon(icon)
@@ -179,6 +180,7 @@ function PP.StripLayout(icon)
         labelBottom = labelBottom,
         titleGap = labelTop - titleBottom,
         labelGap = step - PP.STRIP_LABEL_MIN,
+        glowTop = PP.STRIP_ICON_TOP - PP.STRIP_GLOW,
     }
 end
 
@@ -676,14 +678,14 @@ function PP.ThreatLead(s)
     local status = s.status
     local color = "green"
     local text = "TANKING — SAFE LEAD"
-    if s.unknown == true then
-        color = "gray"
-        text = "TANKING — lead unknown"
-        nextPct = nil
-        lead = nil
-    elseif s.coTank == true then
+    if s.coTank == true then
         color = "green"
         text = "CO-TANK — SAFE"
+        nextPct = nil
+        lead = nil
+    elseif s.unknown == true then
+        color = "gray"
+        text = "TANKING — lead unknown"
         nextPct = nil
         lead = nil
     elseif status == 0 or status == 1 or s.tanking == false then
@@ -728,8 +730,24 @@ function PP.MobOnHealer(members, listActive)
     local kind = healerHit and "healer" or "caster"
     local title = (kind == "healer") and ("MOB ON HEALER: " .. (hit.name or hit.unit or "?"))
         or ("LOOSE AGGRO: " .. (hit.name or hit.unit or "?"))
-    return { show = true, kind = kind, unit = hit.unit, name = hit.name, title = title }
+    local detail = nil
+    if kind == "caster" and listActive == true then
+        local className = PP.CLASS_LABEL[hit.classFile or ""] or hit.classFile
+        if type(className) == "string" and className ~= "" then
+            detail = (hit.name or hit.unit or "?") .. " (" .. className .. ") is not a picked tank."
+        else
+            detail = (hit.name or hit.unit or "?") .. " is not a picked tank."
+        end
+    end
+    return { show = true, kind = kind, unit = hit.unit, name = hit.name, title = title, detail = detail }
 end
+
+PP.CLASS_LABEL = {
+    WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue",
+    PRIEST = "Priest", DEATHKNIGHT = "Death Knight", SHAMAN = "Shaman", MAGE = "Mage",
+    WARLOCK = "Warlock", MONK = "Monk", DRUID = "Druid", DEMONHUNTER = "Demon Hunter",
+    EVOKER = "Evoker",
+}
 
 function PP.ManaState(s)
     s = s or {}
@@ -948,7 +966,10 @@ function PP.PlateThreat(s)
     else
         color, mark = "red", "X"
         line = "LOST"
-        if s.showWho and type(s.holder) == "string" and s.holder ~= "" then
+        if s.holderTank == true and type(s.holder) == "string" and s.holder ~= "" then
+            color, mark = "green", "OK"
+            line = "on " .. s.holder .. " (tank)"
+        elseif s.showWho and type(s.holder) == "string" and s.holder ~= "" then
             line = "LOST · on " .. s.holder
             if s.holderHealer then
                 line = line .. " (healer)"

@@ -1025,10 +1025,10 @@ check(table.concat(_G.__chat, "\n"):find("1311033", 1, true), "probe prints the 
 -- R1: strip labels sit between the title and the icons at every slider size.
 for icon = PP.ICON_MIN, PP.ICON_MAX do
     local lay = PP.StripLayout(icon)
-    check(lay.height == icon + 48, "strip is 20 px taller at icon " .. icon)
-    check(lay.iconY == -32, "icons sit at y -32 at icon " .. icon)
+    check(lay.height == icon + 52, "strip leaves room for labels and the gold border at icon " .. icon)
+    check(lay.iconY == -36, "icons sit at y -36 at icon " .. icon)
     check(lay.labelTop >= lay.titleBottom, "labels stay below the strip title at icon " .. icon)
-    check(lay.labelBottom <= -lay.iconY, "labels stay above the icons at icon " .. icon)
+    check(lay.labelBottom <= lay.glowTop, "labels stay above the gold next border at icon " .. icon)
     check(lay.step >= PP.STRIP_LABEL_MIN, "OFF-GCD and NEXT #1 have room at icon " .. icon)
     check(lay.titleGap >= 2, "title and labels keep a gap at icon " .. icon)
 end
@@ -1036,12 +1036,12 @@ _G.__lock = false
 F.protState.inCombat = false
 F.db.prot.force = true
 F.SetProt("iconSize", 28)
-check(F.protFrames.strip._h == 76, "live strip height is icon + 48 at size 28")
-check(F.protFrames.strip.icons[1]._point[5] == -32, "live strip icons sit at y -32")
-check(F.protFrames.strip.icons[1].tag._point[5] == 1, "live labels sit just above the icons")
+check(F.protFrames.strip._h == 80, "live strip height is icon + 52 at size 28")
+check(F.protFrames.strip.icons[1]._point[5] == -36, "live strip icons sit at y -36")
+check(F.protFrames.strip.icons[1].tag._point[5] == 5, "live labels sit above the gold border")
 F.SetProt("iconSize", 64)
-check(F.protFrames.strip._h == 112, "live strip height is icon + 48 at size 64")
-check(F.protFrames.strip.icons[1]._point[5] == -32, "large icons still sit at y -32")
+check(F.protFrames.strip._h == 116, "live strip height is icon + 52 at size 64")
+check(F.protFrames.strip.icons[1]._point[5] == -36, "large icons still sit at y -36")
 F.SetProt("iconSize", PP.ICON_DEFAULT)
 
 -- R2: a secret Righteous Fury read keeps the last known value.
@@ -1427,6 +1427,196 @@ _G.UnitCanAttack = rawAttack
 _G.UnitIsUnit = rawSame
 _G.UnitThreatSituation = rawThreat
 _G.__raid = false
+
+-- Claude re-review 2 probe scenarios.
+local function TankRaid()
+    _G.__raid = true
+    _G.__group = true
+    _G.__lock = true
+    F.protState.inCombat = true
+    F.db.prot.force = true
+    F.db.prot.enabled = true
+    _G.__units = {
+        raid1 = true, raid2 = true, raid3 = true, raid4 = true,
+        target = true, nameplate1 = true,
+    }
+    _G.__names = {
+        player = "Aldren", raid1 = "Aldren", raid2 = "Borin", raid3 = "Lyria", raid4 = "Ivy",
+        target = "Boss",
+    }
+    _G.__same = { raid1 = "player" }
+    _G.__players = { raid1 = true, raid2 = true, raid3 = true, raid4 = true }
+    _G.__unitClass = { raid2 = "WARRIOR", raid3 = "MAGE", raid4 = "PRIEST", target = nil }
+    _G.__roles = { raid2 = "TANK", raid3 = "DAMAGER", raid4 = "HEALER" }
+    _G.__hostile = { target = true, nameplate1 = true }
+    _G.__mobCombat = { target = true, nameplate1 = true }
+    _G.__plates = _G.__plates or {}
+    _G.__plates.nameplate1 = _G.__plates.nameplate1 or widget()
+    F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+    F.ProtSyncTanks()
+    F.db.prot.tanks = { "Borin" }
+    F.ProtSyncTanks()
+end
+
+-- P1: a friendly nameplate targeting a member gives no alarm.
+TankRaid()
+_G.__hostile.nameplate1 = false
+_G.__units["nameplate1target"] = true
+_G.__same.nameplate1target = "raid3"
+_G.__threat = {
+    ["player:target"] = 3, ["raid3:target"] = 0, ["raid4:target"] = 0, ["raid2:target"] = 0,
+    ["player:nameplate1"] = 0, ["raid3:nameplate1"] = 0,
+}
+_G.__detail = { ["player:target"] = { true, 3, 100, 100, 5000 } }
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown() or not (F.protFrames.alert.body:GetText() or ""):find("LOOSE AGGRO", 1, true),
+    "P1 friendly nameplate targeting a member gives no alarm")
+
+-- P2: boss briefly targeting the healer while readable threat says the player tanks.
+TankRaid()
+_G.__units.targettarget = true
+_G.__names.targettarget = "Ivy"
+_G.__same.targettarget = "raid4"
+_G.__threat = {
+    ["player:target"] = 3, ["raid4:target"] = 0, ["raid3:target"] = 0, ["raid2:target"] = 0,
+    ["raid4:"] = 0,
+}
+_G.__detail = { ["player:target"] = { true, 3, 100, 100, 5000 } }
+F.ProtEvaluate()
+F.ProtEvaluate()
+local p2 = F.protFrames.alert and F.protFrames.alert.body and F.protFrames.alert.body:GetText() or ""
+check(not F.protFrames.alert:IsShown() or (not p2:find("MOB ON HEALER", 1, true) and not p2:find("LOOSE AGGRO", 1, true)),
+    "P2 boss briefly targeting the healer gives no alarm, got " .. tostring(p2))
+
+-- P4: a name resolves from Unknown and the pick still applies.
+TankRaid()
+_G.__names.raid2 = "Unknown"
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+check(F.db.prot.tanks and F.db.prot.tanks[1] == "Borin", "P4 Unknown roster keeps the saved pick")
+_G.__names.raid2 = "Borin"
+_G.__units.target = true
+_G.__names.target = "Borin"
+_G.__players.target = true
+_G.__same.target = "raid2"
+_G.__hostile.target = false
+_G.__lock = false
+F.protState.inCombat = false
+_G.__chat = {}
+F.ProtCommand("tank")
+check(table.concat(_G.__chat, "\n"):find("Borin", 1, true), "P4 resolved name can be toggled by /frf prot tank")
+-- Toggle off then on so the pick is present again.
+if not F.db.prot.tanks or F.db.prot.tanks[1] ~= "Borin" then
+    F.ProtCommand("tank")
+end
+_G.__lock = true
+F.protState.inCombat = true
+_G.__hostile.target = true
+_G.__threat = { ["raid3:"] = 0, ["raid2:"] = 3, ["player:target"] = 3 }
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown() or not (F.protFrames.alert.body:GetText() or ""):find("LOOSE AGGRO", 1, true),
+    "P4 resolved pick still applies")
+-- Borin picked, Lyria not holding. Force Lyria threat 3 and confirm alarm names her, proving the list is active.
+_G.__threat["raid3:"] = 3
+_G.__threat["raid2:"] = 0
+F.ProtEvaluate()
+local p4 = F.protFrames.alert and F.protFrames.alert.body and F.protFrames.alert.body:GetText() or ""
+check(p4:find("LOOSE AGGRO", 1, true) and p4:find("Lyria", 1, true), "P4 list stays active after the name resolves, got " .. tostring(p4))
+check(p4:find("Lyria (Mage) is not a picked tank.", 1, true), "P4 loose aggro shows the mockup second line, got " .. tostring(p4))
+
+-- P5b: co-tank bar stays green when others' threat is secret.
+TankRaid()
+_G.__units.targettarget = true
+_G.__names.targettarget = "Borin"
+_G.__same.targettarget = "raid2"
+_G.__threat = { ["player:target"] = 0 }
+_G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
+_G.__threatSecret = { ["raid2:target"] = true, ["raid3:target"] = true, ["raid4:target"] = true }
+F.ProtEvaluate()
+local p5b = F.protFrames.threat and F.protFrames.threat.body and F.protFrames.threat.body:GetText() or ""
+local bar = F.protFrames.threat and F.protFrames.threat.bar and F.protFrames.threat.bar._barColor
+check(p5b == "CO-TANK — SAFE", "P5b co-tank text stays, got " .. tostring(p5b))
+check(bar and bar[2] > 0.4 and bar[1] < 0.4, "P5b co-tank bar is green when others threat is secret")
+_G.__threatSecret = nil
+
+-- P5c: nameplate of a boss held by a picked co-tank is not red LOST.
+TankRaid()
+_G.__units["nameplate1target"] = true
+_G.__names.nameplate1target = "Borin"
+_G.__same.nameplate1 = "target"
+_G.__same.nameplate1target = "raid2"
+_G.__threat = { ["player:nameplate1"] = 0, ["player:target"] = 0 }
+_G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 }, ["player:target"] = { false, 0, 40, 40, 1000 } }
+F.ProtPlateAdded("nameplate1")
+F.ProtRefreshPlates()
+local plateInfo = F.ProtReadPlate("nameplate1")
+check(plateInfo.show and plateInfo.color ~= "red", "P5c co-tank nameplate is not red")
+check(plateInfo.line and plateInfo.line:find("Borin (tank)", 1, true) and not plateInfo.line:find("LOST", 1, true),
+    "P5c co-tank nameplate says on Borin (tank), got " .. tostring(plateInfo.line))
+
+-- P6: roster update while names read Unknown keeps the picks.
+TankRaid()
+_G.__names.raid2 = "Unknown"
+_G.__names.raid3 = "Unknown"
+_G.__names.raid4 = "Unknown"
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+check(F.db.prot.tanks and F.db.prot.tanks[1] == "Borin", "P6 Unknown roster update keeps picked tanks")
+
+-- Stale hold cache clears on combat start and end.
+TankRaid()
+F.protState.holdScans = 0
+_G.__units.targettarget = true
+_G.__same.targettarget = "raid3"
+_G.__threatSecret = { ["player:target"] = true, ["raid2:target"] = true, ["raid3:target"] = true, ["raid4:target"] = true }
+_G.__threat = {}
+F.ProtEvaluate()
+F.ProtEvaluate()
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_TARGET_CHANGED")
+_G.__same.targettarget = "player"
+_G.__threatSecret = nil
+_G.__threat = { ["player:target"] = 3 }
+_G.__detail = { ["player:target"] = { true, 3, 100, 100, 5000 } }
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown() or not (F.protFrames.alert.body:GetText() or ""):find("LOOSE AGGRO", 1, true),
+    "target change clears a stale hold")
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_ENABLED")
+F.protEventFrame._scripts.OnEvent(F.protEventFrame, "PLAYER_REGEN_DISABLED")
+check(not F.protFrames.alert:IsShown() or not (F.protFrames.alert.body:GetText() or ""):find("Lyria", 1, true),
+    "combat start and end clear the hold cache")
+
+-- T2 and T7 layout: Prot tab widgets stay inside the 736 x 556 content area.
+_G.__lock = false
+F.protState.inCombat = false
+F.BuildProtTab(tabParent)
+F.RefreshProtTab()
+local function fits(frame, label)
+    if not frame or not frame._point then
+        return false
+    end
+    local x = frame._point[4] or 0
+    local y = -(frame._point[5] or 0)
+    local w = frame._w or 0
+    local h = frame._h or 14
+    return x >= 0 and y >= 0 and (x + w) <= 736 and (y + h) <= 556
+end
+check(fits(_G.ForeverRaidFramesProtTankNote, "note"), "T2 tank note fits inside the Prot tab")
+check((_G.ForeverRaidFramesProtTankNote._point[4] or 0) == 8, "T2 tank note is left aligned under the tank rows")
+check(fits(_G.ForeverRaidFramesProtTankYou, "you") and fits(_G.ForeverRaidFramesProtTankYouTag, "tag"),
+    "T7 You row fits inside the Prot tab")
+check(_G.ForeverRaidFramesProtTankYouTag:GetText() == "You · Always a tank", "T7 You row says Always a tank")
+check(_G.ForeverRaidFramesProtTankHudOnly:GetText() == "Prot HUD only (does nothing while healing).",
+    "T7 Prot HUD only line is shown")
+check(fits(_G.ForeverRaidFramesProtTankHudOnly, "hud"), "T7 Prot HUD only line fits")
+local tank1 = _G.ForeverRaidFramesProtTank1
+check(tank1 and tank1.className and tank1.className:GetText() ~= "", "T7 tank rows show written class names")
+check(fits(tank1, "row") and fits(_G.ForeverRaidFramesProtTank4, "row4"), "T7 tank rows fit inside the Prot tab")
+check(fits(_G.ForeverRaidFramesProtTankClear, "clear") and fits(_G.ForeverRaidFramesProtTankPage, "page"),
+    "T7 tank pager fits inside the Prot tab")
+local scaleLast = _G.ForeverRaidFramesProtScalesummary
+check(fits(scaleLast, "scale"), "scale sliders fit inside the Prot tab")
+check((-(scaleLast._point[5])) + 29 <= (-_G.ForeverRaidFramesProtTankHead._point[5]),
+    "scale sliders clear the tanks header")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
