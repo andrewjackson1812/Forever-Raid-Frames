@@ -84,6 +84,8 @@ local function widget()
                 self._sizeCalls = (self._sizeCalls or 0) + 1
             elseif key == "SetWidth" then
                 self._w = a
+            elseif key == "GetEffectiveScale" then
+                return self._escale or 1
             elseif key == "SetHeight" then
                 self._h = a
             elseif key == "GetWidth" then
@@ -150,6 +152,7 @@ end
 
 _G.UIParent = _G.CreateFrame("Frame", "UIParent")
 _G.UIParent._w, _G.UIParent._h = 1920, 1080
+_G.UIParent._escale = 1
 _G.UISpecialFrames = {}
 _G.SlashCmdList = {}
 _G.GameFontNormal = {}
@@ -243,7 +246,7 @@ _G.C_Timer = {
 }
 
 local order = {
-    "LayoutPlan.lua", "Core.lua", "CooldownFlash.lua", "ProcAlert.lua",
+    "LayoutPlan.lua", "ProtPlan.lua", "Core.lua", "CooldownFlash.lua", "ProcAlert.lua",
     "AlertLook.lua", "ManaRemind.lua",
 }
 for i = 1, #order do
@@ -334,7 +337,8 @@ local function assertPlaced(frame, size, x, y, label)
     local point, _, relPoint, px, py = frame:GetPoint(1)
     check(point == "CENTER" and relPoint == "CENTER", label .. " has a CENTER anchor")
     check(px == x and py == y, label .. " place is " .. tostring(x) .. ", " .. tostring(y))
-    check(frame._w == size, label .. " width is " .. tostring(size) .. ", got " .. tostring(frame._w))
+    check(frame._w == size + 16, label .. " width is " .. tostring(size + 16) .. ", got " .. tostring(frame._w))
+    check(frame._h == size + 30, label .. " height is " .. tostring(size + 30) .. ", got " .. tostring(frame._h))
     check(frame.icon and frame.icon._w == size, label .. " icon size is " .. tostring(size))
 end
 
@@ -344,8 +348,8 @@ check(F.hudMoving ~= true, "first show is not during Move HUD Boxes")
 F.ManaRemindRefresh()
 check(potionFrame() and potionFrame():IsShown(), "potion shows at 74% in combat in a group")
 check(runeFrame() and runeFrame():IsShown(), "rune shows at 74% in combat in a group")
-assertPlaced(potionFrame(), 56, -40, 48, "first combat potion")
-assertPlaced(runeFrame(), 56, 40, 48, "first combat rune")
+assertPlaced(potionFrame(), 56, 310, -40, "first combat potion")
+assertPlaced(runeFrame(), 56, 390, -40, "first combat rune")
 check(potionFrame().icon and potionFrame().icon._texture == 134831, "potion texture comes from the item icon")
 check(runeFrame().icon and runeFrame().icon._texture == 136150, "rune texture comes from the item icon")
 check(potionFrame().glow ~= nil, "potion uses the gold glow texture")
@@ -354,15 +358,15 @@ check(potionFrame()._mouse ~= true, "live potion icon is visual only")
 -- Leaving combat keeps the same anchor and size.
 _G.__lock = false
 F.ManaRemindRefresh()
-assertPlaced(potionFrame(), 56, -40, 48, "after combat potion")
-assertPlaced(runeFrame(), 56, 40, 48, "after combat rune")
+assertPlaced(potionFrame(), 56, 310, -40, "after combat potion")
+assertPlaced(runeFrame(), 56, 390, -40, "after combat rune")
 
 -- A second combat still shows the same anchored, sized icons.
 readyState()
 F.ManaRemindRefresh()
 check(potionFrame():IsShown() and runeFrame():IsShown(), "second combat shows both reminders")
-assertPlaced(potionFrame(), 56, -40, 48, "second combat potion")
-assertPlaced(runeFrame(), 56, 40, 48, "second combat rune")
+assertPlaced(potionFrame(), 56, 310, -40, "second combat potion")
+assertPlaced(runeFrame(), 56, 390, -40, "second combat rune")
 
 -- Thresholds 79 / 80 / 81.
 _G.__mana = 7900
@@ -465,32 +469,38 @@ _G.__lock = true
 F.hudMoving = false
 F.SetManaRemindSize("potion", 70)
 check(F.ManaRemindDB().potionSize == 70, "combat saves the requested potion size")
-check(potionFrame()._w == 70, "combat applies the potion size on the addon's own frame")
+check(potionFrame()._w == 86, "combat applies the potion size on the addon's own frame")
 _G.__lock = false
 F.ManaRemindRefresh()
-check(potionFrame()._w == 70, "potion size stays 70 after combat")
+check(potionFrame()._w == 86, "potion size stays 70 after combat")
 
 F.ResetManaRemindPositions()
 m = F.ManaRemindDB()
-check(m.potionPos.x == -40 and m.potionPos.y == 48, "reset restores the default potion place")
-check(m.runePos.x == 40 and m.runePos.y == 48, "reset restores the default rune place")
+check(m.potionPos.x == 310 and m.potionPos.y == -40, "reset restores the default potion place")
+check(m.runePos.x == 390 and m.runePos.y == -40, "reset restores the default rune place")
 
--- Events: player power, bags, cooldown, combat, roster. No idle OnUpdate.
+-- Events: idle out of combat, live events only in group combat.
 local ev = F.manaRemindEventFrame
 check(ev ~= nil, "reminder event frame exists")
-check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "registers BAG_UPDATE_COOLDOWN")
-check(ev._events.BAG_UPDATE_DELAYED ~= nil, "registers BAG_UPDATE_DELAYED")
-check(ev._events.SPELL_UPDATE_COOLDOWN ~= nil, "registers SPELL_UPDATE_COOLDOWN")
+_G.__lock = false
+_G.__group = true
+F.ApplyManaRemindEvents()
 check(ev._events.PLAYER_REGEN_DISABLED ~= nil, "registers PLAYER_REGEN_DISABLED")
 check(ev._events.PLAYER_REGEN_ENABLED ~= nil, "registers PLAYER_REGEN_ENABLED")
 check(ev._events.GROUP_ROSTER_UPDATE ~= nil, "registers GROUP_ROSTER_UPDATE")
-check(ev._events.UNIT_POWER_UPDATE ~= nil, "registers UNIT_POWER_UPDATE")
-check(ev._events.UNIT_POWER_FREQUENT ~= nil, "registers UNIT_POWER_FREQUENT")
+check(ev._events.UNIT_POWER_UPDATE == nil, "out of combat does not register UNIT_POWER_UPDATE")
+check(ev._events.BAG_UPDATE_COOLDOWN == nil, "out of combat does not register BAG_UPDATE_COOLDOWN")
+readyState()
+F.ApplyManaRemindEvents()
+check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "group combat registers BAG_UPDATE_COOLDOWN")
+check(ev._events.SPELL_UPDATE_COOLDOWN ~= nil, "group combat registers SPELL_UPDATE_COOLDOWN")
+check(ev._events.UNIT_POWER_UPDATE ~= nil, "group combat registers UNIT_POWER_UPDATE")
+check(ev._events.UNIT_POWER_FREQUENT ~= nil, "group combat registers UNIT_POWER_FREQUENT")
 F.ManaRemindRefresh()
 check(ev._scripts.OnUpdate == nil, "no always-on OnUpdate after a clean refresh")
 
 -- Layout of the settings card.
-local issues = L.ManaRemindIssues(L.FlashPanelRects(13, 1).window.h + 8)
+local issues = L.ManaRemindIssues(L.FlashPanelRects(13, 1).window.h + 2)
 check(#issues == 0, "mana card layout clean, got " .. table.concat(issues, "; "))
 check(L.CooldownsTabHeight(true) <= L.TAB_CONTENT_H, "paladin Cooldowns tab fits content height")
 check(L.ManaRemindRects(8).header.label == "Mana Consumable Reminders", "card title")
@@ -498,6 +508,125 @@ check(L.ManaRemindRects(8).potion.label == "Major Mana Potion reminder", "potion
 check(L.ManaRemindRects(8).rune.label == "Dark Rune reminder", "rune checkbox label")
 check(L.ManaRemindRects(8).groupCombat.label == "Only in combat in a party or raid", "group combat label")
 check(L.ManaRemindRects(8).resetPos.label == "Reset position", "reset position label")
+check(L.ManaRemindRects(8).threshold.w >= 700, "threshold slider is full width")
+check(L.ManaRemindRects(8).potionSize.w >= 700, "potion size slider is full width")
+check(L.ManaRemindRects(8).runeSize.w >= 700, "rune size slider is full width")
+check(L.ManaRemindRects(8).threshold.y > L.ManaRemindRects(8).groupCombat.y, "threshold slider sits under the checkboxes")
+check(L.ManaRemindRects(8).potionSize.y > L.ManaRemindRects(8).threshold.y, "potion size slider follows the threshold")
+check(L.ManaRemindRects(8).runeSize.y > L.ManaRemindRects(8).potionSize.y, "rune size slider follows potion size")
+check(L.ManaRemindRects(8).moveHud.y > L.ManaRemindRects(8).runeSize.y, "buttons sit under the sliders")
+
+-- M1: move tags sit inside each box and do not overlap.
+readyState()
+_G.__lock = false
+F.hudMoving = true
+F.ManaRemindRefresh()
+check(potionFrame().tag and potionFrame().tag._text == "Potion", "potion move tag is Potion")
+check(runeFrame().tag and runeFrame().tag._text == "Dark Rune", "rune move tag is Dark Rune")
+local pt = potionFrame().tag and potionFrame().tag._point
+local rt = runeFrame().tag and runeFrame().tag._point
+check(pt and pt[1] == "TOPLEFT", "potion tag is inside the top-left")
+check(rt and rt[1] == "TOPLEFT", "rune tag is inside the top-left")
+local function tagRect(frame, text)
+    local _, _, _, px = frame:GetPoint(1)
+    local left = (px or 0) - (frame._w or 0) / 2
+    return { x = left + 4, y = 0, w = #text * 7, h = 12 }
+end
+local potionTag = tagRect(potionFrame(), "Potion")
+local runeTag = tagRect(runeFrame(), "Dark Rune")
+check(not F.ManaRemindRectsOverlap(potionTag, runeTag), "move tags do not overlap")
+F.hudMoving = false
+
+-- M2: default rects clear the flash, On CD box, and Prot HUD defaults.
+local rects = F.ManaRemindDefaultRects(1920, 1080)
+local blockers = { "flash", "proc", "range", "oncd1", "oncd2", "oncd3", "oncd4" }
+for key in pairs(rects) do
+    if type(key) == "string" and key:sub(1, 5) == "prot-" then
+        blockers[#blockers + 1] = key
+    end
+end
+for i = 1, #blockers do
+    check(not F.ManaRemindRectsOverlap(rects.potion, rects[blockers[i]]), "default potion clears " .. blockers[i])
+    check(not F.ManaRemindRectsOverlap(rects.rune, rects[blockers[i]]), "default rune clears " .. blockers[i])
+end
+check(not F.ManaRemindRectsOverlap(rects.potion, rects.rune), "default potion and rune do not overlap")
+
+-- m1: no idle refresh out of combat or solo, no events without mana, no OnUpdate while cooling after combat.
+_G.__lock = false
+_G.__group = true
+F.ApplyManaRemindEvents()
+local refreshes = F.manaRemindRefreshCount
+local handler = ev:GetScript("OnEvent")
+if ev._events.UNIT_POWER_FREQUENT then
+    handler(ev, "UNIT_POWER_FREQUENT", "player")
+end
+check(F.manaRemindRefreshCount == refreshes, "out of combat mana tick does not refresh")
+_G.__lock = true
+_G.__group = false
+F.ApplyManaRemindEvents()
+refreshes = F.manaRemindRefreshCount
+if ev._events.UNIT_POWER_FREQUENT then
+    handler(ev, "UNIT_POWER_FREQUENT", "player")
+end
+check(F.manaRemindRefreshCount == refreshes, "solo combat mana tick does not refresh")
+_G.__manaMax = 0
+F.ApplyManaRemindEvents()
+check(next(ev._events) == nil, "a class with no mana registers no reminder events")
+_G.__manaMax = 10000
+readyState()
+_G.__cd[13444] = { start = 1000, duration = 120, enable = 1 }
+F.ApplyManaRemindEvents()
+_G.__lock = false
+handler(ev, "PLAYER_REGEN_ENABLED")
+check(ev._scripts.OnUpdate == nil, "after combat no OnUpdate while the potion is cooling")
+
+-- m2: combat start clears drag and resize state.
+readyState()
+_G.__lock = false
+F.hudMoving = true
+F.ManaRemindRefresh()
+local grip = potionFrame().grip
+check(grip ~= nil, "potion grip exists")
+if grip and grip._scripts.OnMouseDown then
+    grip._scripts.OnMouseDown(grip)
+end
+check(grip and grip._scripts.OnUpdate ~= nil, "resize starts a grip OnUpdate")
+_G.__lock = true
+handler(ev, "PLAYER_REGEN_DISABLED")
+check(grip._scripts.OnUpdate == nil, "combat start clears the resize OnUpdate")
+check(potionFrame().isDragging ~= true, "combat start clears drag state")
+F.hudMoving = false
+
+-- m3: normalize once at login and when a setting changes, not on every refresh.
+local n0 = F.manaRemindNormalizeCount
+F.ManaRemindRefresh()
+F.ManaRemindRefresh()
+check(F.manaRemindNormalizeCount == n0, "refresh does not normalize again")
+F.SetManaRemind("threshold", 75)
+check(F.manaRemindNormalizeCount == n0 + 1, "a setting change normalizes once")
+
+-- m6: grip delta uses effective scale and doubles for the center anchor.
+readyState()
+_G.__lock = false
+_G.__group = true
+F.SetManaRemindSize("potion", 56)
+F.hudMoving = true
+F.ManaRemindRefresh()
+_G.__cursor = 100
+_G.UIParent._escale = 1
+grip = potionFrame().grip
+if grip and grip._scripts.OnMouseDown then
+    grip._scripts.OnMouseDown(grip)
+end
+_G.__cursor = 110
+if grip and grip._scripts.OnUpdate then
+    grip._scripts.OnUpdate(grip)
+end
+check(F.ManaRemindDB().potionSize == 76, "10 UI pixels of grip drag grows the centered icon by 20")
+if grip and grip._scripts.OnMouseUp then
+    grip._scripts.OnMouseUp(grip)
+end
+F.hudMoving = false
 
 -- Both reminders off unregisters events.
 F.SetManaRemind("potion", false)

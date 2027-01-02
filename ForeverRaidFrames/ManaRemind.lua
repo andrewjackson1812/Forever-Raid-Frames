@@ -31,8 +31,8 @@ local ITEMS = {
         frameName = "ForeverRaidFramesManaPotion",
         sizeKey = "potionSize",
         onKey = "potion",
-        defaultX = -40,
-        defaultY = 48,
+        defaultX = 310,
+        defaultY = -40,
     },
     {
         key = "rune",
@@ -42,15 +42,14 @@ local ITEMS = {
         frameName = "ForeverRaidFramesManaRune",
         sizeKey = "runeSize",
         onKey = "rune",
-        defaultX = 40,
-        defaultY = 48,
+        defaultX = 390,
+        defaultY = -40,
     },
 }
 
 local frames = {}
 local tabUI = {}
 local eventFrame
-local eventsOn = false
 local dirty = false
 local lastShown = {}
 local lastTexture = {}
@@ -59,6 +58,11 @@ local cdWaitUntil = {}
 local requestedIcon = {}
 local sizingKey = nil
 local sizingStart = nil
+local LiveTracking
+local normalizeCount = 0
+local refreshCount = 0
+F.manaRemindNormalizeCount = 0
+F.manaRemindRefreshCount = 0
 
 local function Plain(v)
     if F.Plain then
@@ -166,6 +170,8 @@ function F.NormalizeManaRemind(db)
     if type(db) ~= "table" then
         return nil
     end
+    normalizeCount = normalizeCount + 1
+    F.manaRemindNormalizeCount = normalizeCount
     if type(db.manaRemind) ~= "table" then
         db.manaRemind = {}
     end
@@ -211,7 +217,10 @@ function F.ManaRemindDB()
     if type(db) ~= "table" then
         return nil
     end
-    return F.NormalizeManaRemind(db)
+    if type(db.manaRemind) ~= "table" then
+        return F.NormalizeManaRemind(db)
+    end
+    return db.manaRemind
 end
 
 function F.ManaRemindOn()
@@ -454,7 +463,10 @@ local function FrameHasAnchor(frame)
     if not frame or not frame.GetPoint then
         return false
     end
-    local point = frame:GetPoint(1)
+    local ok, point = pcall(frame.GetPoint, frame, 1)
+    if not ok then
+        return false
+    end
     local p, tag = Plain(point)
     return tag == "ok" and type(p) == "string"
 end
@@ -468,9 +480,12 @@ local function PlaceFrame(frame, def, size)
     local m = F.ManaRemindDB()
     local pos = m and m[def.key .. "Pos"]
     if frame.SetSize and lastSize[def.key] ~= size then
-        frame:SetSize(size, size + 18)
+        frame:SetSize(size + 16, size + 30)
         if frame.icon then
             frame.icon:SetSize(size, size)
+        end
+        if frame.text and frame.text.SetWidth then
+            frame.text:SetWidth(size + 16)
         end
         lastSize[def.key] = size
     end
@@ -554,6 +569,9 @@ function F.SetManaRemindSize(key, size)
         return
     end
     ApplySizeNow(key, size)
+    if F.db then
+        F.NormalizeManaRemind(F.db)
+    end
     if F.Save then
         F.Save()
     end
@@ -567,7 +585,6 @@ function F.ResetManaRemindPositions()
     if not m then
         return
     end
-    m._resetPending = nil
     for i = 1, #ITEMS do
         local def = ITEMS[i]
         m[def.key .. "Pos"] = {
@@ -612,9 +629,19 @@ local function EnsureGrip(frame, key)
         end
         local m = F.ManaRemindDB()
         local def = ItemDef(key)
+        local scale = 1
+        local ui = _G.UIParent
+        if ui and ui.GetEffectiveScale then
+            local ok, s = pcall(ui.GetEffectiveScale, ui)
+            local p, tag = Plain(s)
+            if ok and tag == "ok" and type(p) == "number" and p > 0 then
+                scale = p
+            end
+        end
         sizingStart = {
             x = x,
             size = (m and def and m[def.sizeKey]) or F.MANA_REMIND_SIZE_DEFAULT,
+            scale = scale,
         }
         grip:SetScript("OnUpdate", function()
             if sizingKey ~= key or not sizingStart then
@@ -628,7 +655,9 @@ local function EnsureGrip(frame, key)
                     nowX = p
                 end
             end
-            local nextSize = sizingStart.size + (nowX - sizingStart.x)
+            -- Screen pixels to UI units, then double because the box grows from its center.
+            local uiDelta = (nowX - sizingStart.x) / (sizingStart.scale or 1)
+            local nextSize = sizingStart.size + uiDelta * 2
             ApplySizeNow(key, nextSize)
         end)
     end)
@@ -674,13 +703,22 @@ local function EnsureFrame(def)
     local text = frame:CreateFontString(nil, "OVERLAY")
     text:SetFontObject(_G.GameFontNormalSmall or _G.GameFontNormal)
     text:SetPoint("TOP", icon, "BOTTOM", 0, -4)
-    text:SetWordWrap(false)
+    if text.SetWidth then
+        text:SetWidth(F.MANA_REMIND_SIZE_DEFAULT + 16)
+    end
+    if text.SetWordWrap then
+        text:SetWordWrap(true)
+    end
+    if text.SetMaxLines then
+        text:SetMaxLines(2)
+    end
     text:SetText(def.name)
     frame.text = text
+    frame._labelText = def.name
     local tag = frame:CreateFontString(nil, "OVERLAY")
     tag:SetFontObject(_G.GameFontHighlightSmall or _G.GameFontNormal)
-    tag:SetPoint("BOTTOM", frame, "TOP", 0, 4)
-    tag:SetText(def.short .. " - drag to move")
+    tag:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
+    tag:SetText(def.short)
     tag:Hide()
     frame.tag = tag
     EnsureGrip(frame, def.key)
@@ -723,6 +761,23 @@ local function SetMouseForMove(frame, on)
     end
 end
 
+local function ClearMoveState(frame)
+    if not frame then
+        return
+    end
+    if F.FinishAlertDrag then
+        F.FinishAlertDrag(frame, frame.frfSavePlace)
+    end
+    frame.isDragging = false
+    if frame.grip then
+        frame.grip:SetScript("OnUpdate", nil)
+    end
+    if sizingKey and frames[sizingKey] == frame then
+        sizingKey = nil
+        sizingStart = nil
+    end
+end
+
 local function HideIcon(def)
     local frame = frames[def.key]
     if not frame then
@@ -732,24 +787,41 @@ local function HideIcon(def)
     if lastShown[def.key] == false and not frame:IsShown() then
         return
     end
-    if F.FinishAlertDrag then
-        F.FinishAlertDrag(frame, frame.frfSavePlace)
-    end
+    ClearMoveState(frame)
     PaintBorder(frame, false)
     SetMouseForMove(frame, false)
     frame:Hide()
     lastShown[def.key] = false
 end
 
+local function ClearAllMoveState()
+    for i = 1, #ITEMS do
+        ClearMoveState(frames[ITEMS[i].key])
+    end
+    sizingKey = nil
+    sizingStart = nil
+end
+
+function F.ManaRemindClearMoveState()
+    ClearAllMoveState()
+end
+
 local function ShowIcon(def, preview)
     local m = F.ManaRemindDB()
     local frame = EnsureFrame(def)
     local size = m and m[def.sizeKey] or F.MANA_REMIND_SIZE_DEFAULT
+    if not preview then
+        ClearMoveState(frame)
+    end
     PlaceFrame(frame, def, size)
     local icon = ItemIcon(def.id)
     if icon ~= nil and lastTexture[def.key] ~= icon then
         frame.icon:SetTexture(icon)
         lastTexture[def.key] = icon
+        if lastTexture.potion ~= nil and lastTexture.rune ~= nil
+            and eventFrame and eventFrame.UnregisterEvent then
+            pcall(eventFrame.UnregisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED")
+        end
     end
     if frame.text and frame._labelText ~= def.name then
         frame.text:SetText(def.name)
@@ -784,6 +856,8 @@ end
 
 function F.ManaRemindRefresh()
     dirty = false
+    refreshCount = refreshCount + 1
+    F.manaRemindRefreshCount = refreshCount
     -- Safety net: a frame created before it was placed must still get an anchor.
     PlaceMissingFrames()
     local preview = MovePreviewWanted()
@@ -799,7 +873,7 @@ function F.ManaRemindRefresh()
                 ShowIcon(def, false)
             else
                 HideIcon(def)
-                if why == "cooldown" then
+                if why == "cooldown" and LiveTracking() then
                     ScheduleCooldownWait(def.key, left)
                 end
             end
@@ -813,22 +887,11 @@ function F.ManaRemindMarkDirty()
     F.ManaRemindSyncTicker()
 end
 
-local function AnyWait()
-    local now = Now()
-    for i = 1, #ITEMS do
-        local untilTime = cdWaitUntil[ITEMS[i].key]
-        if type(untilTime) == "number" and untilTime > now then
-            return true
-        end
-    end
-    return false
-end
-
 function F.ManaRemindSyncTicker()
     if not eventFrame then
         return
     end
-    if dirty or AnyWait() then
+    if dirty then
         if not eventFrame._ticking then
             eventFrame._acc = 0
             eventFrame._ticking = true
@@ -849,7 +912,7 @@ function F.ManaRemindSyncTicker()
                 end
                 if dirty then
                     F.ManaRemindRefresh()
-                elseif not AnyWait() then
+                else
                     self._ticking = false
                     self:SetScript("OnUpdate", nil)
                 end
@@ -861,32 +924,90 @@ function F.ManaRemindSyncTicker()
     end
 end
 
-local EVENTS = {
-    "BAG_UPDATE_COOLDOWN",
-    "BAG_UPDATE_DELAYED",
-    "SPELL_UPDATE_COOLDOWN",
+local IDLE_EVENTS = {
     "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED",
     "GROUP_ROSTER_UPDATE",
     "PLAYER_ENTERING_WORLD",
-    "GET_ITEM_INFO_RECEIVED",
+}
+local LIVE_EVENTS = {
+    "BAG_UPDATE_COOLDOWN",
+    "BAG_UPDATE_DELAYED",
+    "SPELL_UPDATE_COOLDOWN",
 }
 
-local function RegisterEvents()
-    if not eventFrame or eventsOn then
+local function PlayerHasMana()
+    local fn = Api("UnitPowerMax")
+    if not fn then
+        return true
+    end
+    local ok, maxv = pcall(fn, "player", 0)
+    if not ok then
+        return true
+    end
+    local p, tag = Plain(maxv)
+    if tag == "secret" then
+        return true
+    end
+    if tag == "ok" and type(p) == "number" then
+        return p > 0
+    end
+    return true
+end
+
+function LiveTracking()
+    if not F.ManaRemindOn() or not PlayerHasMana() then
+        return false
+    end
+    local m = F.ManaRemindDB()
+    if m and m.groupCombat == true then
+        return InCombat() and InGroup()
+    end
+    return true
+end
+
+local function BothTexturesCached()
+    return lastTexture.potion ~= nil and lastTexture.rune ~= nil
+end
+
+local function SetEvent(name, on)
+    if not eventFrame then
         return
     end
-    for i = 1, #EVENTS do
-        pcall(eventFrame.RegisterEvent, eventFrame, EVENTS[i])
+    if on then
+        pcall(eventFrame.RegisterEvent, eventFrame, name)
+    elseif eventFrame.UnregisterEvent then
+        pcall(eventFrame.UnregisterEvent, eventFrame, name)
     end
-    if eventFrame.RegisterUnitEvent then
-        pcall(eventFrame.RegisterUnitEvent, eventFrame, "UNIT_POWER_UPDATE", "player")
-        pcall(eventFrame.RegisterUnitEvent, eventFrame, "UNIT_POWER_FREQUENT", "player")
+end
+
+local function SyncEvents()
+    if not eventFrame then
+        return
+    end
+    for i = 1, #IDLE_EVENTS do
+        SetEvent(IDLE_EVENTS[i], true)
+    end
+    local live = LiveTracking() or MovePreviewWanted()
+    for i = 1, #LIVE_EVENTS do
+        SetEvent(LIVE_EVENTS[i], live)
+    end
+    if live then
+        if eventFrame.RegisterUnitEvent then
+            pcall(eventFrame.RegisterUnitEvent, eventFrame, "UNIT_POWER_UPDATE", "player")
+            pcall(eventFrame.RegisterUnitEvent, eventFrame, "UNIT_POWER_FREQUENT", "player")
+        else
+            SetEvent("UNIT_POWER_UPDATE", true)
+            SetEvent("UNIT_POWER_FREQUENT", true)
+        end
+        SetEvent("GET_ITEM_INFO_RECEIVED", not BothTexturesCached())
     else
-        pcall(eventFrame.RegisterEvent, eventFrame, "UNIT_POWER_UPDATE")
-        pcall(eventFrame.RegisterEvent, eventFrame, "UNIT_POWER_FREQUENT")
+        if eventFrame.UnregisterEvent then
+            pcall(eventFrame.UnregisterEvent, eventFrame, "UNIT_POWER_UPDATE")
+            pcall(eventFrame.UnregisterEvent, eventFrame, "UNIT_POWER_FREQUENT")
+        end
+        SetEvent("GET_ITEM_INFO_RECEIVED", false)
     end
-    eventsOn = true
 end
 
 local function UnregisterEvents()
@@ -894,12 +1015,14 @@ local function UnregisterEvents()
         return
     end
     eventFrame:UnregisterAllEvents()
-    eventsOn = false
     eventFrame:SetScript("OnUpdate", nil)
     eventFrame._ticking = false
 end
 
 local function NeedEvents()
+    if not PlayerHasMana() then
+        return false
+    end
     if F.ManaRemindOn() then
         return true
     end
@@ -911,7 +1034,7 @@ end
 
 function F.ApplyManaRemindEvents()
     if NeedEvents() then
-        RegisterEvents()
+        SyncEvents()
         F.ManaRemindRefresh()
     else
         UnregisterEvents()
@@ -937,6 +1060,22 @@ function F.ManaRemindStart()
                     return
                 end
             end
+            if event == "PLAYER_REGEN_DISABLED" then
+                ClearAllMoveState()
+            end
+            if event == "PLAYER_REGEN_ENABLED" then
+                ClearAllMoveState()
+                cdWaitUntil.potion = nil
+                cdWaitUntil.rune = nil
+            end
+            if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED"
+                or event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
+                F.ApplyManaRemindEvents()
+                return
+            end
+            if not LiveTracking() and not MovePreviewWanted() then
+                return
+            end
             F.ManaRemindMarkDirty()
         end)
         F.manaRemindEventFrame = eventFrame
@@ -958,6 +1097,9 @@ function F.SetManaRemind(key, value)
         ApplySizeNow(itemKey, value)
     else
         return
+    end
+    if F.db then
+        F.NormalizeManaRemind(F.db)
     end
     if F.Save then
         F.Save()
@@ -1100,13 +1242,13 @@ function F.BuildManaRemindTab(parent)
     if tabUI.built or not parent then
         return
     end
-    local flashH = 8
+    local flashH = 4
     if F.FlashList and F.FlashList() and L and L.FlashPanelRects then
         local list = F.FlashList() or {}
         local plist = (F.ProcList and F.ProcList()) or {}
         flashH = L.FlashPanelRects(#list, #plist).window.h
     end
-    local r = L and L.ManaRemindRects and L.ManaRemindRects(flashH + 8)
+    local r = L and L.ManaRemindRects and L.ManaRemindRects(flashH + 2)
     if not r then
         return
     end
@@ -1139,21 +1281,31 @@ function F.BuildManaRemindTab(parent)
         fs:SetText(text)
         return fs
     end
+    local function GoldValue(rect, text)
+        local fs = SliderLabel(rect, text)
+        if fs.SetTextColor then
+            fs:SetTextColor(0.93, 0.78, 0.35, 1)
+        end
+        if fs.SetJustifyH then
+            fs:SetJustifyH("RIGHT")
+        end
+        return fs
+    end
     tabUI.thresholdLabel = SliderLabel(r.thresholdLabel, r.thresholdLabel.label)
     tabUI.threshold = MakeSlider(parent, "ForeverRaidFramesManaThreshold", r.threshold, F.MANA_REMIND_THRESHOLD_MIN, F.MANA_REMIND_THRESHOLD_MAX, 1, function(v)
         F.SetManaRemind("threshold", v)
     end)
-    tabUI.thresholdValue = SliderLabel(r.thresholdValue, "80%")
+    tabUI.thresholdValue = GoldValue(r.thresholdValue, "80%")
     tabUI.potionSizeLabel = SliderLabel(r.potionSizeLabel, r.potionSizeLabel.label)
     tabUI.potionSize = MakeSlider(parent, "ForeverRaidFramesManaPotionSize", r.potionSize, F.MANA_REMIND_SIZE_MIN, F.MANA_REMIND_SIZE_MAX, 1, function(v)
         F.SetManaRemind("potionSize", v)
     end)
-    tabUI.potionSizeValue = SliderLabel(r.potionSizeValue, "56")
+    tabUI.potionSizeValue = GoldValue(r.potionSizeValue, "56")
     tabUI.runeSizeLabel = SliderLabel(r.runeSizeLabel, r.runeSizeLabel.label)
     tabUI.runeSize = MakeSlider(parent, "ForeverRaidFramesManaRuneSize", r.runeSize, F.MANA_REMIND_SIZE_MIN, F.MANA_REMIND_SIZE_MAX, 1, function(v)
         F.SetManaRemind("runeSize", v)
     end)
-    tabUI.runeSizeValue = SliderLabel(r.runeSizeValue, "56")
+    tabUI.runeSizeValue = GoldValue(r.runeSizeValue, "56")
     tabUI.moveHud = MakeChip(parent, "ForeverRaidFramesManaMoveHud", r.moveHud, r.moveHud.label, function()
         if F.ToggleHudMove then
             F.ToggleHudMove()
@@ -1167,6 +1319,55 @@ function F.BuildManaRemindTab(parent)
     tabUI.built = true
     F.manaRemindTab = tabUI
     F.RefreshManaRemindTab()
+end
+
+-- Default reminder rects in CENTER coordinates, plus the HUD boxes they must clear.
+function F.ManaRemindDefaultRects(screenW, screenH)
+    screenW = screenW or 1920
+    screenH = screenH or 1080
+    local size = F.MANA_REMIND_SIZE_DEFAULT
+    local fw, fh = size + 16, size + 30
+    local function centerRect(name, x, y, w, h)
+        return { name = name, x = x - w / 2, y = y - h / 2, w = w, h = h }
+    end
+    local rects = {
+        potion = centerRect("potion", 310, -40, fw, fh),
+        rune = centerRect("rune", 390, -40, fw, fh),
+        flash = centerRect("flash", 0, 140, 220, 96),
+        proc = centerRect("proc", 0, 250, 240, 84),
+        range = centerRect("range", 0, 160, 220, 48),
+    }
+    for n = 1, 4 do
+        local ow = (n - 1) * 56 + 48
+        -- On CD sits 6 px under the flash: flash bottom is y 92, holder top 86, height 68.
+        rects["oncd" .. n] = { name = "oncd" .. n, x = -ow / 2, y = 18, w = ow, h = 68 }
+    end
+    local PP = _G.ForeverRaidFrames_ProtPlan
+    local sizes = {
+        strip = { 280, 88 }, buffs = { 320, 36 }, holyshield = { 150, 78 },
+        defensives = { 420, 56 }, threat = { 360, 52 }, alert = { 420, 48 },
+        mana = { 320, 36 }, tot = { 220, 36 }, prepull = { 240, 200 },
+        summary = { 520, 32 },
+    }
+    if PP and PP.DEFAULT_POS then
+        for key, pos in pairs(PP.DEFAULT_POS) do
+            local sz = sizes[key]
+            if sz then
+                local left = pos.fx * screenW - screenW / 2
+                local bottom = pos.fy * screenH - screenH / 2
+                rects["prot-" .. key] = { name = "prot-" .. key, x = left, y = bottom, w = sz[1], h = sz[2] }
+            end
+        end
+    end
+    return rects
+end
+
+function F.ManaRemindRectsOverlap(a, b)
+    if not a or not b then
+        return false
+    end
+    return not (a.x + a.w <= b.x + 0.5 or b.x + b.w <= a.x + 0.5
+        or a.y + a.h <= b.y + 0.5 or b.y + b.h <= a.y + 0.5)
 end
 
 -- Wrap the shared out-of-combat box refresh so reminder placeholders follow it.

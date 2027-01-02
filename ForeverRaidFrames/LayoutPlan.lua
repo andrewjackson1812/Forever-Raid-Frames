@@ -499,10 +499,10 @@ function L.FlashPanelRects(count, procCount)
     local cols = spellCount > 7 and 2 or 1
     local w = L.TAB_CONTENT_W
     local rowH = 24
-    local nameH = 18
-    local soundH = 16
+    local nameH = 16
+    local soundH = 14
     local spellPitch = nameH + soundH
-    local y = 8
+    local y = 4
     local half = math.floor((w - 32) / 2)
     local countdown = { name = "countdown", x = 16, y = y, w = half - 8, h = rowH, label = "Show countdown after cast" }
     local stayUntilUsed = { name = "stayUntilUsed", x = 16 + half, y = y, w = half - 8, h = rowH, label = "Stay until used" }
@@ -556,7 +556,7 @@ function L.FlashPanelRects(count, procCount)
     for i = 1, (procCount or 0) do
         procRows[i] = { name = "proc-" .. i, x = 28, y = y + (i - 1) * rowH, w = w - 44, h = rowH }
     end
-    y = y + (procCount or 0) * rowH + 6
+    y = y + (procCount or 0) * rowH + 2
     -- Compact Look: 3 rows, Size and Opacity steppers side by side.
     local lookHeader = { name = "lookHeader", x = 16, y = y, w = 80, h = 18 }
     local sizeHead = { name = "sizeHead", x = 150, y = y, w = 70, h = 18 }
@@ -577,16 +577,16 @@ function L.FlashPanelRects(count, procCount)
             alphaPlus = { name = "alphaPlus-" .. i, x = 338, y = ry, w = 18, h = 20 },
         }
     end
-    y = y + #L.FLASH_LOOK_ROWS * lookPitch + 6
+    y = y + #L.FLASH_LOOK_ROWS * lookPitch + 2
     local preview = { name = "preview", x = 16, y = y, w = 150, h = 24, label = "Preview and move" }
     local savePreview = { name = "savePreview", x = 172, y = y, w = 80, h = 24, label = "Save" }
     local cancelPreview = { name = "cancelPreview", x = 258, y = y, w = 80, h = 24, label = "Cancel" }
     local resetLook = { name = "resetLook", x = 344, y = y, w = 110, h = 24, label = "Reset look" }
     local test = { name = "test", x = 460, y = y, w = 80, h = 24, label = "Test" }
     y = y + 24 + 6
-    local help = { name = "help", x = 16, y = y, w = w - 32, h = 24 }
-    local slash = { name = "slash", x = 16, y = y + 26, w = w - 32, h = 16 }
-    local h = y + 26 + 16 + 4
+    local help = { name = "help", x = 16, y = y, w = w - 32, h = 16 }
+    local slash = { name = "slash", x = 16, y = y + 18, w = w - 32, h = 16 }
+    local h = y + 18 + 16
     return {
         window = { name = "window", x = 0, y = 0, w = w, h = h },
         countdown = countdown,
@@ -766,22 +766,23 @@ end
 function L.ManaRemindRects(y0)
     y0 = y0 or 8
     local w = L.TAB_CONTENT_W or 736
-    local header = { name = "manaHeader", x = 16, y = y0, w = w - 32, h = 18, label = "Mana Consumable Reminders" }
-    local potion = { name = "manaPotion", x = 16, y = y0 + 20, w = 340, h = 20, label = "Major Mana Potion reminder" }
-    local rune = { name = "manaRune", x = 16, y = y0 + 42, w = 340, h = 20, label = "Dark Rune reminder" }
-    local groupCombat = { name = "manaGroupCombat", x = 16, y = y0 + 64, w = 340, h = 20, label = "Only in combat in a party or raid" }
-    local thresholdLabel = { name = "manaThresholdLabel", x = 370, y = y0 + 20, w = 250, h = 16, label = "Show when mana is at or below:" }
-    local threshold = { name = "manaThreshold", x = 370, y = y0 + 36, w = 250, h = 16 }
-    local thresholdValue = { name = "manaThresholdValue", x = 628, y = y0 + 34, w = 48, h = 16 }
-    local potionSizeLabel = { name = "manaPotionSizeLabel", x = 370, y = y0 + 54, w = 160, h = 16, label = "Potion icon size:" }
-    local potionSize = { name = "manaPotionSize", x = 530, y = y0 + 54, w = 90, h = 16 }
-    local potionSizeValue = { name = "manaPotionSizeValue", x = 628, y = y0 + 54, w = 48, h = 16 }
-    local runeSizeLabel = { name = "manaRuneSizeLabel", x = 370, y = y0 + 74, w = 160, h = 16, label = "Rune icon size:" }
-    local runeSize = { name = "manaRuneSize", x = 530, y = y0 + 74, w = 90, h = 16 }
-    local runeSizeValue = { name = "manaRuneSizeValue", x = 628, y = y0 + 74, w = 48, h = 16 }
-    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 96, w = 150, h = 24, label = "Move HUD Boxes" }
-    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 96, w = 130, h = 24, label = "Reset position" }
-    local h = (y0 + 96 + 24 + 8) - y0
+    local header = { name = "manaHeader", x = 16, y = y0, w = w - 32, h = 16, label = "Mana Consumable Reminders" }
+    local potion = { name = "manaPotion", x = 16, y = y0 + 18, w = 420, h = 18, label = "Major Mana Potion reminder" }
+    local rune = { name = "manaRune", x = 16, y = y0 + 36, w = 420, h = 18, label = "Dark Rune reminder" }
+    local groupCombat = { name = "manaGroupCombat", x = 16, y = y0 + 54, w = 420, h = 18, label = "Only in combat in a party or raid" }
+    local trackW = w - 32
+    local thresholdLabel = { name = "manaThresholdLabel", x = 16, y = y0 + 74, w = 560, h = 14, label = "Show when mana is at or below" }
+    local thresholdValue = { name = "manaThresholdValue", x = 672, y = y0 + 74, w = 48, h = 14 }
+    local threshold = { name = "manaThreshold", x = 16, y = y0 + 88, w = trackW, h = 14 }
+    local potionSizeLabel = { name = "manaPotionSizeLabel", x = 16, y = y0 + 104, w = 560, h = 14, label = "Potion icon size" }
+    local potionSizeValue = { name = "manaPotionSizeValue", x = 672, y = y0 + 104, w = 48, h = 14 }
+    local potionSize = { name = "manaPotionSize", x = 16, y = y0 + 118, w = trackW, h = 14 }
+    local runeSizeLabel = { name = "manaRuneSizeLabel", x = 16, y = y0 + 134, w = 560, h = 14, label = "Rune icon size" }
+    local runeSizeValue = { name = "manaRuneSizeValue", x = 672, y = y0 + 134, w = 48, h = 14 }
+    local runeSize = { name = "manaRuneSize", x = 16, y = y0 + 148, w = trackW, h = 14 }
+    local moveHud = { name = "manaMoveHud", x = 16, y = y0 + 164, w = 150, h = 22, label = "Move HUD Boxes" }
+    local resetPos = { name = "manaResetPos", x = 174, y = y0 + 164, w = 130, h = 22, label = "Reset position" }
+    local h = (y0 + 164 + 22) - y0
     return {
         window = { name = "manaWindow", x = 0, y = y0, w = w, h = h },
         header = header,
@@ -807,7 +808,7 @@ function L.CooldownsTabHeight(paladin)
     if paladin then
         flashH = L.FlashPanelRects(13, 1).window.h
     end
-    local card = L.ManaRemindRects(flashH + 8)
+    local card = L.ManaRemindRects(flashH + 2)
     return card.window.y + card.window.h
 end
 
