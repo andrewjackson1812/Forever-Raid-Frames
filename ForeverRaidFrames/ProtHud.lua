@@ -687,6 +687,9 @@ local MobInCombat
 local holdCache = {}
 local holdPending = {}
 local holdCursor = 0
+local plateHoldCache = {}
+local plateHoldPending = {}
+local plateHoldCursor = 0
 local SHIELD = "Interface\\GroupFrame\\UI-Group-MainTankIcon"
 local HOLD_CAP = 4
 
@@ -966,20 +969,13 @@ local function HolderUnit(mob)
     return HolderFromTarget(mob)
 end
 
--- Readable threat that names a holder wins. If threat names nobody, or cannot
--- be read, the mob target is the candidate and still needs two matching scans.
-local function HoldCandidate(mob)
-    local holder = HolderUnit(mob)
-    if holder then
-        return holder
-    end
-    return HolderFromTarget(mob)
-end
-
 local function WipeHolds()
     holdCache = {}
     holdPending = {}
     holdCursor = 0
+    plateHoldCache = {}
+    plateHoldPending = {}
+    plateHoldCursor = 0
 end
 
 -- Combat ticks only look at hostile mobs already known, a few per tick, and
@@ -997,7 +993,7 @@ local function ScanHolds()
     for _ = 1, cap do
         holdCursor = (holdCursor % n) + 1
         local mob = mobs[holdCursor]
-        local seen = HoldCandidate(mob) or false
+        local seen = HolderUnit(mob) or false
         if holdPending[mob] == seen then
             holdCache[mob] = seen
         end
@@ -1765,29 +1761,58 @@ local function RunnerUpOn(mob)
     return best
 end
 
-local function PlateHolderUnit(mob)
-    -- Readable threat that names a holder wins immediately, so a brief target
-    -- change does not move the dot. If threat names nobody, use the mob target
-    -- only after the same holder is confirmed on two scans.
-    local holder = HolderUnit(mob)
+local function ThreatReadable(mob)
     local _, tag = ThreatTag("player", mob)
-    local readable = tag == "ok"
-    if not readable then
-        local others = groupOthers
-        if type(others) == "table" then
-            for i = 1, #others do
-                local _, memberTag = ThreatTag(others[i].unit, mob)
-                if memberTag == "ok" then
-                    readable = true
-                    break
-                end
+    if tag == "ok" then
+        return true
+    end
+    local others = groupOthers
+    if type(others) == "table" then
+        for i = 1, #others do
+            local _, memberTag = ThreatTag(others[i].unit, mob)
+            if memberTag == "ok" then
+                return true
             end
         end
     end
-    if readable and holder then
+    return false
+end
+
+-- Nameplate dots keep their own 2-scan target fallback. This cache is not read
+-- by the loose-aggro alert.
+local function ScanPlateHolds()
+    if not listActive then
+        return
+    end
+    local mobs = KnownMobs()
+    local n = #mobs
+    if n == 0 then
+        return
+    end
+    local cap = math.min(HOLD_CAP, n)
+    for _ = 1, cap do
+        plateHoldCursor = (plateHoldCursor % n) + 1
+        local mob = mobs[plateHoldCursor]
+        local seen = HolderUnit(mob)
+        if not seen then
+            seen = HolderFromTarget(mob)
+        end
+        seen = seen or false
+        if plateHoldPending[mob] == seen then
+            plateHoldCache[mob] = seen
+        end
+        plateHoldPending[mob] = seen
+    end
+end
+
+local function PlateHolderUnit(mob)
+    -- Readable threat that names a holder wins immediately. Otherwise the dot
+    -- uses the confirmed plate cache, which may be the mob target after two scans.
+    local holder = HolderUnit(mob)
+    if ThreatReadable(mob) and holder then
         return holder
     end
-    local cached = holdCache[mob]
+    local cached = plateHoldCache[mob]
     if type(cached) == "string" then
         return cached
     end
@@ -1998,6 +2023,8 @@ function F.ProtPlateRemoved(unit)
     runnerAt[u] = nil
     holdCache[u] = nil
     holdPending[u] = nil
+    plateHoldCache[u] = nil
+    plateHoldPending[u] = nil
     if plate and plate ~= true and markers[plate] then
         markers[plate]:Hide()
         if markers[plate].who then
@@ -2201,6 +2228,7 @@ function F.ProtEvaluate()
     S.dirty = false
     PickedState()
     ScanHolds()
+    ScanPlateHolds()
     local db = F.ProtDB()
     local auras = ScanPlayerAuras()
     S.auras = auras

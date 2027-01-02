@@ -1710,6 +1710,43 @@ local nilBrief = F.ProtReadPlate("nameplate1")
 check(nilBrief.line and nilBrief.line:find("Borin (tank)", 1, true) and not nilBrief.line:find("LOST", 1, true),
     "one-scan healer target in the nil-threat setup does not flip the dot, got " .. tostring(nilBrief.line))
 
+-- Readable threat that names no holder must not raise LOOSE AGGRO from a boss target.
+local function noLoose(label)
+    for _ = 1, 4 do
+        F.ProtEvaluate()
+        local text = F.protFrames.alert and F.protFrames.alert:IsShown() and F.protFrames.alert.body:GetText() or ""
+        check(not text:find("LOOSE AGGRO", 1, true), label .. ", got " .. tostring(text))
+    end
+end
+
+TankRaid()
+_G.__units.targettarget = true
+_G.__same.targettarget = "raid3"
+_G.__names.targettarget = "Lyria"
+_G.__threat = { ["player:target"] = 0, ["raid2:target"] = 0 }
+_G.__threatSecret = { ["raid3:target"] = true }
+_G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
+noLoose("(a) readable 0 threat with Lyria secret does not raise LOOSE AGGRO")
+_G.__threatSecret = nil
+
+TankRaid()
+_G.__units.targettarget = true
+_G.__same.targettarget = "raid3"
+_G.__names.targettarget = "Lyria"
+_G.__threat = { ["player:target"] = 0 }
+_G.__threatSecret = { ["raid2:target"] = true }
+_G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
+noLoose("(b) readable player threat with Borin secret does not raise LOOSE AGGRO")
+_G.__threatSecret = nil
+
+TankRaid()
+_G.__units.targettarget = true
+_G.__same.targettarget = "raid3"
+_G.__names.targettarget = "Lyria"
+_G.__threat = { ["player:target"] = 0, ["raid2:target"] = 0, ["raid3:target"] = 0, ["raid4:target"] = 0 }
+_G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
+noLoose("(c) every threat readable and nobody at status 3 does not raise LOOSE AGGRO")
+
 -- Full Prot tab overlap test.
 _G.__lock = false
 F.protState.inCombat = false
