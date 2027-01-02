@@ -986,10 +986,18 @@ local function SyncEvents()
     if not eventFrame then
         return
     end
-    for i = 1, #IDLE_EVENTS do
-        SetEvent(IDLE_EVENTS[i], true)
-    end
     local live = LiveTracking() or MovePreviewWanted()
+    -- Combat end must stay registered while a reminder is on, or while live
+    -- events are on, so PLAYER_REGEN_ENABLED can always drop the live events.
+    local hearCombatEnd = F.ManaRemindOn() or live or combatEdge
+    for i = 1, #IDLE_EVENTS do
+        local name = IDLE_EVENTS[i]
+        if name == "PLAYER_REGEN_ENABLED" then
+            SetEvent(name, hearCombatEnd)
+        else
+            SetEvent(name, F.ManaRemindOn() or MovePreviewWanted() or combatEdge)
+        end
+    end
     for i = 1, #LIVE_EVENTS do
         SetEvent(LIVE_EVENTS[i], live)
     end
@@ -1028,6 +1036,11 @@ local function NeedEvents()
         return true
     end
     if MovePreviewWanted() then
+        return true
+    end
+    -- Reminders can be turned off during the combat-start edge. Keep listening
+    -- until PLAYER_REGEN_ENABLED clears that edge.
+    if combatEdge then
         return true
     end
     return false
@@ -1368,6 +1381,13 @@ function F.ManaRemindDefaultRects(screenW, screenH)
         mana = { 320, 36 }, tot = { 220, 36 }, prepull = { 240, 200 },
         summary = { 520, 32 },
     }
+    -- The priority strip is resized from the default icon size after it is built.
+    if PP and PP.StripLayout and PP.ICON_DEFAULT then
+        local lay = PP.StripLayout(PP.ICON_DEFAULT)
+        if lay and type(lay.width) == "number" and type(lay.height) == "number" then
+            sizes.strip = { lay.width, lay.height }
+        end
+    end
     if PP and PP.DEFAULT_POS then
         for key, pos in pairs(PP.DEFAULT_POS) do
             local sz = sizes[key]

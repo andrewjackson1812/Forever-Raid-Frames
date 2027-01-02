@@ -599,6 +599,8 @@ for s = 1, #screens do
     local tag = sw .. "x" .. sh
     check(rects["prot-prepull"] ~= nil, tag .. " includes the pre-pull checklist")
     check(rects["prot-alert"] ~= nil and rects["prot-alert"].h == 56, tag .. " includes the 56 px alert bar")
+    check(rects["prot-strip"] ~= nil and rects["prot-strip"].w == 264 and rects["prot-strip"].h == 92,
+        tag .. " uses the real 264x92 priority strip")
     local blockers = { "flash", "proc", "range", "oncd1", "oncd2", "oncd3", "oncd4" }
     for key in pairs(rects) do
         if type(key) == "string" and key:sub(1, 5) == "prot-" then
@@ -714,6 +716,28 @@ _G.__lock = true
 runTimers()
 check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "live events stay registered after combat reads true")
 check(potionFrame():IsShown() and runeFrame():IsShown(), "icons stay shown after UnitAffectingCombat turns true")
+
+-- Combat starts, both reminders turn off before UnitAffectingCombat is true,
+-- then combat ends and the reminders are turned back on out of combat.
+readyState()
+_G.__lock = false
+_G.__group = true
+F.ApplyManaRemindEvents()
+regen = ev:GetScript("OnEvent")
+regen(ev, "PLAYER_REGEN_DISABLED")
+check(ev._events.BAG_UPDATE_COOLDOWN ~= nil, "combat edge registers live events before reminders are turned off")
+F.SetManaRemind("potion", false)
+F.SetManaRemind("rune", false)
+check(ev._events.BAG_UPDATE_COOLDOWN == nil, "turning reminders off during the combat edge unregisters live events")
+check(ev._events.UNIT_POWER_FREQUENT == nil, "turning reminders off during the combat edge unregisters mana events")
+check(ev._events.PLAYER_REGEN_ENABLED ~= nil, "combat end stays registered after reminders turn off on the combat edge")
+regen(ev, "PLAYER_REGEN_ENABLED")
+F.SetManaRemind("potion", true)
+F.SetManaRemind("rune", true)
+check(ev._events.BAG_UPDATE_COOLDOWN == nil, "turning reminders back on out of combat leaves live events off")
+check(ev._events.UNIT_POWER_UPDATE == nil, "turning reminders back on out of combat leaves mana events off")
+check(ev._events.PLAYER_REGEN_ENABLED ~= nil, "an enabled reminder keeps combat end registered out of combat")
+check(potionFrame() == nil or not potionFrame():IsShown(), "reminders stay hidden after they are turned back on out of combat")
 
 -- Both reminders off unregisters events.
 F.SetManaRemind("potion", false)
