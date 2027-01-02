@@ -469,12 +469,28 @@ local function UnitClassFile(unit)
     return nil
 end
 
-local function UnitNamePlain(unit)
+-- One UnitName read can serve both the display name and the Name-Realm key
+-- when PlateHolderInfo asks for both on the same unit.
+local nameReadUnit, nameReadName, nameReadRealm, nameReadOk
+
+local function ReadUnitName(unit)
+    if nameReadOk and nameReadUnit == unit then
+        return nameReadName, nameReadRealm, true
+    end
     local fn = Api("UnitName")
     if not fn then
-        return nil
+        return nil, nil, false
     end
-    local ok, name = pcall(fn, unit)
+    local ok, name, realm = pcall(fn, unit)
+    if not ok then
+        return nil, nil, false
+    end
+    nameReadUnit, nameReadName, nameReadRealm, nameReadOk = unit, name, realm, true
+    return name, realm, true
+end
+
+local function UnitNamePlain(unit)
+    local name, _, ok = ReadUnitName(unit)
     if not ok then
         return nil
     end
@@ -486,11 +502,7 @@ local function UnitNamePlain(unit)
 end
 
 local function UnitKey(unit)
-    local fn = Api("UnitName")
-    if not fn then
-        return nil
-    end
-    local ok, name, realm = pcall(fn, unit)
+    local name, realm, ok = ReadUnitName(unit)
     if not ok then
         return nil
     end
@@ -1912,29 +1924,16 @@ local function PlateHolderInfo(mob)
     if not unit then
         return nil, false, false
     end
-    local name, realm = nil, nil
-    local nameFn = Api("UnitName")
-    if nameFn then
-        local ok, rawName, rawRealm = pcall(nameFn, unit)
-        if ok then
-            local n, nTag = Plain(rawName)
-            local r, rTag = Plain(rawRealm)
-            if nTag == "ok" and type(n) == "string" then
-                name = n
-            end
-            if rTag == "ok" then
-                realm = r
-            end
-        end
-    end
+    nameReadOk = false
+    local name = UnitNamePlain(unit)
     local healer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
     local tank = false
     local active, picked = PickedState()
     if active and unit ~= "player" then
-        -- Same Name-Realm key as UnitKey. A plain name can match the wrong cross-realm player.
-        local key = PP.NameKey(name, realm)
+        local key = UnitKey(unit)
         tank = key ~= nil and picked[key] == true
     end
+    nameReadOk = false
     return name, healer, tank
 end
 
