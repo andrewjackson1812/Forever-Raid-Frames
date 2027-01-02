@@ -503,6 +503,8 @@ check(ev._scripts.OnUpdate == nil, "no always-on OnUpdate after a clean refresh"
 local issues = L.ManaRemindIssues(L.FlashPanelRects(13, 1).window.h + 2)
 check(#issues == 0, "mana card layout clean, got " .. table.concat(issues, "; "))
 check(L.CooldownsTabHeight(true) <= L.TAB_CONTENT_H, "paladin Cooldowns tab fits content height")
+check(L.FlashPanelRects(13, 1).help.h >= 24, "Cooldowns help line has room for 2 lines")
+check(L.FlashPanelRects(13, 1).slash.y >= L.FlashPanelRects(13, 1).help.y + 24, "slash line sits below the 2-line help")
 check(L.ManaRemindRects(8).header.label == "Mana Consumable Reminders", "card title")
 check(L.ManaRemindRects(8).potion.label == "Major Mana Potion reminder", "potion checkbox label")
 check(L.ManaRemindRects(8).rune.label == "Dark Rune reminder", "rune checkbox label")

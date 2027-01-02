@@ -1353,9 +1353,10 @@ function F.ManaRemindDefaultRects(screenW, screenH)
         for key, pos in pairs(PP.DEFAULT_POS) do
             local sz = sizes[key]
             if sz then
+                -- ProtHud anchors TOPLEFT at this fraction, so the rect hangs down by its height.
                 local left = pos.fx * screenW - screenW / 2
-                local bottom = pos.fy * screenH - screenH / 2
-                rects["prot-" .. key] = { name = "prot-" .. key, x = left, y = bottom, w = sz[1], h = sz[2] }
+                local top = pos.fy * screenH - screenH / 2
+                rects["prot-" .. key] = { name = "prot-" .. key, x = left, y = top - sz[2], w = sz[1], h = sz[2] }
             end
         end
     end
