@@ -686,10 +686,13 @@ end
 local MobInCombat
 local holdCache = {}
 local holdPending = {}
+local holdPendingAt = {}
+local holdFallback = {}
 local holdCursor = 0
+local holdSample = {}
+local holdSampleMobs = {}
 local plateHoldCache = {}
 local plateHoldPending = {}
-local plateHoldCursor = 0
 local SHIELD = "Interface\\GroupFrame\\UI-Group-MainTankIcon"
 local HOLD_CAP = 4
 
@@ -946,12 +949,11 @@ local function HolderUnit(mob)
         return nil
     end
     local readable = false
-    local holder = nil
     local st, tag = ThreatTag("player", mob)
     if tag == "ok" then
         readable = true
         if st == 3 then
-            holder = "player"
+            return "player", false
         end
     end
     for i = 1, #others do
@@ -959,23 +961,24 @@ local function HolderUnit(mob)
         if tag == "ok" then
             readable = true
             if st == 3 then
-                holder = others[i].unit
+                return others[i].unit, false
             end
         end
     end
     if readable then
-        return holder
+        return nil, false
     end
-    return HolderFromTarget(mob)
+    return HolderFromTarget(mob), true
 end
 
 local function WipeHolds()
     holdCache = {}
     holdPending = {}
+    holdPendingAt = {}
+    holdFallback = {}
     holdCursor = 0
     plateHoldCache = {}
     plateHoldPending = {}
-    plateHoldCursor = 0
 end
 
 -- Combat ticks only look at hostile mobs already known, a few per tick, and
@@ -990,12 +993,31 @@ local function ScanHolds()
         return
     end
     local cap = math.min(HOLD_CAP, n)
+    holdSample = {}
+    holdSampleMobs = {}
     for _ = 1, cap do
         holdCursor = (holdCursor % n) + 1
         local mob = mobs[holdCursor]
-        local seen = HolderUnit(mob) or false
-        if holdPending[mob] == seen then
-            holdCache[mob] = seen
+        holdSampleMobs[#holdSampleMobs + 1] = mob
+        local holder, fallback = HolderUnit(mob)
+        holdSample[mob] = holder or false
+        local seen = holder or false
+        local now = Now()
+        if fallback then
+            -- A cast can point the mob at someone for under a second. Confirm
+            -- the target fallback only after the same holder stays for 1.0 s.
+            if holdPending[mob] ~= seen or holdFallback[mob] ~= true then
+                holdPendingAt[mob] = now
+            elseif holdPendingAt[mob] and (now - holdPendingAt[mob]) >= 1.0 then
+                holdCache[mob] = seen
+            end
+            holdFallback[mob] = true
+        else
+            if holdPending[mob] == seen and holdFallback[mob] ~= true then
+                holdCache[mob] = seen
+            end
+            holdFallback[mob] = false
+            holdPendingAt[mob] = now
         end
         holdPending[mob] = seen
         S.holdScans = (S.holdScans or 0) + 1
@@ -1784,16 +1806,15 @@ local function ScanPlateHolds()
     if not listActive then
         return
     end
-    local mobs = KnownMobs()
+    -- Reuse the mobs and holder reads from this tick's alert scan.
+    local mobs = holdSampleMobs
     local n = #mobs
     if n == 0 then
         return
     end
-    local cap = math.min(HOLD_CAP, n)
-    for _ = 1, cap do
-        plateHoldCursor = (plateHoldCursor % n) + 1
-        local mob = mobs[plateHoldCursor]
-        local seen = HolderUnit(mob)
+    for i = 1, n do
+        local mob = mobs[i]
+        local seen = holdSample[mob]
         if not seen then
             seen = HolderFromTarget(mob)
         end
@@ -1805,12 +1826,30 @@ local function ScanPlateHolds()
     end
 end
 
+local function IsTargetPlate(mob)
+    if mob == "target" or (S.targetPlate and mob == S.targetPlate) then
+        return true
+    end
+    if S.platePass then
+        return false
+    end
+    local same = Api("UnitIsUnit")
+    if not same or not UnitExistsPlain("target") then
+        return false
+    end
+    local ok, v = pcall(same, mob, "target")
+    local p, tag = Plain(ok and v)
+    return tag == "ok" and p == true
+end
+
 local function PlateHolderUnit(mob)
-    -- Readable threat that names a holder wins immediately. Otherwise the dot
-    -- uses the confirmed plate cache, which may be the mob target after two scans.
-    local holder = HolderUnit(mob)
-    if ThreatReadable(mob) and holder then
-        return holder
+    -- Other plates reuse the cache filled by the capped scan. Only the current
+    -- target plate may call HolderUnit live.
+    if IsTargetPlate(mob) then
+        local holder = HolderUnit(mob)
+        if holder and ThreatReadable(mob) then
+            return holder
+        end
     end
     local cached = plateHoldCache[mob]
     if type(cached) == "string" then
@@ -1819,27 +1858,23 @@ local function PlateHolderUnit(mob)
     return nil
 end
 
-local function HolderIsPicked(mob)
-    local active, picked = PickedState()
-    if not active then
-        return false
-    end
-    local unit = PlateHolderUnit(mob)
-    if not unit or unit == "player" then
-        return false
-    end
-    local key = UnitKey(unit)
-    return key ~= nil and picked[key] == true
-end
-
-local function HolderOf(mob)
+local function PlateHolderInfo(mob)
     local unit = PlateHolderUnit(mob)
     if not unit then
-        return nil, false
+        return nil, false, false
     end
     local name = UnitNamePlain(unit)
     local healer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
-    return name, healer
+    local tank = false
+    local active, picked = PickedState()
+    if active and unit ~= "player" and name then
+        tank = picked[name] == true
+        if not tank then
+            local key = UnitKey(unit)
+            tank = key ~= nil and picked[key] == true
+        end
+    end
+    return name, healer, tank
 end
 
 function F.ProtReadPlate(unit)
@@ -1874,7 +1909,11 @@ function F.ProtReadPlate(unit)
         return { show = false }
     end
     local pct = det and not det.secret and (det.scaled or det.raw) or nil
-    local holder, healer = HolderOf(unit)
+    local holder, healer, holderTank = nil, false, false
+    -- The holder only matters when you do not have the mob.
+    if status ~= 3 then
+        holder, healer, holderTank = PlateHolderInfo(unit)
+    end
     local runner = nil
     -- Runner-up is only used for status 3, and only for the current target or
     -- the few plates chosen for this tick. Other plates reuse the last reading.
@@ -1894,7 +1933,7 @@ function F.ProtReadPlate(unit)
         warn = db.plateWarn,
         holder = holder,
         holderHealer = healer,
-        holderTank = HolderIsPicked(unit),
+        holderTank = holderTank,
         showWho = db.plateWho,
     })
 end
@@ -1985,6 +2024,8 @@ RefreshPlates = function()
             end
         end
     end
+    S.targetPlate = targetPlate
+    S.platePass = true
     if targetPlate then
         S.scanPlates[targetPlate] = true
     end
@@ -1999,6 +2040,8 @@ RefreshPlates = function()
         PaintPlate(list[i])
     end
     S.scanPlates = nil
+    S.platePass = nil
+    S.targetPlate = nil
 end
 
 function F.ProtPlateAdded(unit)
@@ -2023,6 +2066,8 @@ function F.ProtPlateRemoved(unit)
     runnerAt[u] = nil
     holdCache[u] = nil
     holdPending[u] = nil
+    holdPendingAt[u] = nil
+    holdFallback[u] = nil
     plateHoldCache[u] = nil
     plateHoldPending[u] = nil
     if plate and plate ~= true and markers[plate] then
@@ -3648,7 +3693,10 @@ function F.BuildProtTab(parent)
     help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -544)
     help:SetSize(720, 12)
     help:SetJustifyH("LEFT")
-    help:SetText("Slash: /frf prot, mode st|aoe|ot, tank, tanks, tanks clear, lock, unlock, probe. Visual only. Drag while unlocked, out of combat. Paladin only.")
+    if help.SetWordWrap then
+        help:SetWordWrap(false)
+    end
+    help:SetText("Slash: /frf prot, mode st|aoe|ot, tank, tanks, tanks clear, lock, unlock, probe.")
     tabUI.help = help
     _G.ForeverRaidFramesProtHelp = help
     tabUI.built = true

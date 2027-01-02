@@ -145,6 +145,8 @@ local function widget()
                 end
             elseif key == "GetValue" then
                 return self._value
+            elseif key == "SetWordWrap" then
+                self._wrap = a
             end
             return nil
         end
@@ -1426,6 +1428,100 @@ _G.UnitExists = rawExists2
 _G.UnitCanAttack = rawAttack
 _G.UnitIsUnit = rawSame
 _G.UnitThreatSituation = rawThreat
+
+-- 40-player raid, every member threat readable. Ceilings are 1.25x a433384
+-- measured in this harness: 971/996/1331/1356.
+local function raidPlateCalls(plates, picks)
+    _G.__raid = true
+    _G.__group = true
+    _G.__units = { target = true }
+    _G.__names = { player = "Tim", target = "Boss" }
+    _G.__players = {}
+    _G.__roles = {}
+    _G.__hostile = { target = true }
+    _G.__mobCombat = { target = true }
+    _G.__plates = {}
+    _G.__threat = { ["player:target"] = 3 }
+    _G.__detail = { ["player:target"] = { true, 3, 100, 100, 5000 } }
+    for i = 1, 40 do
+        local u = "raid" .. i
+        _G.__units[u] = true
+        _G.__names[u] = "Raider" .. i
+        _G.__players[u] = true
+        _G.__roles[u] = (i == 2) and "TANK" or "DAMAGER"
+        _G.__threat[u .. ":target"] = 0
+    end
+    _G.__same = { raid1 = "player" }
+    F.db.prot.tanks = picks and { "Raider2" } or {}
+    F.protEventFrame._scripts.OnEvent(F.protEventFrame, "GROUP_ROSTER_UPDATE")
+    F.ProtSyncTanks()
+    _G.__lock = true
+    F.protState.inCombat = true
+    F.db.prot.force = true
+    for i = 1, plates do
+        local u = "nameplate" .. i
+        _G.__units[u] = true
+        _G.__plates[u] = widget()
+        _G.__hostile[u] = true
+        _G.__mobCombat[u] = true
+        _G.__detail["player:" .. u] = { false, 0, 40, 40, 1000 }
+        _G.__threat["player:" .. u] = 0
+        for r = 1, 40 do
+            _G.__threat["raid" .. r .. ":" .. u] = (r == 2) and 3 or 0
+        end
+        F.ProtPlateAdded(u)
+    end
+    local counted = {
+        "UnitExists", "UnitCanAttack", "UnitIsUnit", "UnitThreatSituation",
+        "UnitDetailedThreatSituation", "UnitName", "UnitAffectingCombat",
+    }
+    local raw = {}
+    for i = 1, #counted do
+        local name = counted[i]
+        raw[name] = _G[name]
+        _G[name] = function(...)
+            _G.__api = (_G.__api or 0) + 1
+            return raw[name](...)
+        end
+    end
+    F.ProtEvaluate()
+    F.ProtRefreshPlates()
+    _G.__api = 0
+    local t, nextEval, nextPlate = 0, 0.2, 0.15
+    local start = _G.__time or 2000
+    while t < 0.999 do
+        local stepTarget = math.min(nextEval, nextPlate)
+        t = stepTarget
+        _G.__time = start + t
+        if t + 1e-9 >= nextEval then
+            F.ProtEvaluate()
+            nextEval = nextEval + 0.2
+        end
+        if t + 1e-9 >= nextPlate then
+            F.ProtRefreshPlates()
+            nextPlate = nextPlate + 0.15
+        end
+    end
+    local calls = _G.__api or 0
+    for i = 1, #counted do
+        _G[counted[i]] = raw[counted[i]]
+    end
+    return calls
+end
+local cpuCeil = {
+    ["15-false"] = math.floor(971 * 1.25),
+    ["15-true"] = math.floor(996 * 1.25),
+    ["25-false"] = math.floor(1331 * 1.25),
+    ["25-true"] = math.floor(1356 * 1.25),
+}
+for _, plates in ipairs({ 15, 25 }) do
+    for _, picks in ipairs({ false, true }) do
+        local calls = raidPlateCalls(plates, picks)
+        local key = tostring(plates) .. "-" .. tostring(picks)
+        io.write(string.format("CPU %d plates picks=%s calls/s=%d ceiling=%d\n", plates, tostring(picks), calls, cpuCeil[key]))
+        check(calls <= cpuCeil[key], "40-man " .. key .. " stays near a433384, got " .. tostring(calls))
+    end
+end
 _G.__raid = false
 
 -- Claude re-review 2 probe scenarios.
@@ -1747,6 +1843,31 @@ _G.__threat = { ["player:target"] = 0, ["raid2:target"] = 0, ["raid3:target"] = 
 _G.__detail = { ["player:target"] = { false, 0, 40, 40, 1000 } }
 noLoose("(c) every threat readable and nobody at status 3 does not raise LOOSE AGGRO")
 
+-- V1: secret-threat target fallback needs the same holder for 1.0 s.
+TankRaid()
+_G.__time = 3000
+_G.__units.targettarget = true
+_G.__same.targettarget = "raid4"
+_G.__names.targettarget = "Ivy"
+_G.__unitClass = _G.__unitClass or {}
+_G.__unitClass.targettarget = "PRIEST"
+_G.__roles.raid4 = "HEALER"
+_G.__threat = {}
+_G.__threatSecret = { ["player:target"] = true, ["raid2:target"] = true, ["raid3:target"] = true, ["raid4:target"] = true }
+_G.__detail = nil
+F.ProtEvaluate()
+_G.__time = 3000.8
+F.ProtEvaluate()
+local shortCast = F.protFrames.alert and F.protFrames.alert:IsShown() and F.protFrames.alert.body:GetText() or ""
+check(not shortCast:find("LOOSE AGGRO", 1, true) and not shortCast:find("MOB ON HEALER", 1, true),
+    "secret threat cast-target for 0.8 s raises no alert, got " .. tostring(shortCast))
+_G.__time = 3001.5
+F.ProtEvaluate()
+local longCast = F.protFrames.alert and F.protFrames.alert:IsShown() and F.protFrames.alert.body:GetText() or ""
+check(longCast:find("LOOSE AGGRO", 1, true) or longCast:find("MOB ON HEALER", 1, true),
+    "secret threat steady target for 1.5 s raises an alert, got " .. tostring(longCast))
+_G.__threatSecret = nil
+
 -- Full Prot tab overlap test.
 _G.__lock = false
 F.protState.inCombat = false
@@ -1809,6 +1930,10 @@ check((_G.ForeverRaidFramesProtHelp._h or 0) >= 12, "slash help box is at least 
 local noteBottom = (-_G.ForeverRaidFramesProtTankNote._point[5]) + (_G.ForeverRaidFramesProtTankNote._h or 0)
 local helpTop = -_G.ForeverRaidFramesProtHelp._point[5]
 check(helpTop - noteBottom >= 2, "note and slash help keep at least 2 px between them")
+local helpText = _G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp:GetText() or ""
+check(_G.ForeverRaidFramesProtHelp and _G.ForeverRaidFramesProtHelp._wrap == false, "slash help does not wrap")
+check(#helpText * 7 <= 700, "slash help width estimate fits 720 with margin, got " .. tostring(#helpText * 7))
+check(not helpText:find("Visual only", 1, true), "slash help drops the Visual only clause")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
