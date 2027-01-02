@@ -470,6 +470,9 @@ local function UnitClassFile(unit)
 end
 
 -- The shared UnitName read is only valid inside PlateHolderInfo.
+-- nameReadName and nameReadRealm may hold secret values for one PlateHolderInfo
+-- call only. They must never be compared, joined, saved, or read outside Plain.
+-- ClearNameRead wipes them.
 local nameReadBatch = false
 local nameReadUnit, nameReadName, nameReadRealm, nameReadOk
 
@@ -478,6 +481,9 @@ local function ClearNameRead()
     nameReadUnit, nameReadName, nameReadRealm, nameReadOk = nil, nil, nil, false
 end
 
+-- May copy secret name and realm into the file locals for this PlateHolderInfo
+-- call only. Those values must never be compared, joined, saved, or read
+-- outside Plain. ClearNameRead wipes them.
 local function ReadUnitName(unit)
     if nameReadBatch and nameReadOk and nameReadUnit == unit then
         return nameReadName, nameReadRealm, true
@@ -1929,6 +1935,190 @@ local function PlateHolderUnit(mob)
     return nil
 end
 
+local HOLDER_ERR_GAP = 10
+local HOLDER_ERR_CAP = 16
+local HOLDER_ERR_WRITES = 8
+local HOLDER_ERR_LEN = 200
+local HOLDER_ERR_MINUTE = 60
+local HOLDER_ERR_PER_MIN = 16
+local HOLDER_ERR_SECRET = "holder read failed (secret error)"
+local holderErrAt = {}
+local holderErrWrites = 0
+local holderErrWindowAt = 0
+local holderErrMinuteAt = 0
+local holderErrMinuteWrites = 0
+
+local function ReadHolder(unit)
+    local plain = UnitNamePlain(unit)
+    local isHealer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
+    local isTank = false
+    local active, picked = PickedState()
+    if active and unit ~= "player" then
+        local key = UnitKey(unit)
+        isTank = key ~= nil and picked[key] == true
+    end
+    return plain, isHealer, isTank
+end
+
+-- issecretvalue runs before Plain, type, tostring, table lookup, or concat.
+-- F.Plain compares with nil first, and a secret compare can raise.
+local function ValueIsSecret(v)
+    local fn = Api("issecretvalue")
+    if fn then
+        local ok, flag = pcall(fn, v)
+        if not ok then
+            return true
+        end
+        local plainFlag, flagTag = Plain(flag)
+        if flagTag == "secret" then
+            return true
+        end
+        if flagTag == "ok" and plainFlag == true then
+            return true
+        end
+    end
+    local okPlain, _, tag = pcall(Plain, v)
+    if not okPlain then
+        return true
+    end
+    return tag == "secret"
+end
+
+-- Cap at 200 bytes, then drop a trailing partial UTF-8 sequence.
+local function CapHolderError(msg)
+    if type(msg) ~= "string" then
+        return "holder read failed"
+    end
+    if #msg <= HOLDER_ERR_LEN then
+        return msg
+    end
+    local cut = msg:sub(1, HOLDER_ERR_LEN)
+    local n = #cut
+    while n > 0 do
+        local b = cut:byte(n)
+        if b < 128 or b > 191 then
+            break
+        end
+        n = n - 1
+    end
+    if n < 1 then
+        return ""
+    end
+    local lead = cut:byte(n)
+    local need = 1
+    if lead >= 194 and lead <= 223 then
+        need = 2
+    elseif lead >= 224 and lead <= 239 then
+        need = 3
+    elseif lead >= 240 and lead <= 244 then
+        need = 4
+    elseif lead >= 128 then
+        n = n - 1
+        return cut:sub(1, n)
+    end
+    local have = #cut - n + 1
+    if need > have then
+        return cut:sub(1, n - 1)
+    end
+    return cut
+end
+
+local function HolderErrorText(err)
+    if ValueIsSecret(err) then
+        return HOLDER_ERR_SECRET
+    end
+    local okPlain, plain, tag = pcall(Plain, err)
+    if not okPlain or tag == "secret" then
+        return HOLDER_ERR_SECRET
+    end
+    if tag ~= "ok" then
+        return "holder read failed"
+    end
+    local kind = type(plain)
+    if kind == "string" then
+        return CapHolderError(plain)
+    end
+    -- table, userdata, function, and thread tostring values include addresses.
+    if kind == "table" or kind == "userdata" or kind == "function" or kind == "thread" then
+        return "holder read failed (" .. kind .. ")"
+    end
+    local okText, text = pcall(tostring, plain)
+    if not okText or ValueIsSecret(text) then
+        return HOLDER_ERR_SECRET
+    end
+    local okTextPlain, plainText, textTag = pcall(Plain, text)
+    if not okTextPlain or textTag == "secret" then
+        return HOLDER_ERR_SECRET
+    end
+    if textTag == "ok" and type(plainText) == "string" then
+        return CapHolderError(plainText)
+    end
+    return "holder read failed"
+end
+
+local function PruneHolderErrors(now)
+    for msg, at in pairs(holderErrAt) do
+        if type(msg) ~= "string" or type(at) ~= "number" or (now - at) >= HOLDER_ERR_GAP then
+            holderErrAt[msg] = nil
+        end
+    end
+    local n = 0
+    for _ in pairs(holderErrAt) do
+        n = n + 1
+    end
+    while n > HOLDER_ERR_CAP do
+        local oldestMsg, oldestAt = nil, nil
+        for msg, at in pairs(holderErrAt) do
+            if oldestAt == nil or at < oldestAt then
+                oldestMsg, oldestAt = msg, at
+            end
+        end
+        if oldestMsg == nil then
+            break
+        end
+        holderErrAt[oldestMsg] = nil
+        n = n - 1
+    end
+end
+
+local function LogHolderError(err)
+    if F.logOn ~= true then
+        return
+    end
+    local msg = HolderErrorText(err)
+    if ValueIsSecret(msg) or type(msg) ~= "string" then
+        msg = HOLDER_ERR_SECRET
+    end
+    msg = CapHolderError(msg)
+    local now = Now()
+    if (now - holderErrWindowAt) >= HOLDER_ERR_GAP then
+        holderErrWindowAt = now
+        holderErrWrites = 0
+    end
+    if (now - holderErrMinuteAt) >= HOLDER_ERR_MINUTE then
+        holderErrMinuteAt = now
+        holderErrMinuteWrites = 0
+    end
+    PruneHolderErrors(now)
+    local last = holderErrAt[msg]
+    if type(last) == "number" and (now - last) < HOLDER_ERR_GAP then
+        return
+    end
+    if holderErrWrites >= HOLDER_ERR_WRITES then
+        return
+    end
+    if holderErrMinuteWrites >= HOLDER_ERR_PER_MIN then
+        return
+    end
+    holderErrAt[msg] = now
+    PruneHolderErrors(now)
+    holderErrWrites = holderErrWrites + 1
+    holderErrMinuteWrites = holderErrMinuteWrites + 1
+    if type(F.Log) == "function" then
+        F.Log("prot", "holder read: " .. msg)
+    end
+end
+
 local function PlateHolderInfo(mob)
     local unit = PlateHolderUnit(mob)
     if not unit then
@@ -1937,19 +2127,10 @@ local function PlateHolderInfo(mob)
     end
     ClearNameRead()
     nameReadBatch = true
-    local ok, name, healer, tank = pcall(function()
-        local plain = UnitNamePlain(unit)
-        local isHealer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
-        local isTank = false
-        local active, picked = PickedState()
-        if active and unit ~= "player" then
-            local key = UnitKey(unit)
-            isTank = key ~= nil and picked[key] == true
-        end
-        return plain, isHealer, isTank
-    end)
+    local ok, name, healer, tank = pcall(ReadHolder, unit)
     ClearNameRead()
     if not ok then
+        pcall(LogHolderError, name)
         return nil, false, false
     end
     return name, healer, tank

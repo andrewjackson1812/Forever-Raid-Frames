@@ -374,7 +374,7 @@ end
 
 local F = _G.ForeverRaidFrames
 local PP = _G.ForeverRaidFrames_ProtPlan
-check(F.VERSION == "0.8.1", "version is 0.8.1")
+check(F.VERSION == "0.8.3", "version is 0.8.3")
 check(PP ~= nil, "ProtPlan loaded")
 
 -- Priority per mode
@@ -1958,6 +1958,555 @@ _G.__realms.nameplate1 = "RealmD"
 check(F.ProtUnitNamePlain("nameplate1") == "Newmob" and F.ProtUnitKey("nameplate1") == "Newmob-RealmD",
     "nameplate token name refreshes after PlateHolderInfo")
 _G.__realms = nil
+
+-- An1-n1: PlateHolderInfo reuses one file-level ReadHolder; no per-call closure.
+local function upvalue(fn, want)
+    if type(fn) ~= "function" or type(debug) ~= "table" or type(debug.getupvalue) ~= "function" then
+        return nil
+    end
+    local i = 1
+    while true do
+        local name, value = debug.getupvalue(fn, i)
+        if not name then
+            return nil
+        end
+        if name == want then
+            return value
+        end
+        i = i + 1
+    end
+end
+local holderSrcFile = io.open(ADDON .. "/ProtHud.lua", "r")
+local holderSrc = holderSrcFile and holderSrcFile:read("*a") or ""
+if holderSrcFile then holderSrcFile:close() end
+check(holderSrc:find("local function ReadHolder(unit)", 1, true) ~= nil, "ReadHolder is a file-level local function")
+check(holderSrc:find("pcall(ReadHolder, unit)", 1, true) ~= nil, "PlateHolderInfo calls pcall(ReadHolder, unit)")
+local holderFnAt = holderSrc:find("local function PlateHolderInfo(mob)", 1, true)
+local holderFnEnd = holderSrc:find("\nfunction F.ProtReadPlate", holderFnAt or 1, true)
+local holderFnSrc = (holderFnAt and holderFnEnd) and holderSrc:sub(holderFnAt, holderFnEnd - 1) or ""
+check(holderFnSrc:find("pcall(function()", 1, true) == nil, "PlateHolderInfo does not allocate a closure")
+local plateHolderInfo = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+local readHolderBefore = upvalue(plateHolderInfo, "ReadHolder")
+check(type(plateHolderInfo) == "function", "ProtReadPlate holds PlateHolderInfo as an upvalue")
+check(type(readHolderBefore) == "function", "PlateHolderInfo holds ReadHolder as a stable upvalue")
+TankRaid()
+_G.__threat = {
+    ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate1")
+for _ = 1, 4 do
+    F.ProtEvaluate()
+    F.ProtReadPlate("nameplate1")
+end
+local readHolderAfter = upvalue(upvalue(F.ProtReadPlate, "PlateHolderInfo"), "ReadHolder")
+check(readHolderAfter == readHolderBefore, "ReadHolder stays the same function across PlateHolderInfo calls")
+
+-- An1-n2: a forced ReadHolder error logs once, does not throw, and leaves no cached name.
+local function protHolderLogs()
+    local n, last = 0, nil
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and e.kind == "prot" and type(e.detail) == "string"
+            and e.detail:find("forced holder read", 1, true) then
+            n = n + (e.count or 1)
+            last = e
+        end
+    end
+    return n, last
+end
+TankRaid()
+_G.__threat = {
+    ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+}
+_G.__detail = {
+    ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+    ["player:target"] = { true, 3, 100, 100, 5000 },
+}
+F.ProtPlateAdded("nameplate1")
+for _ = 1, 4 do
+    F.ProtEvaluate()
+end
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+local realHealer = PP.IsHealer
+PP.IsHealer = function()
+    error("forced holder read")
+end
+_G.__time = 4000
+local threw = false
+local plateOk, plateErr = pcall(F.ProtReadPlate, "nameplate1")
+if not plateOk then
+    threw = true
+end
+check(not threw, "forced ReadHolder error does not throw from F.ProtReadPlate, got " .. tostring(plateErr))
+for _ = 1, 5 do
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+local logCount, logEntry = protHolderLogs()
+check(logCount == 1, "forced holder error produces exactly one throttled F.Log entry, got " .. tostring(logCount))
+check(logEntry and logEntry.detail:find("holder read:", 1, true) and logEntry.detail:find("forced holder read", 1, true),
+    "throttled F.Log entry carries the error message, got " .. tostring(logEntry and logEntry.detail))
+check(#_G.__chat == 0, "holder read errors are not printed to chat")
+_G.__time = 4009
+pcall(F.ProtReadPlate, "nameplate1")
+check(protHolderLogs() == 1, "same holder error stays throttled inside 10 s")
+_G.__time = 4010
+pcall(F.ProtReadPlate, "nameplate1")
+check(protHolderLogs() == 2, "same holder error logs again after 10 s")
+_G.__names.raid1 = "After1"
+_G.__realms = { raid1 = "RealmZ" }
+check(F.ProtUnitNamePlain("raid1") == "After1", "raid1 re-read after a holder error returns After1")
+_G.__names.raid1 = "After2"
+check(F.ProtUnitNamePlain("raid1") == "After2" and F.ProtUnitKey("raid1") == "After2-RealmZ",
+    "raid1 re-read after a name change returns After2 and After2-RealmZ")
+PP.IsHealer = realHealer
+_G.__realms = nil
+
+-- Review: secret errors, independent messages, cached names stay out of the log,
+-- and the throttle table plus write cap stay bounded.
+local function holderErrTable()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "holderErrAt")
+end
+local function tableCount(t)
+    local n = 0
+    if type(t) ~= "table" then
+        return 0
+    end
+    for key in pairs(t) do
+        n = n + 1
+        if secrets[key] or (_G.issecretvalue and _G.issecretvalue(key)) then
+            n = n + 1000
+        end
+    end
+    return n
+end
+local function logHasText(text)
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and type(e.detail) == "string" and e.detail:find(text, 1, true) then
+            return true
+        end
+        if e and (secrets[e.detail] or secrets[e.kind]) then
+            return true
+        end
+    end
+    return false
+end
+local function holderLogWrites()
+    local n = 0
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and e.kind == "prot" and type(e.detail) == "string"
+            and e.detail:find("holder read:", 1, true) then
+            n = n + (e.count or 1)
+        end
+    end
+    return n
+end
+local function lostPlateReady()
+    PP.IsHealer = realHealer
+    TankRaid()
+    _G.__threat = {
+        ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 3,
+    }
+    _G.__detail = {
+        ["player:nameplate1"] = { false, 0, 40, 40, 800 },
+        ["player:target"] = { true, 3, 100, 100, 5000 },
+    }
+    F.ProtPlateAdded("nameplate1")
+    for _ = 1, 4 do
+        F.ProtEvaluate()
+    end
+end
+
+-- (a) a secret string error is not logged, stored, or allowed to escape.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5000
+local realSecretFn = _G.issecretvalue
+local secretMsg = "secret holder boom"
+_G.issecretvalue = function(v)
+    if realSecretFn(v) then
+        return true
+    end
+    return type(v) == "string" and v == secretMsg
+end
+PP.IsHealer = function()
+    error(secretMsg, 0)
+end
+local secretOk, secretErr = pcall(F.ProtReadPlate, "nameplate1")
+check(secretOk, "secret string holder error does not escape F.ProtReadPlate, got " .. tostring(secretErr))
+check(not logHasText(secretMsg), "secret string holder error is not written to the log")
+check(logHasText("holder read failed (secret error)"), "secret holder error logs the fixed plain message")
+check(tableCount(holderErrTable()) < 1000, "secret holder error is not stored as a throttle-table key")
+check(#_G.__chat == 0, "secret holder error is not printed to chat")
+
+-- Secret object error: tostring and compare would raise if used.
+local secretObj = Secret("holder-error")
+PP.IsHealer = function()
+    error(secretObj)
+end
+local objOk, objErr = pcall(F.ProtReadPlate, "nameplate1")
+check(objOk, "secret object holder error does not escape F.ProtReadPlate, got " .. type(objErr))
+check(tableCount(holderErrTable()) < 1000, "secret object holder error is not stored as a throttle-table key")
+_G.issecretvalue = realSecretFn
+PP.IsHealer = realHealer
+
+-- (b) two different messages at the same time both log.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5100
+PP.IsHealer = function()
+    error("holder error alpha")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+PP.IsHealer = function()
+    error("holder error beta")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("holder error alpha") and logHasText("holder error beta"),
+    "two different holder errors at the same time both log")
+check(holderLogWrites() == 2, "two different holder errors write two log entries, got " .. tostring(holderLogWrites()))
+check(#_G.__chat == 0, "independent holder errors are not printed to chat")
+
+-- (c) secret and plain cached names and realms never appear in the log.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__time = 5200
+_G.__names.raid2 = "CacheNameQ"
+_G.__realms = { raid2 = "CacheRealmQ" }
+PP.IsHealer = function()
+    error("holder cache probe")
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("CacheNameQ") and not logHasText("CacheRealmQ"),
+    "plain cached holder name and realm stay out of the log")
+_G.__secretName = { raid2 = true }
+_G.__realms = { raid2 = "SecretRealmQ" }
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("SecretRealmQ"), "realm cached with a secret holder name stays out of the log")
+_G.__secretName = nil
+_G.__names.raid2 = "Borin"
+_G.__realms = { raid2 = Secret("realm") }
+-- Force a fresh holder read path; secret realm must not be logged.
+pcall(F.ProtReadPlate, "nameplate1")
+check(not logHasText("Borin"), "plain holder name stays out of the log when the realm is secret")
+_G.__realms = nil
+
+-- (d) many distinct errors keep the throttle table and log writes bounded.
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__chat = {}
+_G.__time = 5300
+for i = 1, 30 do
+    local msg = "holder flood " .. tostring(i)
+    PP.IsHealer = function()
+        error(msg)
+    end
+    local floodOk = pcall(F.ProtReadPlate, "nameplate1")
+    check(floodOk, "flood holder error " .. tostring(i) .. " does not escape")
+end
+local floodTable = tableCount(holderErrTable())
+local floodWrites = holderLogWrites()
+check(floodTable <= 16, "holder error throttle table stays at or under 16 entries, got " .. tostring(floodTable))
+check(floodWrites <= 8, "holder error log writes stay at or under 8 in one window, got " .. tostring(floodWrites))
+check(floodWrites >= 2, "the write cap still allows more than one distinct holder error, got " .. tostring(floodWrites))
+check(#_G.__chat == 0, "flood holder errors are not printed to chat")
+PP.IsHealer = realHealer
+_G.__realms = nil
+_G.__secretName = nil
+
+-- N1-N4 live in their own function so the main chunk stays under Lua 5.1's local limit.
+local function runHolderReviewNits()
+-- N1: a long string error is stored at 200 characters or fewer.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 7000
+local longMsg = string.rep("L", 100000)
+PP.IsHealer = function()
+    error(longMsg, 0)
+end
+local longOk = pcall(F.ProtReadPlate, "nameplate1")
+check(longOk, "long holder error does not escape F.ProtReadPlate")
+local longKeyMax = 0
+for key in pairs(holderErrTable() or {}) do
+    if type(key) == "string" and #key > longKeyMax then
+        longKeyMax = #key
+    end
+end
+check(longKeyMax > 0 and longKeyMax <= 200, "long holder error is stored at 200 characters or fewer, got " .. tostring(longKeyMax))
+local longLogged = false
+do
+    local log = F.log or { n = 0, entries = {} }
+    local cap = 80
+    local start = (log.n > cap) and (log.n - cap + 1) or 1
+    for i = start, log.n do
+        local e = log.entries[((i - 1) % cap) + 1]
+        if e and type(e.detail) == "string" and e.detail:find("holder read:", 1, true) then
+            local stored = e.detail:match("^holder read: (.*)$") or e.detail
+            if #stored <= 200 then
+                longLogged = true
+            end
+        end
+    end
+end
+check(longLogged, "long holder error log line keeps the message at 200 characters or fewer")
+check(not logHasText(longMsg), "the full 100000-character holder error is not stored in the log")
+
+-- N2: a 2-minute storm of distinct errors leaves an earlier non-holder log line in place.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+F.Log("probe", "storm-marker")
+_G.__time = 8000
+for i = 0, 119 do
+    _G.__time = 8000 + i
+    local stormMsg = "storm " .. tostring(i)
+    PP.IsHealer = function()
+        error(stormMsg, 0)
+    end
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+check(logHasText("storm-marker"), "a non-holder log line written before the storm is still present")
+check(holderLogWrites() < 80, "holder-read errors do not fill the 80-line log, writes " .. tostring(holderLogWrites()))
+
+-- N3: logging off leaves the throttle table and write counter untouched.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 9000
+PP.IsHealer = function()
+    error("seed holder error", 0)
+end
+pcall(F.ProtReadPlate, "nameplate1")
+local function holderWriteCount()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "holderErrWrites")
+end
+local tableBefore = tableCount(holderErrTable())
+local writesBefore = holderWriteCount()
+F.logOn = false
+PP.IsHealer = function()
+    error("logging off holder error", 0)
+end
+local offOk = pcall(F.ProtReadPlate, "nameplate1")
+check(offOk, "holder error with logging off does not escape F.ProtReadPlate")
+check(tableCount(holderErrTable()) == tableBefore, "logging off does not change the throttle table")
+check(holderWriteCount() == writesBefore, "logging off does not change the write counter")
+check(not logHasText("logging off holder error"), "logging off does not write a holder error line")
+F.logOn = true
+
+-- N4: the next 10-second window writes again, and a table error uses the fixed kind label.
+lostPlateReady()
+F.logOn = true
+F.log = { n = 0, entries = {} }
+_G.__time = 10000
+for i = 1, 8 do
+    local fillMsg = "window fill " .. tostring(i)
+    PP.IsHealer = function()
+        error(fillMsg, 0)
+    end
+    pcall(F.ProtReadPlate, "nameplate1")
+end
+_G.__time = 10010
+PP.IsHealer = function()
+    error("window next", 0)
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("window next"), "the logger writes again in the next 10-second window")
+
+lostPlateReady()
+F.log = { n = 0, entries = {} }
+_G.__time = 10100
+PP.IsHealer = function()
+    error({})
+end
+pcall(F.ProtReadPlate, "nameplate1")
+check(logHasText("holder read failed (table)"), "a table error gets the fixed kind label")
+check(not logHasText("table: 0x"), "a table error does not log a tostring address")
+check(not logHasText("table:"), "a table error log line has no table address")
+PP.IsHealer = realHealer
+
+-- N6: the 200-byte cap trims a partial UTF-8 sequence and keeps the result valid.
+local function validUtf8(s)
+    if type(s) ~= "string" then
+        return false
+    end
+    local i = 1
+    while i <= #s do
+        local b = s:byte(i)
+        local need
+        if b <= 127 then
+            need = 1
+        elseif b >= 194 and b <= 223 then
+            need = 2
+        elseif b >= 224 and b <= 239 then
+            need = 3
+        elseif b >= 240 and b <= 244 then
+            need = 4
+        else
+            return false
+        end
+        if i + need - 1 > #s then
+            return false
+        end
+        for j = 1, need - 1 do
+            local c = s:byte(i + j)
+            if c < 128 or c > 191 then
+                return false
+            end
+        end
+        i = i + need
+    end
+    return true
+end
+local function storedHolderMsg(prefix)
+    local found = nil
+    for key in pairs(holderErrTable() or {}) do
+        if type(key) == "string" and key:sub(1, #prefix) == prefix then
+            found = key
+        end
+    end
+    return found
+end
+local function capCase(label, msg, when, prefix)
+    lostPlateReady()
+    F.logOn = true
+    F.log = { n = 0, entries = {} }
+    _G.__time = when
+    PP.IsHealer = function()
+        error(msg, 0)
+    end
+    local ok = pcall(F.ProtReadPlate, "nameplate1")
+    local stored = storedHolderMsg(prefix)
+    check(ok, label .. " does not escape F.ProtReadPlate")
+    check(type(stored) == "string" and #stored <= 200, label .. " is stored at 200 bytes or fewer, got " .. tostring(stored and #stored))
+    check(validUtf8(stored), label .. " stays valid UTF-8")
+    check(logHasText("holder read: " .. tostring(stored)), label .. " log line matches the stored text")
+    return stored
+end
+local two = capCase("2-byte cut", string.rep("A", 199) .. "\195\169", 12000, "A")
+check(two == string.rep("A", 199), "a cut inside a 2-byte character drops the partial sequence, got " .. tostring(two and #two))
+local three = capCase("3-byte cut", string.rep("B", 199) .. "\226\130\172", 12100, "B")
+check(three == string.rep("B", 199), "a cut inside a 3-byte character drops the partial sequence, got " .. tostring(three and #three))
+local four = capCase("4-byte cut", string.rep("C", 198) .. "\240\159\152\128", 12200, "C")
+check(four == string.rep("C", 198), "a cut inside a 4-byte character drops the partial sequence, got " .. tostring(four and #four))
+local ascii200 = capCase("ASCII 200", string.rep("D", 200), 12300, "D")
+check(ascii200 == string.rep("D", 200), "a plain ASCII error of exactly 200 bytes is kept whole")
+local ascii201 = capCase("ASCII 201", string.rep("E", 201), 12400, "E")
+check(ascii201 == string.rep("E", 200), "a plain ASCII error of 201 bytes is stored at 200 bytes")
+
+-- A complete multi-byte character that ends exactly at byte 200 stays whole.
+local function capHolderError()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "CapHolderError")
+end
+local capFn = capHolderError()
+check(type(capFn) == "function", "CapHolderError is available for the UTF-8 cap tests")
+local exact2 = string.rep("A", 198) .. "\195\169" .. "tail"
+local exact2Out = capFn(exact2)
+check(exact2Out == string.rep("A", 198) .. "\195\169", "a 2-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact2Out) and #exact2Out == 200, "the exact 2-byte cut stays valid UTF-8 at 200 bytes")
+local exact3 = string.rep("B", 197) .. "\226\130\172" .. "tail"
+local exact3Out = capFn(exact3)
+check(exact3Out == string.rep("B", 197) .. "\226\130\172", "a 3-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact3Out) and #exact3Out == 200, "the exact 3-byte cut stays valid UTF-8 at 200 bytes")
+local exact4 = string.rep("C", 196) .. "\240\159\152\128" .. "tail"
+local exact4Out = capFn(exact4)
+check(exact4Out == string.rep("C", 196) .. "\240\159\152\128", "a 4-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact4Out) and #exact4Out == 200, "the exact 4-byte cut stays valid UTF-8 at 200 bytes")
+
+-- Deterministic fuzz: seeded valid UTF-8 strings of 150-260 bytes.
+math.randomseed(20270102)
+local function randUtf8Char()
+    local kind = math.random(1, 4)
+    if kind == 1 then
+        return string.char(math.random(32, 126))
+    end
+    if kind == 2 then
+        return string.char(math.random(194, 223), math.random(128, 191))
+    end
+    if kind == 3 then
+        local lead = math.random(224, 239)
+        local b2 = math.random(128, 191)
+        if lead == 224 and b2 < 160 then
+            b2 = 160
+        elseif lead == 237 and b2 > 159 then
+            b2 = 159
+        end
+        return string.char(lead, b2, math.random(128, 191))
+    end
+    local lead = math.random(240, 244)
+    local b2 = math.random(128, 191)
+    if lead == 240 and b2 < 144 then
+        b2 = 144
+    elseif lead == 244 and b2 > 143 then
+        b2 = 143
+    end
+    return string.char(lead, b2, math.random(128, 191), math.random(128, 191))
+end
+local fuzzFails = 0
+local fuzzCases = 0
+local fuzzGuard = 0
+while fuzzCases < 500 and fuzzGuard < 2000 do
+    fuzzGuard = fuzzGuard + 1
+    local target = math.random(150, 260)
+    local parts = {}
+    local size = 0
+    while size < target do
+        local ch = randUtf8Char()
+        if size + #ch > 260 and size >= 150 then
+            break
+        end
+        parts[#parts + 1] = ch
+        size = size + #ch
+    end
+    local input = table.concat(parts)
+    if #input >= 150 and #input <= 260 and validUtf8(input) then
+        fuzzCases = fuzzCases + 1
+        local output = capFn(input)
+        local prefix = type(output) == "string" and input:sub(1, #output) == output
+        if not (type(output) == "string" and #output <= 200 and validUtf8(output) and prefix) then
+            fuzzFails = fuzzFails + 1
+        end
+    end
+end
+check(fuzzCases >= 500, "UTF-8 fuzz built at least 500 valid cases, got " .. tostring(fuzzCases))
+check(fuzzFails == 0, "UTF-8 fuzz outputs stay valid, at most 200 bytes, and a prefix of the input, failures " .. tostring(fuzzFails))
+PP.IsHealer = realHealer
+end
+runHolderReviewNits()
+
+-- An1-n3: secret name locals are documented at the declaration and at ReadUnitName.
+check(holderSrc:find("nameReadName and nameReadRealm may hold secret values", 1, true) ~= nil,
+    "declaration comments that nameReadName and nameReadRealm may hold secrets")
+check(holderSrc:find("May copy secret name and realm into the file locals", 1, true) ~= nil,
+    "ReadUnitName comments that cached names may be secret")
+check(holderSrc:find("must never be compared, joined, saved, or read outside Plain", 1, true) ~= nil,
+    "secret name comments forbid compare, join, save, and reads outside Plain")
+check(holderSrc:find("ClearNameRead wipes them", 1, true) ~= nil, "secret name comments say ClearNameRead wipes them")
 
 -- N1: with no picks, a non-target lost plate still names the holder.
 TankRaid()

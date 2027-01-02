@@ -1,18 +1,42 @@
-# ForeverRaidFrames 0.8.1: handoff notes
+# ForeverRaidFrames 0.8.3: handoff notes
 
-Updated Jan 1, 2027. Times are 24-hour EST.
+Updated Jan 2, 2027. Times are 24-hour EST.
 
 ## Current state
-- **Repo version on this branch:** ForeverRaidFrames 0.8.1. TOC `## Version: 0.8.1`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.8.1 adds `db.manaRemind` (potion/rune/groupCombat default on, threshold 80, icon size 56). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.8.1** (mana consumable reminders) is on branch `cursor/mana-reminders-081-6ea9`, built on PR #20 head `a433384` (0.8.0).
-- **0.8.0** (Protection Paladin tank HUD) is on branch `cursor/prot-hud-v080-f8d3`, built on `main` 0.7.2. 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
-- **0.8.0** (Protection Paladin tank HUD) is on branch `cursor/prot-hud-v080-f8d3`, built on `main` 0.7.2.
+- **Repo version on this branch:** ForeverRaidFrames 0.8.3. TOC `## Version: 0.8.3`, `## Interface: 16001`. Saved data version stays 9 (no migration). 0.8.1 adds `db.manaRemind` (potion/rune/groupCombat default on, threshold 80, icon size 56). 0.7.0 adds `db.optionsTab` (string, default `"home"`). 0.6.22 adds `db.hideBgHonorBar` (boolean, default false). 0.6.21 makes config windows opaque and places sub-windows beside `/frf`. 0.6.20 adds `db.raidDebuffs` (`enabled` default false, `scale` 1.0, `maxRows` 5, `raid`, `pos`, per-raid `checked` and `custom`). 0.6.19 adds `db.flash.showBoxesOoc` (default false), `db.flash.spellCd` / `db.flash.spellAvail`, and `db.flash.look.countdown`. 0.6.18 adds `db.flash.stayUntilUsed` (default true). 0.6.17 adds optional per-spell ready sounds in `db.flash.sounds` (missing or unknown keys are Off). 0.6.16 makes every alert frame movable by LeftButton drag at all times. 0.6.15 added the optional per-character table `db.range` (filled with defaults on first read); 0.6.14 added `db.flash.learned`.
+- **0.8.3** (Prot HUD holder-error log bounds) is on branch `cursor/prot-hud-an1-nits-082-fc5e`, built on PR #22 head `a36c566` (0.8.2).
+- **0.8.2** (Prot HUD holder-read nits) is on pull request #22. It is not installed.
+- **0.8.1** (mana consumable reminders) was merged to main in pull request #21. Main `27c7041` is installed.
+- **0.8.0** (Protection Paladin tank HUD) was merged to main in pull request #20. Main `27c7041` is installed.
 - **0.7.2** (Honor bar hide after a battleground) was merged to main in pull request #19.
 - **0.7.1** (Hide PvP Honor bar everywhere) was merged to main in pull request #18.
 - **0.7.0** (tabbed options window) was merged to main in pull request #17.
 - **0.6.22** (Hide BG Honor bar) was merged to main in pull request #16.
 - **0.6.21** (opaque config windows) was merged to main in pull request #15.
 - **0.6.20** (Raid Debuff Focus) was merged to main in pull request #14.
+
+## 0.8.3 (Prot HUD holder-error log bounds)
+- Claude's review of PR #22 at `a36c566` was Ready, 0 must-fix, 0 minor, 5 nits. This version applies N1 to N5.
+- A string holder error is capped at 200 bytes before the throttle lookup and the log write. `CapHolderError` drops a trailing partial UTF-8 sequence and keeps a complete multi-byte character that ends exactly at byte 200.
+- Holder-read errors write at most 16 log lines per minute, and still at most 8 per 10 second window, so a 2-minute storm of distinct errors leaves earlier non-holder log lines in place.
+- When `F.logOn` is not true, `LogHolderError` returns before it builds a message, prunes the throttle table, or counts a write.
+- Tests cover the 200-byte cap, UTF-8 cuts inside 2-byte, 3-byte, and 4-byte characters, complete characters that end exactly at byte 200, ASCII errors of 200 and 201 bytes, a seeded 500-case UTF-8 fuzz, the 2-minute storm, logging off, the next 10-second window writing again, and a table error using the fixed kind label.
+- The no-error path and the CPU harness lines stay the same. No new globals, secure calls, or hooks.
+- Saved data version stays 9. No new saved keys.
+- Tests: `lua5.1 tests/prot_hud_080.lua`.
+- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 609 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures; full `tests/` suite 21 files, 0 failures. CPU harness lines match main `27c7041`.
+- Addon file hashes are in `SHA256SUMS`.
+
+## 0.8.2 (Prot HUD holder-read nits)
+- Claude's A-n1 review of main `27c7041` was Ready, 0 must-fix, 0 minor, 3 nits. This version applies An1-n1, An1-n2, and An1-n3.
+- `PlateHolderInfo` calls a file-level `ReadHolder(unit)` through `pcall(ReadHolder, unit)`. `ClearNameRead()` still runs on both outcomes. The batch flag is still set in one place. The tank key still comes from `UnitKey(unit)`.
+- A Lua error in that holder read still returns no holder for the plate. `F.Log("prot", ...)` records the error message, at most once per 10 seconds per distinct message. Nothing is printed to chat.
+- Review fixes on the same 0.8.2 branch: the pcall error is checked with `issecretvalue` before `Plain`, type, `tostring`, table lookup, concat, or logging. A secret error logs the fixed plain message `holder read failed (secret error)`. Table and userdata errors use a fixed kind label, so tostring addresses do not make every error unique. `holderErrAt` drops entries older than 10 seconds and stays at or under 16 keys. Holder-error log writes stay at or under 8 per 10 second window. Different messages still log independently.
+- Comments at the `nameReadName` / `nameReadRealm` declaration and at `ReadUnitName` say those locals may hold secret values for one `PlateHolderInfo` call only, must never be compared, joined, saved, or read outside `Plain`, and are wiped by `ClearNameRead`.
+- Tests: `lua5.1 tests/prot_hud_080.lua`. The 5346c66 cache regression checks stay. Checks cover the stable `ReadHolder` upvalue, a forced `PP.IsHealer` error, the throttled log, a fresh `raid1` name after that error, secret errors, two messages at once, cached names kept out of the log, and the bounded throttle table.
+- Saved data version stays 9. No new saved keys.
+- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 561 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures. CPU harness lines match main `27c7041`.
+- Addon file hashes are in `SHA256SUMS`.
 
 ## 0.8.1 (Mana consumable reminders)
 - Two HUD icons: Major Mana Potion (13444) and Dark Rune (20520). Textures come from `C_Item.GetItemIconByID` / `GetItemIcon`. Same gold glow as the spell-ready flash.
@@ -478,8 +502,10 @@ raidframes_combat_controls PASS (229 assertions), raidframes_cooldown_flash PASS
 | 0.7.0 | Tabbed 760 x 620 options window, Move HUD boxes, Raid Debuff Focus and Range efficiency fixes | merged to main in PR #17 |
 | 0.7.1 | Hide PvP Honor bar everywhere when the toggle is on | merged to main in PR #18 |
 | 0.7.2 | Keep the empty status-bar container hidden after a battleground | merged to main in PR #19 |
-| 0.8.0 | Protection Paladin tank HUD, nameplate threat dots, Prot tab | not installed |
-| 0.8.1 | Mana consumable reminders for Major Mana Potion and Dark Rune | not installed |
+| 0.8.0 | Protection Paladin tank HUD, nameplate threat dots, Prot tab | installed with main 27c7041 |
+| 0.8.1 | Mana consumable reminders for Major Mana Potion and Dark Rune | installed with main 27c7041 |
+| 0.8.2 | Prot HUD holder-read nits: stable ReadHolder, throttled error log, secret-name comments | not installed |
+| 0.8.3 | Prot HUD holder-error log bounds: 200-character cap, per-minute write cap, logging-off early return | not installed |
 
 ## Open items
 - 0.6.15 (range checks and untargeted boss alerts) is on GitHub pull request #8. Claude's R1 review covered the range checks commit and is fixed (see "Claude R1 fixes" below). The untargeted boss alerts commit still needs Claude's review. Not installed. In-game check for Tim: `/frf range` at Onyxia out of combat and in combat (target and boss1), the indicator with bands on, and the player count in the raid in and out of combat.

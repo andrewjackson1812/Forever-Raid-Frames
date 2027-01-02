@@ -276,10 +276,10 @@ end
 
 local F = _G.ForeverRaidFrames
 local L = _G.ForeverRaidFrames_Layout
-check(F.VERSION == "0.8.1", "version is 0.8.1")
+check(F.VERSION == "0.8.3", "version is 0.8.3")
 
 local toc = io.open(ADDON .. "/ForeverRaidFrames.toc", "r"):read("*a")
-check(toc:find("## Version: 0.8.1", 1, true) ~= nil, "TOC version 0.8.1")
+check(toc:find("## Version: 0.8.3", 1, true) ~= nil, "TOC version 0.8.3")
 check(toc:find("ManaRemind.lua", 1, true) ~= nil, "TOC loads ManaRemind.lua")
 
 -- No hardcoded item texture paths in the reminder file.

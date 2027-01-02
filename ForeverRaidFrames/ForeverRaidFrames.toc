@@ -2,7 +2,7 @@
 ## Title: Forever Raid Frames
 ## Notes: Compact raid frames with click-to-cast and pins. Cooldown flash and mana reminders start on. The Prot HUD starts enabled. Ret helper, boss alerts, range checks, and Raid Debuff Focus start off. The addon does not press keys.
 ## Author: Tim
-## Version: 0.8.1
+## Version: 0.8.3
 ## SavedVariablesPerCharacter: ForeverRaidFramesDB
 
 LayoutPlan.lua

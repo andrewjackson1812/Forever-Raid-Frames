@@ -1,4 +1,4 @@
-# Forever Raid Frames 0.8.1
+# Forever Raid Frames 0.8.3
 
 Compact raid and party frames for World of Warcraft Forever 1.60.1. Each square shows a short name, a thin health bar, a health percent (or deficit), and debuff icons with a border colored by dispel type. Left-click a square to target that player. The window sits beside the default raid frames and does not replace them.
 
@@ -23,6 +23,14 @@ Cooldown flash (0.2.0, paladin): when a cooldown you picked becomes ready during
 Proc alerts (0.2.0, paladin): while Infusion of Light is on you (a Holy Shock or Flash of Light crit cut your next Holy Light's cast time), its own icon and name stay on screen, gently pulsing, until you use it. Same rules as the cooldown flash: only in combat, only in a party or raid. Turn it off or on under "Show while the proc is on you" in the cooldown list (`/frf flash`). The cooldown flash shows each spell's own icon too.
 
 Alert look (0.2.0): in `/frf flash`, under "Look", set the Size (50% to 200%) and Opacity (20% to 100%) of the On CD box, the Available box, Boss & Dungeon Callouts, and the proc popup separately. "Preview and move" shows a sample you can drag, resize, and fade; Save keeps it and Cancel puts the old look back. Places, sizes and opacity are saved on this character. "Reset look" puts everything back.
+
+## 0.8.3 (Prot HUD holder-error log bounds)
+
+Holder-read error text is capped at 200 characters. Those log lines are limited so a long storm of distinct errors cannot push every other diagnostic line out of the log. When logging is off, the holder-error path does no throttle work.
+
+## 0.8.2 (Prot HUD holder-read nits)
+
+Nameplate holder reads no longer allocate a closure on every call. A Lua error in that read still hides the holder on that plate and is written to the diagnostic log at most once per 10 seconds per message. Nothing new is printed to chat.
 
 ## 0.8.1 (Mana consumable reminders)
 
