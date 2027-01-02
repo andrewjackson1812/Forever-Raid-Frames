@@ -1755,26 +1755,49 @@ local function RunnerUpOn(mob)
     return best
 end
 
+local function PlateHolderUnit(mob)
+    local cached = holdCache[mob]
+    if type(cached) == "string" then
+        return cached
+    end
+    -- Readable threat names the holder even if the mob briefly targets someone
+    -- else. A secret or missing threat waits for the confirmed 2-scan holder.
+    local _, tag = ThreatTag("player", mob)
+    if tag == "ok" then
+        return HolderUnit(mob)
+    end
+    local others = groupOthers
+    if type(others) == "table" then
+        for i = 1, #others do
+            local _, memberTag = ThreatTag(others[i].unit, mob)
+            if memberTag == "ok" then
+                return HolderUnit(mob)
+            end
+        end
+    end
+    return nil
+end
+
 local function HolderIsPicked(mob)
     local active, picked = PickedState()
     if not active then
         return false
     end
-    local tok = mob .. "target"
-    if not UnitExistsPlain(tok) then
+    local unit = PlateHolderUnit(mob)
+    if not unit or unit == "player" then
         return false
     end
-    local key = UnitKey(tok)
+    local key = UnitKey(unit)
     return key ~= nil and picked[key] == true
 end
 
 local function HolderOf(mob)
-    local tok = mob .. "target"
-    if not UnitExistsPlain(tok) then
+    local unit = PlateHolderUnit(mob)
+    if not unit then
         return nil, false
     end
-    local name = UnitNamePlain(tok)
-    local healer = PP.IsHealer(UnitRole(tok), UnitClassFile(tok))
+    local name = UnitNamePlain(unit)
+    local healer = PP.IsHealer(UnitRole(unit), UnitClassFile(unit))
     return name, healer
 end
 
@@ -1958,6 +1981,7 @@ function F.ProtPlateRemoved(unit)
     runnerCache[u] = nil
     runnerAt[u] = nil
     holdCache[u] = nil
+    holdPending[u] = nil
     if plate and plate ~= true and markers[plate] then
         markers[plate]:Hide()
         if markers[plate].who then
@@ -3235,6 +3259,9 @@ local function MakeSlider(parent, name, x, y, w, lo, hi, step, onChange)
     local label = parent:CreateFontString(nil, "OVERLAY")
     label:SetFontObject(Font("GameFontHighlightSmall"))
     label:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 0, 1)
+    label:SetSize(w, 12)
+    label._tabX = x
+    label._tabY = y - 13
     s.label = label
     s:SetScript("OnValueChanged", function(_, value)
         if refreshing then
@@ -3446,19 +3473,19 @@ function F.BuildProtTab(parent)
         F.SetProt("plateSide", db.plateSide == "left" and "right" or "left")
     end)
 
-    tabUI.gate = MakeSlider(parent, "ForeverRaidFramesProtGate", 8, 250, 220, 20, 70, 1, function(v)
+    tabUI.gate = MakeSlider(parent, "ForeverRaidFramesProtGate", 8, 240, 220, 20, 70, 1, function(v)
         F.SetProt("manaGate", v)
     end)
-    tabUI.low = MakeSlider(parent, "ForeverRaidFramesProtLow", 250, 250, 200, 10, 40, 1, function(v)
+    tabUI.low = MakeSlider(parent, "ForeverRaidFramesProtLow", 250, 240, 200, 10, 40, 1, function(v)
         F.SetProt("manaLow", v)
     end)
-    tabUI.icon = MakeSlider(parent, "ForeverRaidFramesProtIcon", 470, 250, 120, PP.ICON_MIN, PP.ICON_MAX, 1, function(v)
+    tabUI.icon = MakeSlider(parent, "ForeverRaidFramesProtIcon", 470, 240, 120, PP.ICON_MIN, PP.ICON_MAX, 1, function(v)
         F.SetProt("iconSize", v)
     end)
-    tabUI.dot = MakeSlider(parent, "ForeverRaidFramesProtDot", 8, 286, 160, PP.DOT_MIN, PP.DOT_MAX, 1, function(v)
+    tabUI.dot = MakeSlider(parent, "ForeverRaidFramesProtDot", 8, 272, 160, PP.DOT_MIN, PP.DOT_MAX, 1, function(v)
         F.SetProt("plateSize", v)
     end)
-    tabUI.warn = MakeSlider(parent, "ForeverRaidFramesProtWarn", 190, 286, 180, PP.WARN_MIN, PP.WARN_MAX, 1, function(v)
+    tabUI.warn = MakeSlider(parent, "ForeverRaidFramesProtWarn", 190, 272, 180, PP.WARN_MIN, PP.WARN_MAX, 1, function(v)
         F.SetProt("plateWarn", v)
     end)
 
@@ -3467,7 +3494,7 @@ function F.BuildProtTab(parent)
         local key = PP.PIECES[i]
         local col = ((i - 1) % 2)
         local row = math.floor((i - 1) / 2)
-        tabUI.scales[key] = MakeSlider(parent, "ForeverRaidFramesProtScale" .. key, 8 + col * 360, 306 + row * 30, 320,
+        tabUI.scales[key] = MakeSlider(parent, "ForeverRaidFramesProtScale" .. key, 8 + col * 360, 304 + row * 30, 320,
             PP.SCALE_MIN, PP.SCALE_MAX, 0.05, function(v)
                 F.SetProtScale(key, v)
             end)
@@ -3475,24 +3502,25 @@ function F.BuildProtTab(parent)
 
     local tankHead = parent:CreateFontString(nil, "OVERLAY")
     tankHead:SetFontObject(Font("GameFontHighlight"))
-    tankHead:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -460)
+    tankHead:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -444)
+    tankHead:SetSize(180, 14)
     tankHead:SetText("Tanks: 0 picked")
     tabUI.tankHead = tankHead
     _G.ForeverRaidFramesProtTankHead = tankHead
-    MakeChip(parent, "ForeverRaidFramesProtTankClear", 200, 458, 100, "Clear tanks", function()
+    MakeChip(parent, "ForeverRaidFramesProtTankClear", 200, 442, 100, "Clear tanks", function()
         F.ProtClearTanks()
     end)
-    MakeChip(parent, "ForeverRaidFramesProtTankPrev", 310, 458, 50, "Prev", function()
+    MakeChip(parent, "ForeverRaidFramesProtTankPrev", 310, 442, 50, "Prev", function()
         tabUI.tankPage = math.max(0, (tabUI.tankPage or 0) - 1)
         RefreshTab()
     end)
-    MakeChip(parent, "ForeverRaidFramesProtTankNext", 364, 458, 50, "Next", function()
+    MakeChip(parent, "ForeverRaidFramesProtTankNext", 364, 442, 50, "Next", function()
         tabUI.tankPage = (tabUI.tankPage or 0) + 1
         RefreshTab()
     end)
     local tankPage = parent:CreateFontString(nil, "OVERLAY")
     tankPage:SetFontObject(Font("GameFontHighlightSmall"))
-    tankPage:SetPoint("TOPLEFT", parent, "TOPLEFT", 420, -462)
+    tankPage:SetPoint("TOPLEFT", parent, "TOPLEFT", 420, -446)
     tankPage:SetSize(70, 14)
     tankPage:SetJustifyH("LEFT")
     tankPage:SetText("Page 1/1")
@@ -3501,7 +3529,7 @@ function F.BuildProtTab(parent)
 
     local hudOnly = parent:CreateFontString(nil, "OVERLAY")
     hudOnly:SetFontObject(Font("GameFontDisableSmall"))
-    hudOnly:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -478)
+    hudOnly:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -464)
     hudOnly:SetSize(720, 14)
     hudOnly:SetJustifyH("LEFT")
     hudOnly:SetText("Prot HUD only (does nothing while healing).")
@@ -3510,12 +3538,12 @@ function F.BuildProtTab(parent)
 
     local youShield = parent:CreateTexture(nil, "OVERLAY")
     youShield:SetSize(12, 12)
-    youShield:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -494)
+    youShield:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -482)
     youShield:SetTexture(SHIELD)
     tabUI.tankYouShield = youShield
     local youName = parent:CreateFontString(nil, "OVERLAY")
     youName:SetFontObject(Font("GameFontNormal"))
-    youName:SetPoint("TOPLEFT", parent, "TOPLEFT", 24, -492)
+    youName:SetPoint("TOPLEFT", parent, "TOPLEFT", 24, -480)
     youName:SetSize(160, 14)
     youName:SetJustifyH("LEFT")
     youName:SetText("You")
@@ -3523,7 +3551,7 @@ function F.BuildProtTab(parent)
     _G.ForeverRaidFramesProtTankYou = youName
     local youTag = parent:CreateFontString(nil, "OVERLAY")
     youTag:SetFontObject(Font("GameFontHighlightSmall"))
-    youTag:SetPoint("TOPLEFT", parent, "TOPLEFT", 188, -493)
+    youTag:SetPoint("TOPLEFT", parent, "TOPLEFT", 188, -480)
     youTag:SetSize(160, 14)
     youTag:SetJustifyH("LEFT")
     youTag:SetText("You · Always a tank")
@@ -3531,8 +3559,8 @@ function F.BuildProtTab(parent)
     _G.ForeverRaidFramesProtTankYouTag = youTag
     local youClass = parent:CreateFontString(nil, "OVERLAY")
     youClass:SetFontObject(Font("GameFontHighlightSmall"))
-    youClass:SetPoint("TOPLEFT", parent, "TOPLEFT", 360, -493)
-    youClass:SetWidth(80)
+    youClass:SetPoint("TOPLEFT", parent, "TOPLEFT", 360, -480)
+    youClass:SetSize(80, 14)
     youClass:SetJustifyH("LEFT")
     youClass:SetText("Paladin")
     tabUI.tankYouClass = youClass
@@ -3542,7 +3570,7 @@ function F.BuildProtTab(parent)
     for i = 1, 4 do
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
-        local btn = MakeCheck(parent, "ForeverRaidFramesProtTank" .. i, 8 + col * 360, 510 + row * 16, 250, "", function(self)
+        local btn = MakeCheck(parent, "ForeverRaidFramesProtTank" .. i, 8 + col * 360, 498 + row * 18, 250, "", function(self)
             if self.tankKey then
                 local db = F.ProtDB()
                 local _, picked = PP.PickedInGroup(db and db.tanks, GroupKeys())
@@ -3564,12 +3592,21 @@ function F.BuildProtTab(parent)
 
     local tankNote = parent:CreateFontString(nil, "OVERLAY")
     tankNote:SetFontObject(Font("GameFontDisableSmall"))
-    tankNote:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -540)
-    tankNote:SetSize(720, 14)
+    tankNote:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -534)
+    tankNote:SetSize(720, 12)
     tankNote:SetJustifyH("LEFT")
     tankNote:SetText("Picked tanks are cleared when you leave the group.")
     tabUI.tankNote = tankNote
     _G.ForeverRaidFramesProtTankNote = tankNote
+
+    local help = parent:CreateFontString(nil, "OVERLAY")
+    help:SetFontObject(Font("GameFontDisableSmall"))
+    help:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -548)
+    help:SetSize(720, 8)
+    help:SetJustifyH("LEFT")
+    help:SetText("Slash: /frf prot, mode st|aoe|ot, tank, tanks, tanks clear, lock, unlock, probe. Visual only. Drag while unlocked, out of combat. Paladin only.")
+    tabUI.help = help
+    _G.ForeverRaidFramesProtHelp = help
     tabUI.built = true
     RefreshTab()
 end

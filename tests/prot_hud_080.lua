@@ -1546,9 +1546,11 @@ _G.__units["nameplate1target"] = true
 _G.__names.nameplate1target = "Borin"
 _G.__same.nameplate1 = "target"
 _G.__same.nameplate1target = "raid2"
-_G.__threat = { ["player:nameplate1"] = 0, ["player:target"] = 0 }
+_G.__threat = { ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["player:target"] = 0, ["raid2:target"] = 3 }
 _G.__detail = { ["player:nameplate1"] = { false, 0, 40, 40, 1000 }, ["player:target"] = { false, 0, 40, 40, 1000 } }
 F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtEvaluate()
 F.ProtRefreshPlates()
 local plateInfo = F.ProtReadPlate("nameplate1")
 check(plateInfo.show and plateInfo.color ~= "red", "P5c co-tank nameplate is not red")
@@ -1615,8 +1617,118 @@ check(fits(_G.ForeverRaidFramesProtTankClear, "clear") and fits(_G.ForeverRaidFr
     "T7 tank pager fits inside the Prot tab")
 local scaleLast = _G.ForeverRaidFramesProtScalesummary
 check(fits(scaleLast, "scale"), "scale sliders fit inside the Prot tab")
-check((-(scaleLast._point[5])) + 29 <= (-_G.ForeverRaidFramesProtTankHead._point[5]),
+check((-(scaleLast._point[5])) + 16 <= (-_G.ForeverRaidFramesProtTankHead._point[5]),
     "scale sliders clear the tanks header")
+
+-- Recycled plate must not confirm a stale pending holder.
+TankRaid()
+_G.__units.nameplate1 = true
+_G.__plates.nameplate1 = widget()
+_G.__hostile.nameplate1 = true
+_G.__mobCombat.nameplate1 = true
+_G.__units.nameplate1target = true
+_G.__same.nameplate1target = "raid3"
+_G.__names.nameplate1target = "Lyria"
+_G.__threatSecret = {
+    ["player:nameplate1"] = true, ["raid2:nameplate1"] = true,
+    ["raid3:nameplate1"] = true, ["raid4:nameplate1"] = true,
+    ["player:target"] = true,
+}
+_G.__threat = {}
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtPlateRemoved("nameplate1")
+_G.__plates.nameplate1 = widget()
+_G.__units.nameplate1 = true
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+check(not F.protFrames.alert:IsShown() or not (F.protFrames.alert.body:GetText() or ""):find("LOOSE AGGRO", 1, true),
+    "recycled plate with a stale pending holder gives no alarm")
+_G.__threatSecret = nil
+
+-- A boss briefly targeting a healer does not flip a co-tank nameplate dot.
+TankRaid()
+_G.__units.nameplate1 = true
+_G.__plates.nameplate1 = widget()
+_G.__hostile.nameplate1 = true
+_G.__mobCombat.nameplate1 = true
+_G.__units.nameplate1target = true
+_G.__names.nameplate1target = "Borin"
+_G.__same.nameplate1target = "raid2"
+_G.__unitClass.nameplate1target = "WARRIOR"
+_G.__threat = { ["player:nameplate1"] = 0, ["raid2:nameplate1"] = 3, ["raid4:nameplate1"] = 0 }
+_G.__detail = { ["player:nameplate1"] = { false, 0, 20, 20, 500 } }
+F.ProtPlateAdded("nameplate1")
+F.ProtEvaluate()
+F.ProtEvaluate()
+local beforeDot = F.ProtReadPlate("nameplate1")
+check(beforeDot.line and beforeDot.line:find("Borin (tank)", 1, true), "co-tank dot starts on Borin")
+_G.__names.nameplate1target = "Ivy"
+_G.__same.nameplate1target = "raid4"
+_G.__unitClass.nameplate1target = "PRIEST"
+F.ProtEvaluate()
+local briefDot = F.ProtReadPlate("nameplate1")
+check(briefDot.line and briefDot.line:find("Borin (tank)", 1, true) and not briefDot.line:find("LOST", 1, true),
+    "boss briefly targeting a healer does not flip the co-tank dot, got " .. tostring(briefDot.line))
+
+-- Full Prot tab overlap test.
+_G.__lock = false
+F.protState.inCombat = false
+F.BuildProtTab(tabParent)
+F.RefreshProtTab()
+local rects = {}
+local function addRect(name, x, y, w, h)
+    if type(x) == "number" and type(y) == "number" and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+        rects[#rects + 1] = { name = name, x = x, y = y, w = w, h = h }
+    end
+end
+local function addFrame(name, frame)
+    if frame and frame._point and frame._point[1] == "TOPLEFT" then
+        addRect(name, frame._point[4], -(frame._point[5] or 0), frame._w or 0, frame._h or 14)
+    end
+end
+for name, frame in pairs(_G) do
+    if type(name) == "string" and name:find("^ForeverRaidFramesProt") and not name:find("^ForeverRaidFramesProt_")
+        and type(frame) == "table" and frame._point then
+        addFrame(name, frame)
+    end
+end
+local sliderNames = {
+    "ForeverRaidFramesProtGate", "ForeverRaidFramesProtLow", "ForeverRaidFramesProtIcon",
+    "ForeverRaidFramesProtDot", "ForeverRaidFramesProtWarn",
+}
+for _, key in ipairs({ "strip", "buffs", "holyshield", "defensives", "threat", "alert", "mana", "tot", "prepull", "summary" }) do
+    sliderNames[#sliderNames + 1] = "ForeverRaidFramesProtScale" .. key
+end
+for i = 1, #sliderNames do
+    local s = _G[sliderNames[i]]
+    if s and s.label then
+        addRect(sliderNames[i] .. "Label", s.label._tabX, s.label._tabY, s.label._w, s.label._h)
+    end
+end
+local outsideCount = 0
+local overlap = 0
+for i = 1, #rects do
+    local a = rects[i]
+    if a.x < 0 or a.y < 0 or a.x + a.w > 736 or a.y + a.h > 556 then
+        outsideCount = outsideCount + 1
+        io.stderr:write("outside " .. a.name .. "\n")
+    end
+    for j = i + 1, #rects do
+        local b = rects[j]
+        local hit = a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+        if hit then
+            overlap = overlap + 1
+            io.stderr:write("overlap " .. a.name .. " / " .. b.name .. "\n")
+        end
+    end
+end
+check(#rects > 20, "Prot tab overlap test sees the widgets, got " .. tostring(#rects))
+check(outsideCount == 0, "every Prot tab widget fits inside the content area, outside " .. tostring(outsideCount))
+check(overlap == 0, "no Prot tab widgets overlap, overlaps " .. tostring(overlap))
+check(_G.ForeverRaidFramesProtHelp and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("Slash: /frf prot", 1, true)
+    and (_G.ForeverRaidFramesProtHelp:GetText() or ""):find("tanks clear", 1, true),
+    "slash help line is present")
 
 if fails > 0 then
     io.stderr:write(fails .. " failed, " .. checks .. " checks\n")
