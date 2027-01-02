@@ -17,14 +17,14 @@ Updated Jan 2, 2027. Times are 24-hour EST.
 
 ## 0.8.3 (Prot HUD holder-error log bounds)
 - Claude's review of PR #22 at `a36c566` was Ready, 0 must-fix, 0 minor, 5 nits. This version applies N1 to N5.
-- A string holder error is capped at 200 bytes before the throttle lookup and the log write. `CapHolderError` then drops a trailing partial UTF-8 sequence. Claude's 0.8.3 review nit N6 is applied on this same 0.8.3 branch.
+- A string holder error is capped at 200 bytes before the throttle lookup and the log write. `CapHolderError` drops a trailing partial UTF-8 sequence and keeps a complete multi-byte character that ends exactly at byte 200.
 - Holder-read errors write at most 16 log lines per minute, and still at most 8 per 10 second window, so a 2-minute storm of distinct errors leaves earlier non-holder log lines in place.
 - When `F.logOn` is not true, `LogHolderError` returns before it builds a message, prunes the throttle table, or counts a write.
-- Tests cover the 200-byte cap, UTF-8 cuts inside 2-byte, 3-byte, and 4-byte characters, ASCII errors of 200 and 201 bytes, the 2-minute storm, logging off, the next 10-second window writing again, and a table error using the fixed kind label.
+- Tests cover the 200-byte cap, UTF-8 cuts inside 2-byte, 3-byte, and 4-byte characters, complete characters that end exactly at byte 200, ASCII errors of 200 and 201 bytes, a seeded 500-case UTF-8 fuzz, the 2-minute storm, logging off, the next 10-second window writing again, and a table error using the fixed kind label.
 - The no-error path and the CPU harness lines stay the same. No new globals, secure calls, or hooks.
 - Saved data version stays 9. No new saved keys.
 - Tests: `lua5.1 tests/prot_hud_080.lua`.
-- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 600 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures; full `tests/` suite 21 files, 0 failures. CPU harness lines match main `27c7041`.
+- Checks on this branch: `luac5.1 -p` on all 47 Lua files, 0 errors; kit `luacheck` 0 warnings / 0 errors in 26 addon files; `prot_hud_080` 609 checks, 0 failures; `mana_remind_081` 453 checks, 0 failures; full `tests/` suite 21 files, 0 failures. CPU harness lines match main `27c7041`.
 - Addon file hashes are in `SHA256SUMS`.
 
 ## 0.8.2 (Prot HUD holder-read nits)

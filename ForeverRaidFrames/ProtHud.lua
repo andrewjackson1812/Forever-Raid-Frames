@@ -2018,9 +2018,9 @@ local function CapHolderError(msg)
     end
     local have = #cut - n + 1
     if need > have then
-        n = n - 1
+        return cut:sub(1, n - 1)
     end
-    return cut:sub(1, n)
+    return cut
 end
 
 local function HolderErrorText(err)

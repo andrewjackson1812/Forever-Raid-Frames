@@ -2416,6 +2416,85 @@ local ascii200 = capCase("ASCII 200", string.rep("D", 200), 12300, "D")
 check(ascii200 == string.rep("D", 200), "a plain ASCII error of exactly 200 bytes is kept whole")
 local ascii201 = capCase("ASCII 201", string.rep("E", 201), 12400, "E")
 check(ascii201 == string.rep("E", 200), "a plain ASCII error of 201 bytes is stored at 200 bytes")
+
+-- A complete multi-byte character that ends exactly at byte 200 stays whole.
+local function capHolderError()
+    local infoFn = upvalue(F.ProtReadPlate, "PlateHolderInfo")
+    local logFn = upvalue(infoFn, "LogHolderError")
+    return upvalue(logFn, "CapHolderError")
+end
+local capFn = capHolderError()
+check(type(capFn) == "function", "CapHolderError is available for the UTF-8 cap tests")
+local exact2 = string.rep("A", 198) .. "\195\169" .. "tail"
+local exact2Out = capFn(exact2)
+check(exact2Out == string.rep("A", 198) .. "\195\169", "a 2-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact2Out) and #exact2Out == 200, "the exact 2-byte cut stays valid UTF-8 at 200 bytes")
+local exact3 = string.rep("B", 197) .. "\226\130\172" .. "tail"
+local exact3Out = capFn(exact3)
+check(exact3Out == string.rep("B", 197) .. "\226\130\172", "a 3-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact3Out) and #exact3Out == 200, "the exact 3-byte cut stays valid UTF-8 at 200 bytes")
+local exact4 = string.rep("C", 196) .. "\240\159\152\128" .. "tail"
+local exact4Out = capFn(exact4)
+check(exact4Out == string.rep("C", 196) .. "\240\159\152\128", "a 4-byte character that ends at byte 200 is kept whole")
+check(validUtf8(exact4Out) and #exact4Out == 200, "the exact 4-byte cut stays valid UTF-8 at 200 bytes")
+
+-- Deterministic fuzz: seeded valid UTF-8 strings of 150-260 bytes.
+math.randomseed(20270102)
+local function randUtf8Char()
+    local kind = math.random(1, 4)
+    if kind == 1 then
+        return string.char(math.random(32, 126))
+    end
+    if kind == 2 then
+        return string.char(math.random(194, 223), math.random(128, 191))
+    end
+    if kind == 3 then
+        local lead = math.random(224, 239)
+        local b2 = math.random(128, 191)
+        if lead == 224 and b2 < 160 then
+            b2 = 160
+        elseif lead == 237 and b2 > 159 then
+            b2 = 159
+        end
+        return string.char(lead, b2, math.random(128, 191))
+    end
+    local lead = math.random(240, 244)
+    local b2 = math.random(128, 191)
+    if lead == 240 and b2 < 144 then
+        b2 = 144
+    elseif lead == 244 and b2 > 143 then
+        b2 = 143
+    end
+    return string.char(lead, b2, math.random(128, 191), math.random(128, 191))
+end
+local fuzzFails = 0
+local fuzzCases = 0
+local fuzzGuard = 0
+while fuzzCases < 500 and fuzzGuard < 2000 do
+    fuzzGuard = fuzzGuard + 1
+    local target = math.random(150, 260)
+    local parts = {}
+    local size = 0
+    while size < target do
+        local ch = randUtf8Char()
+        if size + #ch > 260 and size >= 150 then
+            break
+        end
+        parts[#parts + 1] = ch
+        size = size + #ch
+    end
+    local input = table.concat(parts)
+    if #input >= 150 and #input <= 260 and validUtf8(input) then
+        fuzzCases = fuzzCases + 1
+        local output = capFn(input)
+        local prefix = type(output) == "string" and input:sub(1, #output) == output
+        if not (type(output) == "string" and #output <= 200 and validUtf8(output) and prefix) then
+            fuzzFails = fuzzFails + 1
+        end
+    end
+end
+check(fuzzCases >= 500, "UTF-8 fuzz built at least 500 valid cases, got " .. tostring(fuzzCases))
+check(fuzzFails == 0, "UTF-8 fuzz outputs stay valid, at most 200 bytes, and a prefix of the input, failures " .. tostring(fuzzFails))
 PP.IsHealer = realHealer
 end
 runHolderReviewNits()
